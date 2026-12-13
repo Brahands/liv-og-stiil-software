@@ -1,0 +1,8 @@
+{% extends "kunde_base.html" %}{% block titel %}Privatliv - Liv & Stiil kundeklub{% endblock %}
+{% block indhold %}<div class="kort"><h1>Sådan passer vi på dine oplysninger</h1>
+<p><b>Dataansvarlig:</b> Liv & Stiil ApS. Kontakt: <a href="mailto:{{ svar_til }}">{{ svar_til }}</a>.</p>
+<p><b>Hvad vi gemmer:</b> navn, mobilnummer, e-mail hvis du giver den, beløb og dato for dine køb i butikken, dine klip og gavekort, og hvornår du har sagt ja eller nej til beskeder.</p>
+<p><b>Hvorfor:</b> for at give dig klip og gavekort (aftalen om medlemskab), og for at sende dig nyheder, hvis du har sagt ja til det.</p>
+<p><b>Hvem ser dem:</b> kun personalet i Liv & Stiil. Sms sendes via GatewayAPI (EU) og mail via Microsoft 365. Vi sælger aldrig dine oplysninger.</p>
+<p><b>Hvor længe:</b> så længe du er medlem. Har du ikke handlet i {{ maaneder }} måneder, sletter vi dig automatisk. Brugte gavekort gemmes uden navn, fordi de skal kunne dokumenteres i regnskabet.</p>
+<p><b>Dine rettigheder:</b> Du kan altid se, hente og slette dine oplysninger og ændre dine valg på din egen side. Du kan også klage til Datatilsynet.</p></div>{% endblock %}

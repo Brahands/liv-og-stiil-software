@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block titel %}Gavekort indløst{% endblock %}
+{% block indhold %}<div class="kort"><h1>Gavekort indløst ✓</h1><p>{{ g.navn }} · <b>{{ g.kode }}</b> · {{ g.beloeb_oere|kr }}</p>
+<div class="paamindelse"><b>Husk nu trin 2:</b> Modregn <b>{{ g.beloeb_oere|kr }}</b> på kassen i DDD Retail med gavekort-knappen, og skriv gavekortnummeret <b>{{ g.kode }}</b> på bonen.</div>
+<p>Kunden har fået en sms om, at gavekortet er brugt.</p>
+<p>{% if g.medlem_id %}<a class="knap" href="/loyalitet/kunde/{{ g.medlem_id }}">Tilbage til kunden</a>{% endif %} <a class="knap sekundaer" href="/loyalitet">Find ny kunde</a></p></div>{% endblock %}

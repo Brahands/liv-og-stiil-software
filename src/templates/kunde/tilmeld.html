@@ -1,0 +1,14 @@
+{% extends "kunde_base.html" %}{% block titel %}Bliv medlem - Liv & Stiil{% endblock %}
+{% block indhold %}<div class="kort"><h1>Bliv medlem af kundeklubben</h1>
+<p>Få 1 klip for hver 350 kr, du handler for i butikken. Når du har 10 klip, får du et gavekort på 350 kr.</p>
+<form method="post" action="/k/tilmeld"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Navn</label><input name="navn" value="{{ f.get('navn','') }}" autocomplete="name" required>
+<label>Mobilnummer</label><input name="mobil" value="{{ f.get('mobil','') }}" inputmode="tel" autocomplete="tel" required>
+<label>E-mail (valgfri)</label><input name="email" type="email" value="{{ f.get('email','') }}" autocomplete="email">
+<label class="valg"><input type="checkbox" name="medlem" value="ja" required> <span>Jeg vil være medlem af Liv & Stiils kundeklub og accepterer, at mine køb registreres, så jeg kan få klip og gavekort. <a href="/k/privatliv" target="_blank">Læs hvordan vi passer på dine oplysninger</a>.</span></label>
+<label class="valg"><input type="checkbox" name="sms_status" value="ja"> <span>Send mig en sms om mine klip og når jeg har et gavekort.</span></label>
+<label class="valg"><input type="checkbox" name="sms_nyheder" value="ja"> <span>Send mig nyheder og tilbud på sms.</span></label>
+<label class="valg"><input type="checkbox" name="mail_nyheder" value="ja"> <span>Send mig nyheder og tilbud på mail.</span></label>
+<p class="lille">Du kan altid afmelde dig eller slette dig selv igen.</p>
+<p><button class="stor">Send mig en kode</button></p></form>
+<p class="lille">Allerede medlem? <a href="/k/login">Se dine klip</a></p></div>{% endblock %}

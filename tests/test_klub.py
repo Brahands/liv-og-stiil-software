@@ -1,0 +1,143 @@
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+
+from src.config import hent_indstillinger
+from src.loyalitet.klub import Klub, KlubFejl, klip_for_beloeb, kr_til_oere, normaliser_mobil
+
+
+@pytest.fixture
+def ind(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TESTTILSTAND", "1")
+    monkeypatch.setenv("BASE_URL", "http://test")
+    return hent_indstillinger()
+
+
+@pytest.fixture
+def klub(ind):
+    return Klub(ind)
+
+
+def aktivt_medlem(klub, navn="Helle Jensen", mobil="20304050", email=None):
+    mid = klub.opret_medlem(navn, mobil, email, status="afventer", oprettet_af="test")
+    klub.aktiver(mid, {"medlem": True, "sms_status": True}, "test")
+    return mid
+
+
+def test_klipregler():
+    assert klip_for_beloeb(kr_til_oere("349,95")) == 0
+    assert klip_for_beloeb(kr_til_oere("400")) == 1
+    assert klip_for_beloeb(kr_til_oere("450")) == 1
+    assert klip_for_beloeb(kr_til_oere("740")) == 2
+    assert klip_for_beloeb(kr_til_oere("3.500")) == 10
+
+
+def test_mobil():
+    assert normaliser_mobil("20 30 40 50") == "4520304050"
+    assert normaliser_mobil("+45 20304050") == "4520304050"
+    with pytest.raises(KlubFejl):
+        normaliser_mobil("1234")
+
+
+def test_ingen_overfoersel_mellem_koeb(klub):
+    mid = aktivt_medlem(klub)
+    klub.registrer_koeb(mid, 45000, "test")
+    klub.registrer_koeb(mid, 30000, "test")
+    assert klub.status(mid).klip == 1
+
+
+def test_gavekort_ved_10_klip_og_kun_en_indloesning(klub):
+    mid = aktivt_medlem(klub)
+    for _ in range(9):
+        klub.registrer_koeb(mid, 40000, "test")
+    assert klub.status(mid).klip == 9 and not klub.status(mid).gavekort
+    res = klub.registrer_koeb(mid, 74000, "test")  # 2 klip: 10 bruges, 1 tilbage
+    assert len(res["nye_gavekort"]) == 1
+    s = klub.status(mid)
+    assert s.klip == 1 and len(s.gavekort) == 1
+    g = s.gavekort[0]
+    assert re.fullmatch(r"LS-[A-Z2-9]{4}-[A-Z2-9]{4}", g["kode"])
+    klub.indloes(g["id"], "test")
+    with pytest.raises(KlubFejl, match="allerede brugt"):
+        klub.indloes(g["id"], "test")
+    beskeder = [b["tekst"] for b in klub.udbakke()]
+    assert any("gavekort på 350 kr" in t for t in beskeder)
+    assert any("er nu brugt" in t for t in beskeder)
+
+
+def test_retur_fjerner_klip(klub):
+    mid = aktivt_medlem(klub)
+    klub.registrer_koeb(mid, 80000, "test")  # 2 klip
+    koeb_id = klub.koebsliste(mid)[0]["id"]
+    res = klub.registrer_retur(koeb_id, 40000, "test")  # 400 kr tilbage = 1 klip
+    assert res["fjernet"] == 1 and klub.status(mid).klip == 1
+    klub.registrer_retur(koeb_id, 40000, "test")
+    assert klub.status(mid).klip == 0
+    with pytest.raises(KlubFejl):
+        klub.registrer_retur(koeb_id, 100, "test")
+
+
+def test_afventende_kunde_faar_ingen_sms_foer_bekraeftelse(klub):
+    mid = klub.opret_medlem("Anette Test", "30405060", None, status="afventer", oprettet_af="test")
+    klub.send_bekraeftelse(klub.hent(mid))
+    klub.registrer_koeb(mid, 40000, "test")
+    tekster = [b["tekst"] for b in klub.udbakke()]
+    assert len(tekster) == 1 and "Bekræft" in tekster[0]
+
+
+def test_afmeld_stopper_sms(klub):
+    mid = aktivt_medlem(klub)
+    klub.saet_samtykke(mid, "sms_status", False, "test")
+    klub.registrer_koeb(mid, 40000, "test")
+    assert klub.udbakke() == []
+
+
+def test_slet_medlem_anonymiserer_gavekort(klub):
+    mid = aktivt_medlem(klub)
+    klub.registrer_koeb(mid, 350000, "test")
+    gid = klub.status(mid).gavekort[0]["id"]
+    klub.slet_medlem(mid, "test")
+    assert klub.hent(mid) is None
+    g = klub.gavekort_via_id(gid)
+    assert g["navn"] == "Slettet kunde" and g["status"] == "annulleret" and g["medlem_id"] is None
+    assert klub.udbakke() == []
+
+
+def test_hele_flowet_i_browseren(ind):
+    from src.app import lav_app
+    app = lav_app(ind)
+    app.state.brugere.opret("brian", "Brian", "ejer", "hemmeligt-kodeord")
+    with TestClient(app) as c:
+        def csrf(html):
+            return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+
+        # Kunde tilmelder sig via QR
+        side = c.get("/k/tilmeld").text
+        r = c.post("/k/tilmeld", data={"csrf": csrf(side), "navn": "Brian Test", "mobil": "11223344",
+                                       "medlem": "ja", "sms_status": "ja"})
+        assert r.status_code == 200 and "Indtast koden" in r.text
+        kode = re.search(r"er (\d{6})", app.state.klub.udbakke()[0]["tekst"]).group(1)
+        r = c.post("/k/kode", data={"csrf": csrf(r.text), "formaal": "tilmeld", "kode": kode})
+        assert "Velkommen" in r.text and "0 klip" in r.text
+
+        # Personale logger ind, giver klip og indløser
+        c2 = TestClient(app)
+        r = c2.get("/loyalitet")
+        assert "Log ind" in r.text
+        r = c2.post("/login", data={"csrf": csrf(r.text), "brugernavn": "brian", "kodeord": "hemmeligt-kodeord", "videre": "/loyalitet"})
+        assert "Find kunde" in r.text
+        r = c2.get("/loyalitet?q=11223344")
+        mid = int(re.search(r"/loyalitet/kunde/(\d+)", r.text).group(1))
+        r = c2.post(f"/loyalitet/kunde/{mid}/koeb", data={"csrf": csrf(r.text), "beloeb": "3500"})
+        assert "Nyt gavekort" in r.text and "Indløs gavekort" in r.text
+        gid = int(re.search(r"/loyalitet/gavekort/(\d+)/indloes", r.text).group(1))
+        token = app.state.klub.gavekort_via_id(gid)["token"]
+        assert "Brian Test" in c.get(f"/g/{token}").text
+        assert c.get(f"/g/{token}.pdf").content.startswith(b"%PDF")
+        r = c2.post(f"/loyalitet/gavekort/{gid}/indloes", data={"csrf": csrf(r.text)})
+        assert "Husk nu trin 2" in r.text
+        assert "BRUGT" in c.get(f"/g/{token}").text
+        # Uden login: ingen adgang
+        assert "Log ind" in TestClient(app).get(f"/loyalitet/kunde/{mid}").text

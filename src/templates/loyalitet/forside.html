@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% block titel %}Kundeklub - Liv & Stiil{% endblock %}
+{% block indhold %}
+<div class="kort"><h1>Find kunde</h1>
+<form class="linje" method="get" action="/loyalitet"><input name="q" value="{{ q }}" placeholder="Navn eller mobilnummer" autofocus><button>Søg</button></form></div>
+<div class="kort"><h2>{% if q %}Resultater{% else %}Senest aktive kunder{% endif %}</h2>
+{% if resultater %}<table><tr><th>Navn</th><th>Mobil</th><th>Klip</th><th>Gavekort</th><th></th></tr>
+{% for m, s in resultater %}<tr><td><a href="/loyalitet/kunde/{{ m.id }}"><b>{{ m.navn }}</b></a>{% if m.status=='afventer' %} <span class="maerke afventer">afventer</span>{% endif %}</td>
+<td>{{ vis_mobil(m.mobil) }}</td><td>{{ s.klip }} / 10</td><td>{% if s.gavekort %}<span class="maerke aktiv">{{ s.gavekort|length }} aktivt</span>{% endif %}</td>
+<td><a class="knap" href="/loyalitet/kunde/{{ m.id }}">Åbn</a></td></tr>{% endfor %}</table>
+{% else %}<p>Ingen kunder fundet.</p>{% endif %}</div>
+<div class="kort"><h2>Opret ny kunde</h2><p class="lille">Kunden får en sms og bekræfter selv sit medlemskab og hvad de vil modtage. Du kan give klip med det samme.</p>
+<form method="post" action="/loyalitet/kunde"><input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="gitter"><div><label>Navn</label><input name="navn" required></div><div><label>Mobil</label><input name="mobil" inputmode="tel" required></div><div><label>E-mail (valgfri)</label><input name="email" type="email"></div></div>
+<p><button>Opret og send sms</button></p></form></div>
+{% endblock %}

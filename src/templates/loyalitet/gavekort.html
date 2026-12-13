@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block titel %}Gavekort - Liv & Stiil{% endblock %}
+{% block indhold %}<div class="kort"><h1>Aktive gavekort</h1>
+<form class="linje" method="get"><input name="q" value="{{ q }}" placeholder="Navn, mobil eller gavekortnummer"><button>Søg</button></form></div>
+<div class="kort">{% if kort %}<table><tr><th>Kunde</th><th>Kode</th><th>Gyldig til</th><th></th></tr>
+{% for g in kort %}<tr><td>{% if g.medlem_id %}<a href="/loyalitet/kunde/{{ g.medlem_id }}">{{ g.navn }}</a>{% else %}{{ g.navn }}{% endif %}<br><span class="lille">{{ vis_mobil(g.mobil) if g.mobil else '' }}</span></td><td><b>{{ g.kode }}</b><br>{{ g.beloeb_oere|kr }}</td><td>{{ g.udloeber|dato }}</td>
+<td><form method="post" action="/loyalitet/gavekort/{{ g.id }}/indloes" onsubmit="return confirm('Indløs gavekort {{ g.kode }} for {{ g.navn }}?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Indløs</button></form></td></tr>{% endfor %}</table>
+{% else %}<p>Ingen aktive gavekort.</p>{% endif %}</div>{% endblock %}

@@ -1,0 +1,47 @@
+"""Fælles web-hjælpere: skabeloner, CSRF-beskyttelse og beskeder til brugeren."""
+import secrets
+from pathlib import Path
+
+from fastapi import HTTPException, Request
+from fastapi.templating import Jinja2Templates
+
+from .db import dansk_tid
+
+skabeloner = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+skabeloner.env.filters["tid"] = dansk_tid
+skabeloner.env.filters["dato"] = lambda v: dansk_tid(v, kun_dato=True)
+skabeloner.env.filters["kr"] = lambda oere: f"{oere / 100:,.0f} kr".replace(",", ".")
+
+
+def csrf_token(request: Request) -> str:
+    t = request.session.get("csrf")
+    if not t:
+        t = secrets.token_urlsafe(32)
+        request.session["csrf"] = t
+    return t
+
+
+async def tjek_csrf(request: Request) -> None:
+    if request.method != "POST":
+        return
+    form = await request.form()
+    if not secrets.compare_digest(str(form.get("csrf", "")), request.session.get("csrf", "") or "x"):
+        raise HTTPException(400, "Formularen er udløbet. Gå tilbage og prøv igen.")
+
+
+def besked(request: Request, tekst: str, type_: str = "ok") -> None:
+    request.session.setdefault("beskeder", []).append({"tekst": tekst, "type": type_})
+
+
+def vis(request: Request, navn: str, **kontekst):
+    beskeder = request.session.pop("beskeder", [])
+    return skabeloner.TemplateResponse(
+        request,
+        navn,
+        {
+            "csrf": csrf_token(request),
+            "beskeder": beskeder,
+            "bruger": getattr(request.state, "bruger", None),
+            **kontekst,
+        },
+    )

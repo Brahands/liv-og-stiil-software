@@ -1,0 +1,4 @@
+{% extends "kunde_base.html" %}{% block titel %}Afmeld sms{% endblock %}
+{% block indhold %}<div class="kort"><h1>Afmeld sms</h1><p>Vil du stoppe alle sms'er fra Liv & Stiil? Du beholder dine klip og gavekort, og du kan altid se dem på din side.</p>
+<form method="post" action="/k/{{ m.side_token }}/afmeld"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="stor">Ja, afmeld sms</button></form>
+<p><a href="/k/{{ m.side_token }}">Gå til min side</a></p></div>{% endblock %}

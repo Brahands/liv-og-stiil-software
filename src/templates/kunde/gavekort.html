@@ -1,0 +1,10 @@
+{% extends "kunde_base.html" %}{% block titel %}Dit gavekort - Liv & Stiil{% endblock %}
+{% block header %}{% endblock %}
+{% block indhold %}<div class="gavekort-visning"><img src="/static/logo.png" alt="Liv & Stiil">
+<p style="font-family:Georgia,serif;font-style:italic;font-size:1.1rem">Hej {{ g.navn }},<br>her er dit gavekort fra Liv & Stiil<br>via din klippekortordning</p>
+<div class="beloeb">{{ g.beloeb_oere|kr }}</div><div class="kode">{{ g.kode }}</div>
+{% if g.status=='indloest' %}<div class="stempel">BRUGT {{ g.indloest|dato }}</div>
+{% elif g.status=='annulleret' %}<div class="stempel">ANNULLERET</div>
+{% elif udloebet %}<div class="stempel">UDLØBET</div>
+{% else %}<p>Gyldigt til {{ g.udloeber|dato }}. Vis kortet ved kassen.</p>{% endif %}
+<p class="ikke-print"><a class="knap sekundaer" href="/g/{{ g.token }}.pdf">Hent som PDF</a></p></div>{% endblock %}

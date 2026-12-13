@@ -1,0 +1,4 @@
+{% extends "kunde_base.html" %}{% block titel %}Se dine klip{% endblock %}
+{% block indhold %}<div class="kort"><h1>Se dine klip</h1><form method="post" action="/k/login"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Dit mobilnummer</label><input name="mobil" inputmode="tel" autocomplete="tel" required autofocus><p><button class="stor">Send mig en kode</button></p></form>
+<p class="lille">Ikke medlem endnu? <a href="/k/tilmeld">Bliv medlem</a></p></div>{% endblock %}

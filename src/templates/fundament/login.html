@@ -1,0 +1,6 @@
+{% extends "kunde_base.html" %}{% block titel %}Log ind - Liv & Stiil{% endblock %}
+{% block indhold %}<div class="kort"><h1>Log ind</h1><p class="lille">Kun for personalet i Liv & Stiil.</p>
+<form method="post" action="/login"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="videre" value="{{ videre }}">
+<label>Brugernavn</label><input name="brugernavn" autocomplete="username" required autofocus>
+<label>Kodeord</label><input name="kodeord" type="password" autocomplete="current-password" required>
+<p><button class="stor">Log ind</button></p></form></div>{% endblock %}

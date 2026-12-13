@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block titel %}Udbakke{% endblock %}
+{% block indhold %}<div class="kort"><h1>Udbakke</h1>
+{% if test %}<div class="besked advarsel">Testtilstand: Intet bliver sendt. Sms'er og mails vises kun her, så I kan teste uden omkostninger.</div>{% endif %}
+<table><tr><th>Tid</th><th>Kanal</th><th>Til</th><th>Tekst</th><th>Status</th></tr>
+{% for b in beskeder %}<tr><td class="lille">{{ b.oprettet|tid }}</td><td>{{ b.kanal }}</td><td class="lille">{{ b.modtager }}</td><td>{% if b.emne %}<b>{{ b.emne }}</b><br>{% endif %}{% if b.kanal=='mail' %}{{ b.tekst|striptags }}{% else %}{{ b.tekst }}{% endif %}</td><td><span class="maerke">{{ b.status }}</span>{% if b.fejl %}<br><span class="lille">{{ b.fejl }}</span>{% endif %}</td></tr>{% endfor %}</table></div>{% endblock %}

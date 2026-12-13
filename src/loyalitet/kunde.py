@@ -1,0 +1,233 @@
+"""Loyalitet: offentlige sider for kunderne.
+
+/k/tilmeld        tilmelding via QR-kode i butikken (bekræftes med sms-kode)
+/k/login          kunden finder sin side igen med en sms-kode
+/k/<token>        kundens egen side: klip, gavekort, samtykke, slet
+/k/<token>/afmeld afmeld sms (link i hver sms)
+/g/<token>        gavekortet (side og PDF)
+Linkene indeholder lange tilfældige tokens, så de ikke kan gættes.
+"""
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import RedirectResponse, Response
+
+from ..web import besked, tjek_csrf, vis
+from .gavekort_pdf import lav_pdf
+from .klub import KLIP_TIL_GAVEKORT, SAMTYKKE_TYPER, KlubFejl, normaliser_mobil, vis_mobil
+
+router = APIRouter(dependencies=[Depends(tjek_csrf)])
+
+
+def klub(request: Request):
+    return request.app.state.klub
+
+
+def medlem_via_token(request: Request, token: str):
+    m = klub(request).hent_via_token(token)
+    if not m:
+        raise HTTPException(404, "Siden findes ikke. Måske er du slettet fra kundeklubben.")
+    return m
+
+
+def valgte_samtykker(form) -> dict[str, bool]:
+    return {t: form.get(t) == "ja" for t in SAMTYKKE_TYPER}
+
+
+@router.get("/k/privatliv")
+def privatliv(request: Request):
+    return vis(request, "kunde/privatliv.html", svar_til=request.app.state.ind.mail_svar_til,
+               maaneder=request.app.state.ind.slet_inaktive_efter_maaneder)
+
+
+# ---------------------------------------------------------------- tilmelding
+@router.get("/k/tilmeld")
+def tilmeld_side(request: Request):
+    return vis(request, "kunde/tilmeld.html", typer=SAMTYKKE_TYPER, f={})
+
+
+@router.post("/k/tilmeld")
+async def tilmeld(request: Request):
+    f = await request.form()
+    k = klub(request)
+    data = {"navn": str(f.get("navn", "")).strip(), "mobil": str(f.get("mobil", "")),
+            "email": str(f.get("email", "")).strip(), "samtykker": valgte_samtykker(f)}
+    try:
+        if len(data["navn"]) < 2:
+            raise KlubFejl("Skriv dit navn.")
+        if not data["samtykker"]["medlem"]:
+            raise KlubFejl("Sæt flueben ved medlemskab for at melde dig ind.")
+        data["mobil"] = normaliser_mobil(data["mobil"])
+        k.send_kode(data["mobil"], "tilmeld")
+    except KlubFejl as e:
+        besked(request, str(e), "fejl")
+        return vis(request, "kunde/tilmeld.html", typer=SAMTYKKE_TYPER, f=f)
+    request.session["tilmelding"] = data
+    return RedirectResponse("/k/kode?formaal=tilmeld", 303)
+
+
+@router.get("/k/login")
+def login_side(request: Request):
+    return vis(request, "kunde/login.html")
+
+
+@router.post("/k/login")
+async def login(request: Request):
+    f = await request.form()
+    k = klub(request)
+    try:
+        mobil = normaliser_mobil(str(f.get("mobil", "")))
+        if k.hent_via_mobil(mobil):
+            k.send_kode(mobil, "login")
+    except KlubFejl as e:
+        besked(request, str(e), "fejl")
+        return RedirectResponse("/k/login", 303)
+    # Samme svar, uanset om nummeret findes, så ingen kan se hvem der er medlem
+    request.session["login_mobil"] = mobil
+    return RedirectResponse("/k/kode?formaal=login", 303)
+
+
+@router.get("/k/kode")
+def kode_side(request: Request, formaal: str = "tilmeld"):
+    mobil = (request.session.get("tilmelding") or {}).get("mobil") if formaal == "tilmeld" else request.session.get("login_mobil")
+    if not mobil:
+        return RedirectResponse("/k/tilmeld", 303)
+    return vis(request, "kunde/kode.html", formaal=formaal, mobil=vis_mobil(mobil))
+
+
+@router.post("/k/kode")
+async def kode(request: Request):
+    f = await request.form()
+    k = klub(request)
+    formaal = str(f.get("formaal", ""))
+    if formaal == "tilmeld":
+        data = request.session.get("tilmelding")
+        if not data or not k.tjek_kode(data["mobil"], str(f.get("kode", "")), "tilmeld"):
+            besked(request, "Koden er forkert eller udløbet.", "fejl")
+            return RedirectResponse("/k/kode?formaal=tilmeld", 303)
+        m = k.hent_via_mobil(data["mobil"])
+        try:
+            if not m:
+                mid = k.opret_medlem(data["navn"], data["mobil"], data["email"], status="afventer", oprettet_af="kunde: QR-tilmelding")
+            else:
+                mid = m["id"]
+            k.aktiver(mid, data["samtykker"], "tilmelding (QR) med sms-kode")
+        except KlubFejl as e:
+            besked(request, str(e), "fejl")
+            return RedirectResponse("/k/tilmeld", 303)
+        request.session.pop("tilmelding", None)
+        m = k.hent(mid)
+        for g in k.status(mid).gavekort:
+            k.send_gavekort(g, m)
+        besked(request, "Velkommen i Liv & Stiils kundeklub!")
+        return RedirectResponse(f"/k/{m['side_token']}", 303)
+    mobil = request.session.get("login_mobil")
+    if not mobil or not k.tjek_kode(mobil, str(f.get("kode", "")), "login"):
+        besked(request, "Koden er forkert eller udløbet.", "fejl")
+        return RedirectResponse("/k/kode?formaal=login", 303)
+    request.session.pop("login_mobil", None)
+    m = k.hent_via_mobil(mobil)
+    if not m:
+        return RedirectResponse("/k/tilmeld", 303)
+    return RedirectResponse(f"/k/{m['side_token']}", 303)
+
+
+# ---------------------------------------------------------------- kundens side
+@router.get("/k/{token}")
+def min_side(request: Request, token: str):
+    m = medlem_via_token(request, token)
+    k = klub(request)
+    if m["status"] == "afventer":
+        return RedirectResponse(f"/k/{token}/bekraeft", 303)
+    return vis(request, "kunde/min_side.html", m=m, status=k.status(m["id"]), samtykker=k.samtykker(m["id"]),
+               typer=SAMTYKKE_TYPER, klip_til_gavekort=KLIP_TIL_GAVEKORT, mobil=vis_mobil(m["mobil"]),
+               gavekort=k.gavekort_for(m["id"]))
+
+
+@router.post("/k/{token}/samtykke")
+async def samtykke(request: Request, token: str):
+    m = medlem_via_token(request, token)
+    f = await request.form()
+    k = klub(request)
+    nu = k.samtykker(m["id"])
+    for typ, givet in valgte_samtykker(f).items():
+        if typ != "medlem" and givet != nu[typ]:
+            k.saet_samtykke(m["id"], typ, givet, "kundens egen side")
+    besked(request, "Dine valg er gemt.")
+    return RedirectResponse(f"/k/{token}", 303)
+
+
+@router.get("/k/{token}/bekraeft")
+def bekraeft_side(request: Request, token: str):
+    m = medlem_via_token(request, token)
+    return vis(request, "kunde/bekraeft.html", m=m, typer=SAMTYKKE_TYPER)
+
+
+@router.post("/k/{token}/bekraeft")
+async def bekraeft(request: Request, token: str):
+    m = medlem_via_token(request, token)
+    f = await request.form()
+    k = klub(request)
+    try:
+        k.aktiver(m["id"], valgte_samtykker(f), "bekræftelseslink i sms")
+    except KlubFejl as e:
+        besked(request, str(e), "fejl")
+        return RedirectResponse(f"/k/{token}/bekraeft", 303)
+    m = k.hent(m["id"])
+    for g in k.status(m["id"]).gavekort:
+        k.send_gavekort(g, m)
+    besked(request, "Tak! Du er nu medlem af Liv & Stiils kundeklub.")
+    return RedirectResponse(f"/k/{token}", 303)
+
+
+@router.get("/k/{token}/afmeld")
+def afmeld_side(request: Request, token: str):
+    return vis(request, "kunde/afmeld.html", m=medlem_via_token(request, token))
+
+
+@router.post("/k/{token}/afmeld")
+def afmeld(request: Request, token: str):
+    m = medlem_via_token(request, token)
+    k = klub(request)
+    for typ in ("sms_status", "sms_nyheder"):
+        k.saet_samtykke(m["id"], typ, False, "afmeldingslink i sms")
+    besked(request, "Du får ikke flere sms'er fra os. Dine klip og gavekort kan du altid se her.")
+    return RedirectResponse(f"/k/{token}", 303)
+
+
+@router.get("/k/{token}/data")
+def mine_data(request: Request, token: str):
+    m = medlem_via_token(request, token)
+    return Response(klub(request).eksport(m["id"]), media_type="application/json",
+                    headers={"Content-Disposition": "attachment; filename=mine-oplysninger-liv-og-stiil.json"})
+
+
+@router.post("/k/{token}/slet")
+async def slet(request: Request, token: str):
+    m = medlem_via_token(request, token)
+    f = await request.form()
+    if f.get("bekraeft") != "ja":
+        besked(request, "Sæt flueben for at bekræfte, at du vil slettes.", "fejl")
+        return RedirectResponse(f"/k/{token}", 303)
+    klub(request).slet_medlem(m["id"], "kunden selv")
+    return vis(request, "kunde/slettet.html")
+
+
+# ---------------------------------------------------------------- gavekort
+def gavekort(request: Request, token: str):
+    g = klub(request).gavekort_via_token(token)
+    if not g:
+        raise HTTPException(404, "Gavekortet findes ikke.")
+    return g
+
+
+@router.get("/g/{token}.pdf")
+def gavekort_pdf(request: Request, token: str):
+    g = gavekort(request, token)
+    return Response(lav_pdf(g), media_type="application/pdf",
+                    headers={"Content-Disposition": f"inline; filename=gavekort-{g['kode']}.pdf"})
+
+
+@router.get("/g/{token}")
+def gavekort_side(request: Request, token: str):
+    from ..db import nu_iso
+    g = gavekort(request, token)
+    return vis(request, "kunde/gavekort.html", g=g, udloebet=g["udloeber"] <= nu_iso())

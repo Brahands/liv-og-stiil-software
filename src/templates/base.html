@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="da"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>{% block titel %}Liv & Stiil{% endblock %}</title>
+<link rel="stylesheet" href="/static/stil.css"><link rel="icon" href="/static/logo.png"></head>
+<body class="{% block kropklasse %}{% endblock %}">
+{% block header %}
+<header><a href="/loyalitet"><img src="/static/logo.png" alt="Liv & Stiil"></a>
+{% if bruger %}<nav><a href="/loyalitet">Kunder</a><a href="/loyalitet/gavekort">Gavekort</a><a href="/loyalitet/qr">QR-kode</a><a href="/loyalitet/udbakke">Udbakke</a>{% if bruger.rolle == 'ejer' %}<a href="/brugere">Brugere</a>{% endif %}</nav>
+<form method="post" action="/logout" style="margin:0"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer">Log ud ({{ bruger.navn }})</button></form>{% endif %}
+</header>
+{% endblock %}
+<main>
+{% for b in beskeder %}<div class="besked {{ b.type }}">{{ b.tekst }}</div>{% endfor %}
+{% block indhold %}{% endblock %}
+</main></body></html>

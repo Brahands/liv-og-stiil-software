@@ -1,0 +1,47 @@
+:root{--navy:#12425D;--sand:#F4EFE8;--linje:#d9d2c7;--roed:#B00020;--groen:#2E7D32;--gul:#8a6d00}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1b2a33;background:var(--sand);font-size:16px;line-height:1.45}
+a{color:var(--navy)}
+header{background:#fff;border-bottom:1px solid var(--linje);padding:.6rem 1rem;display:flex;gap:1rem;align-items:center;flex-wrap:wrap}
+header img{height:46px}
+header nav{display:flex;gap:.9rem;flex-wrap:wrap;flex:1}
+header nav a{text-decoration:none;font-weight:600}
+main{max-width:960px;margin:0 auto;padding:1rem}
+.kort{background:#fff;border:1px solid var(--linje);border-radius:10px;padding:1rem;margin-bottom:1rem}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif;color:var(--navy);margin:.2rem 0 .7rem}
+h1{font-size:1.6rem}
+input,select,button,textarea{font:inherit;padding:.6rem .7rem;border:1px solid var(--linje);border-radius:8px;width:100%}
+button,.knap{background:var(--navy);color:#fff;border:0;cursor:pointer;font-weight:600;display:inline-block;text-decoration:none;border-radius:8px;padding:.6rem 1rem;width:auto}
+button.sekundaer,.knap.sekundaer{background:#fff;color:var(--navy);border:1px solid var(--navy)}
+button.fare{background:var(--roed)}
+button.stor{font-size:1.15rem;padding:.8rem 1.4rem}
+form.linje{display:flex;gap:.5rem;align-items:center}
+form.linje input{flex:1}
+label{display:block;margin:.5rem 0 .2rem;font-weight:600}
+label.valg{display:flex;gap:.6rem;align-items:flex-start;font-weight:400;margin:.6rem 0}
+label.valg input{width:auto;margin-top:.25rem;transform:scale(1.3)}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:.5rem .4rem;border-bottom:1px solid var(--linje);vertical-align:middle}
+.besked{padding:.7rem 1rem;border-radius:8px;margin-bottom:1rem;background:#e8f3ea;color:var(--groen);border:1px solid #b9dcbf}
+.besked.fejl{background:#fdecee;color:var(--roed);border-color:#f3b8c0}
+.besked.advarsel{background:#fff7dc;color:var(--gul);border-color:#efdc9c}
+.klip{display:flex;gap:.35rem;flex-wrap:wrap;margin:.6rem 0}
+.klip span{width:2.1rem;height:2.1rem;border-radius:50%;border:2px solid var(--navy);display:flex;align-items:center;justify-content:center;font-family:Georgia,serif;color:var(--navy)}
+.klip span.fyldt{background:var(--navy);color:#fff}
+.stort-tal{font-size:2.4rem;font-family:Georgia,serif;color:var(--navy)}
+.lille{font-size:.85rem;color:#5b6770}
+.maerke{display:inline-block;padding:.1rem .5rem;border-radius:99px;font-size:.8rem;background:#e7edf1;color:var(--navy)}
+.maerke.aktiv{background:#e8f3ea;color:var(--groen)}
+.maerke.afventer{background:#fff7dc;color:var(--gul)}
+.maerke.indloest,.maerke.annulleret{background:#eee;color:#666}
+.gitter{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.gavekort-visning{background:#fff;border:2px solid var(--navy);outline:1px solid var(--navy);outline-offset:-8px;border-radius:14px;padding:1.6rem 1.2rem;text-align:center;max-width:460px;margin:0 auto}
+.gavekort-visning img{max-width:220px;width:70%}
+.gavekort-visning .beloeb{font-family:Georgia,serif;font-size:3rem;color:var(--navy);margin:.4rem 0}
+.gavekort-visning .kode{font-family:ui-monospace,Consolas,monospace;font-size:1.5rem;letter-spacing:.08em;font-weight:700}
+.stempel{color:var(--roed);font-weight:800;font-size:1.6rem;border:3px solid var(--roed);display:inline-block;padding:.2rem .8rem;transform:rotate(-6deg);margin:.6rem 0}
+.paamindelse{border:3px solid var(--gul);background:#fff7dc;padding:1.2rem;border-radius:12px;font-size:1.2rem}
+.offentlig main{max-width:520px}
+.offentlig header{justify-content:center}
+.offentlig header img{height:54px}
+@media print{header,.ikke-print{display:none}body{background:#fff}}

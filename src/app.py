@@ -1,0 +1,83 @@
+"""Liv og Stiil Software. Start: python -m src.app"""
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.sessions import SessionMiddleware
+
+from .config import Indstillinger, hent_indstillinger
+from .db import Database
+from .liv_og_stiil import brugere
+from .loyalitet import kunde, personale
+from .loyalitet.klub import Klub
+from .web import skabeloner
+
+log = logging.getLogger("liv-og-stiil")
+
+
+async def daglig_oprydning(app: FastAPI):
+    while True:
+        try:
+            antal = await asyncio.to_thread(app.state.klub.ryd_op)
+            if antal:
+                log.info("GDPR-oprydning: %s inaktive kunder slettet", antal)
+        except Exception:  # noqa: BLE001
+            log.exception("Oprydning fejlede")
+        await asyncio.sleep(24 * 3600)
+
+
+def lav_app(ind: Indstillinger | None = None) -> FastAPI:
+    ind = ind or hent_indstillinger()
+
+    @asynccontextmanager
+    async def livsforloeb(app: FastAPI):
+        opgave = asyncio.create_task(daglig_oprydning(app))
+        yield
+        opgave.cancel()
+
+    app = FastAPI(title="Liv & Stiil", docs_url=None, redoc_url=None, openapi_url=None, lifespan=livsforloeb)
+    app.state.ind = ind
+    app.state.brugere = brugere.Brugere(Database(ind.data_dir / "fundament.db", brugere.SKEMA))
+    app.state.klub = Klub(ind)
+
+    app.add_middleware(SessionMiddleware, secret_key=ind.secret_key, session_cookie="ls_session",
+                       max_age=12 * 3600, same_site="lax", https_only=ind.base_url.startswith("https"))
+
+    @app.middleware("http")
+    async def sikkerhed(request: Request, call_next):
+        svar = await call_next(request)
+        svar.headers["Referrer-Policy"] = "no-referrer"  # tokens i links må ikke lække videre
+        svar.headers["X-Content-Type-Options"] = "nosniff"
+        svar.headers["X-Frame-Options"] = "DENY"
+        svar.headers["X-Robots-Tag"] = "noindex, nofollow"
+        return svar
+
+    @app.exception_handler(HTTPException)
+    async def fejlside(request: Request, exc: HTTPException):
+        if exc.status_code in (301, 302, 303) and exc.headers and "Location" in exc.headers:
+            return RedirectResponse(exc.headers["Location"], exc.status_code)
+        return HTMLResponse(skabeloner.get_template("fejl.html").render(besked=exc.detail, kode=exc.status_code),
+                            status_code=exc.status_code)
+
+    app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
+    app.include_router(brugere.router)
+    app.include_router(personale.router)
+    app.include_router(kunde.router)
+    return app
+
+
+def main():
+    import uvicorn
+    logging.basicConfig(level=logging.INFO)
+    ind = hent_indstillinger()
+    if ind.secret_key in ("skift-mig", "udvikling-ikke-hemmelig") and not ind.testtilstand:
+        raise SystemExit("Sæt SECRET_KEY i .env, før appen kører uden testtilstand.")
+    uvicorn.run(lav_app(ind), host="127.0.0.1", port=ind.port, proxy_headers=True, forwarded_allow_ips="127.0.0.1")
+
+
+if __name__ == "__main__":
+    main()

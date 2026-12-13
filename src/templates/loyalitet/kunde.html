@@ -1,0 +1,37 @@
+{% extends "base.html" %}{% block titel %}{{ m.navn }} - Kundeklub{% endblock %}
+{% block indhold %}
+<div class="kort"><h1>{{ m.navn }} {% if m.status=='afventer' %}<span class="maerke afventer">afventer kundens bekræftelse</span>{% else %}<span class="maerke aktiv">medlem</span>{% endif %}</h1>
+<p>{{ vis_mobil(m.mobil) }}{% if m.email %} · {{ m.email }}{% endif %}</p>
+<div class="stort-tal">{{ status.klip }} klip</div><p>Mangler <b>{{ status.mangler }}</b> klip til et gavekort på 350 kr.{% if status.naeste_udloeb %} <span class="lille">Første klip udløber {{ status.naeste_udloeb|dato }}.</span>{% endif %}</p>
+<div class="klip">{% for i in range(klip_til_gavekort) %}<span class="{% if i < status.klip %}fyldt{% endif %}">{{ i+1 }}</span>{% endfor %}</div>
+<form class="linje" method="post" action="/loyalitet/kunde/{{ m.id }}/koeb"><input type="hidden" name="csrf" value="{{ csrf }}">
+<input name="beloeb" inputmode="decimal" placeholder="Købsbeløb i kr, fx 450" required autofocus><button class="stor">Giv klip</button></form>
+<p class="lille">1 klip pr. hele 350 kr i købet. Resten føres ikke videre.</p></div>
+
+{% if status.gavekort %}<div class="kort" style="border:2px solid var(--groen)"><h2>Aktivt gavekort</h2>
+{% for g in status.gavekort %}<div class="gitter" style="align-items:center"><div><b style="font-size:1.3rem">{{ g.kode }}</b><br>{{ g.beloeb_oere|kr }} · gyldigt til {{ g.udloeber|dato }}</div>
+<div><form method="post" action="/loyalitet/gavekort/{{ g.id }}/indloes" onsubmit="return confirm('Indløs gavekort {{ g.kode }} på 350 kr?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="stor">Indløs gavekort</button></form></div></div>{% endfor %}</div>{% endif %}
+
+<div class="kort"><h2>Køb</h2>{% if koeb %}<table><tr><th>Dato</th><th>Beløb</th><th>Retur</th><th>Klip</th><th>Retur af varer</th></tr>
+{% for k in koeb %}<tr><td>{{ k.tidspunkt|tid }}<br><span class="lille">{{ k.bruger }}</span></td><td>{{ k.beloeb_oere|kr }}</td><td>{% if k.retur_oere %}{{ k.retur_oere|kr }}{% endif %}</td><td>{{ k.klip }}</td>
+<td>{% if k.retur_oere < k.beloeb_oere %}<form class="linje" method="post" action="/loyalitet/koeb/{{ k.id }}/retur"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="medlem_id" value="{{ m.id }}"><input name="beloeb" inputmode="decimal" placeholder="kr" style="max-width:7rem"><button class="sekundaer">Retur</button></form>{% endif %}</td></tr>{% endfor %}</table>
+{% else %}<p>Ingen køb endnu.</p>{% endif %}</div>
+
+<div class="kort"><h2>Alle gavekort</h2>{% if gavekort %}<table><tr><th>Kode</th><th>Udstedt</th><th>Status</th><th></th></tr>
+{% for g in gavekort %}<tr><td>{{ g.kode }}</td><td>{{ g.udstedt|dato }}</td><td><span class="maerke {{ g.status }}">{{ {'aktiv':'aktiv','indloest':'brugt','annulleret':'annulleret'}[g.status] }}</span>{% if g.indloest %} {{ g.indloest|tid }} af {{ g.indloest_af }}{% endif %}</td>
+<td>{% if g.status=='aktiv' %}<form method="post" action="/loyalitet/gavekort/{{ g.id }}/send-igen" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer">Send igen</button></form>
+{% if bruger.rolle=='ejer' %}<form method="post" action="/loyalitet/gavekort/{{ g.id }}/annuller" style="display:inline" onsubmit="return confirm('Annullér gavekortet?')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="grund" value="Annulleret af ejer"><button class="fare">Annullér</button></form>{% endif %}{% endif %}</td></tr>{% endfor %}</table>
+{% else %}<p>Ingen gavekort endnu.</p>{% endif %}</div>
+
+<div class="gitter">
+<div class="kort"><h3>Kontaktoplysninger</h3><form method="post" action="/loyalitet/kunde/{{ m.id }}/rediger"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Navn</label><input name="navn" value="{{ m.navn }}"><label>E-mail</label><input name="email" type="email" value="{{ m.email or '' }}"><p><button class="sekundaer">Gem</button></p></form>
+{% if m.status=='afventer' %}<form method="post" action="/loyalitet/kunde/{{ m.id }}/send-bekraeftelse"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer">Send bekræftelses-sms igen</button></form>{% endif %}</div>
+<div class="kort"><h3>Samtykke (GDPR)</h3><table>{% for t, v in samtykker.items() %}<tr><td>{{ {'medlem':'Medlem','sms_status':'Sms om klip','sms_nyheder':'Nyheder på sms','mail_nyheder':'Nyheder på mail'}[t] }}</td><td>{% if v %}<span class="maerke aktiv">ja</span>{% else %}<span class="maerke">nej</span>{% endif %}</td></tr>{% endfor %}</table>
+<p class="lille">Kun kunden selv kan give samtykke (via sms-link eller QR-tilmelding).</p>
+<details><summary>Samtykkelog</summary><table>{% for s in samtykkelog %}<tr><td class="lille">{{ s.tidspunkt|tid }}</td><td class="lille">{{ s.type }}: {{ 'ja' if s.givet else 'nej' }}</td><td class="lille">{{ s.kilde }}</td></tr>{% endfor %}</table></details>
+<p><a class="knap sekundaer" href="/loyalitet/kunde/{{ m.id }}/eksport">Hent kundens data (indsigt)</a></p>
+<form method="post" action="/loyalitet/kunde/{{ m.id }}/slet"><input type="hidden" name="csrf" value="{{ csrf }}"><label class="valg"><input type="checkbox" name="bekraeft" value="ja"> Kunden har bedt om at blive slettet</label><button class="fare">Slet kunden</button></form></div>
+</div>
+<div class="kort"><details><summary>Historik</summary><table>{% for h in haendelser %}<tr><td class="lille">{{ h.tidspunkt|tid }}</td><td>{{ h.tekst }}</td><td class="lille">{{ h.bruger }}</td></tr>{% endfor %}</table></details></div>
+{% endblock %}
