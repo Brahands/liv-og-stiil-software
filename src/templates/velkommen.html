@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block titel %}Liv & Stiil{% endblock %}
+{% block kropklasse %}velkomst{% endblock %}
+{% block header %}{% endblock %}
+{% block indhold %}
+<section class="velkomst-top">
+<h1><img src="/static/logo.png" alt="Liv &amp; Stiil" class="velkomst-logo"></h1>
+<p class="velkomst-hilsen">Hej {{ bruger.navn.split(' ')[0] }}. Hvor vil du arbejde i dag?</p>
+</section>
+<div class="kasser">
+{% for o in omraader %}
+{% if o.start %}<a class="kasse" href="{{ o.start }}"><span class="kasse-navn">{{ o.navn }}</span><span class="kasse-tekst">{{ o.tekst }}</span><span class="kasse-pil" aria-hidden="true">&rarr;</span></a>
+{% else %}<div class="kasse kommer"><span class="kasse-navn">{{ o.navn }}</span><span class="kasse-tekst">{{ o.tekst }}</span><span class="maerke">Kommer senere</span></div>{% endif %}
+{% endfor %}
+</div>
+<form method="post" action="/logout" class="velkomst-ud"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer lille-knap">Log ud ({{ bruger.navn }})</button></form>
+{% endblock %}

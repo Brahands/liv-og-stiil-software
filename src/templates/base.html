@@ -3,10 +3,16 @@
 <meta name="robots" content="noindex,nofollow"><title>{% block titel %}Liv & Stiil{% endblock %}</title>
 <link rel="stylesheet" href="/static/stil.css"><link rel="icon" href="/static/logo.png"></head>
 <body class="{% block kropklasse %}{% endblock %}">
-{% block header %}
-<header><a href="/loyalitet"><img src="/static/logo.png" alt="Liv & Stiil"></a>
-{% if bruger %}<nav><a href="/loyalitet">Kunder</a><a href="/loyalitet/gavekort">Gavekort</a><a href="/loyalitet/qr">QR-kode</a><a href="/loyalitet/udbakke">Udbakke</a>{% if bruger.rolle == 'ejer' %}<a href="/finans/el">Finans</a><a href="/brugere">Brugere</a>{% endif %}</nav>
-<form method="post" action="/logout" style="margin:0"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer">Log ud ({{ bruger.navn }})</button></form>{% endif %}
+{% block header %}{% set sti = request.url.path %}{% set omr = aktuelt_omraade(sti) %}
+<header class="top">
+<a class="top-logo" href="/" title="Til velkomstsiden"><img src="/static/logo.png" alt="Liv & Stiil"></a>
+{% if bruger %}
+{% if omr %}<a class="top-omraade" href="/" title="Skift område"><span class="lille">Område</span>{{ omr.navn }}</a>
+<nav class="top-menu">{% for navn, href in omr.menu %}<a href="{{ href }}" class="{{ 'valgt' if menupunkt_valgt(sti, href, omr.menu) }}">{{ navn }}</a>{% endfor %}</nav>
+{% else %}<span class="top-fyld"></span>{% endif %}
+<div class="top-bruger"><a href="/" class="skift">Alle områder</a>
+<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer lille-knap">Log ud</button></form></div>
+{% endif %}
 </header>
 {% endblock %}
 <main>
