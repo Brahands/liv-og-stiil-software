@@ -55,8 +55,8 @@ Kundesider (offentlige, uden login):
 
 1. Opret en konto hos GatewayAPI (EU) og indsæt token i `.env`.
 2. Opret en app-registrering i Microsoft Entra, der kun må sende fra info@livogstiil.dk, og indsæt værdierne i `.env`.
-3. Sæt `SECRET_KEY`, `BASE_URL=https://livogstiil.closio.cloud` og `TESTTILSTAND=0`.
-4. Tilføj en ingress-regel i Cloudflare-tunnellen til port 8870.
+3. Sæt `SECRET_KEY`, `BASE_URL=https://ls-software.closio.cloud` og `TESTTILSTAND=0`.
+4. Tilføj en regel i Cloudflare-tunnellen: `ls-software.closio.cloud` -> `http://127.0.0.1:8870`. Den skal stå over `*.closio.cloud`.
 
 ## Test
 
