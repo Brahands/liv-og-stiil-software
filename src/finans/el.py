@@ -124,6 +124,6 @@ def fra_dict(d: dict) -> VerdoFaktura:
     dd = lambda v: date.fromisoformat(v) if v else None  # noqa: E731
     return VerdoFaktura(
         fakturanr=d["fakturanr"], fakturadato=dd(d["fakturadato"]), betalingsdato=dd(d["betalingsdato"]),
-        kundenr=d["kundenr"], total=d["total"], oevrige=d["oevrige"],
+        kundenr=d["kundenr"], total=d["total"], oevrige=d["oevrige"], layout=d.get("layout", ""),
         opgoerelser=[Opgoerelse(**{**o, "fra": dd(o["fra"]), "til": dd(o["til"])}) for o in d["opgoerelser"]],
         acontoer=[Aconto(**{**a, "fra": dd(a["fra"]), "til": dd(a["til"])}) for a in d["acontoer"]])

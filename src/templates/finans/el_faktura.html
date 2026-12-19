@@ -1,21 +1,21 @@
 {% extends "base.html" %}{% block titel %}Verdo {{ f.fakturanr }} · Finans{% endblock %}
 {% block indhold %}{% set valgt = 'el' %}{% include "finans/_menu.html" %}
 <div class="kort"><h1>Verdo faktura {{ f.fakturanr }}</h1>
-<p>Fakturadato {{ f.fakturadato|dkdato }} · trækkes via Betalingsservice {{ f.betalingsdato|dkdato }} · <a href="/finans/el/{{ r.id }}/pdf">Åbn PDF</a></p>
+<p>Fakturadato {{ f.fakturadato|dkdato }} · {% if f.total < 0 %}Verdo udbetaler{% else %}trækkes via Betalingsservice{% endif %} {{ f.betalingsdato|dkdato }} · <a href="/finans/el/{{ r.id }}/pdf">Åbn PDF</a> <span class="lille">(layout {{ f.layout }})</span></p>
 <p class="stort-tal">{{ f.total|kr2 }} kr</p>
 <div class="besked">Kontrol: opgørelser, ny aconto og gebyr giver tilsammen præcis fakturaens beløb.</div></div>
 
 <div class="kort"><h2>Sådan er beløbet sammensat</h2><div class="tabelboks"><table>
 <tr><th>Måler</th><th>Hvad</th><th>Periode</th><th class="tal">kWh</th><th class="tal">Beløb</th></tr>
 {% for o in f.opgoerelser %}
-<tr><td rowspan="3">{{ navne.get(o.maalernr, o.adresse) }}<br><span class="lille">måler {{ o.maalernr }}</span></td>
+<tr><td rowspan="3">{{ navne.get(o.maalernr, o.adresse) }}<br><span class="lille">måler {{ o.maalernr }}{% if o.aftalenr %} · aftale {{ o.aftalenr }}{% endif %}</span></td>
 <td>Faktisk forbrug (opgørelse)</td><td>{{ o.fra|dkdato }} – {{ o.til|dkdato }}</td><td class="tal">{{ o.kwh|kwh }}</td><td class="tal">{{ o.beloeb|kr2 }}</td></tr>
 <tr><td>Aconto betalt for samme periode</td><td></td><td></td><td class="tal">-{{ o.aconto_betalt|kr2 }}</td></tr>
 <tr><td><strong>Efterregulering</strong></td><td></td><td></td><td class="tal"><strong>{{ o.difference|kr2 }}</strong></td></tr>
 {% endfor %}
 {% for a in f.acontoer %}<tr><td>{{ navne.get(a.maalernr, a.adresse) }}</td><td>Ny aconto (Verdos skøn)</td><td>{{ a.fra|dkdato }} – {{ a.til|dkdato }}</td><td class="tal">{{ a.kwh|kwh }}</td><td class="tal">{{ a.beloeb|kr2 }}</td></tr>{% endfor %}
 {% if f.oevrige %}<tr><td></td><td>Gebyr Betalingsservice</td><td></td><td></td><td class="tal">{{ f.oevrige|kr2 }}</td></tr>{% endif %}
-<tr class="sum"><td colspan="4">I alt trukket</td><td class="tal">{{ f.total|kr2 }}</td></tr>
+<tr class="sum"><td colspan="4">{% if f.total < 0 %}I alt til udbetaling fra Verdo{% else %}I alt trukket{% endif %}</td><td class="tal">{{ f.total|kr2 }}</td></tr>
 </table></div>
 <p class="lille">Elafgift på opgørelserne: {{ f.opgoerelser|sum(attribute='elafgift')|kr2 }} kr, minimumsafgift: {{ f.opgoerelser|sum(attribute='minimumsafgift')|kr2 }} kr.</p></div>
 

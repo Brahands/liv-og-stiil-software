@@ -96,3 +96,32 @@ def test_flow_i_browseren(ind):
         assert "gemt" in r.text
         r = c.get(f"/finans/el/{fid}")
         assert "5820" in r.text and "Butik st. th." in r.text
+
+
+DATA = Path(__file__).parent / "data"
+
+
+def test_gammelt_layout_okt_2025():
+    f = laes_pdf((DATA / "verdo_2025-10.pdf").read_bytes())
+    assert f.layout == "før juni 2026" and f.fakturanr == "6742326" and f.total == 551412
+    st, stue = f.opgoerelser
+    assert (st.aftalenr, st.maalernr, st.kwh, st.beloeb, st.aconto_betalt) == ("3021599", "29414700", 884, 187425, 130639)
+    assert stue.maalernr == "29414731" and stue.difference == 60828
+    # Verdo: "Elektricitetsafgift ekskl. minimumsafgift 1.415,53", "Heraf minimumsafgift 7,91"
+    assert st.elafgift + stue.elafgift == 141553 and st.minimumsafgift + stue.minimumsafgift == 791
+    assert [a.maalernr for a in f.acontoer] == ["29414700", "29414731"]
+    el = [p.beloeb for p in posteringer(f) if p.konto == "3420"]
+    assert el == [255107, 295405, 900]  # samme som Excel-arket
+
+
+def test_udbetaling_og_maanedsfaktura():
+    f = laes_pdf((DATA / "verdo_2026-05_udbetaling.pdf").read_bytes())
+    assert f.total == -344363 and not f.acontoer and f.kontrolsum() == f.total
+    f = laes_pdf((DATA / "verdo_2026-06.pdf").read_bytes())
+    assert f.layout == "fra juni 2026" and f.total == 165596
+    assert [o.aconto_betalt for o in f.opgoerelser] == [0, 0] and len(f.acontoer) == 2
+
+
+def test_excel_udskrift_afvises():
+    with pytest.raises(VerdoFejl, match="Excel"):
+        laes_pdf((DATA / "excel_udskrift.pdf").read_bytes())
