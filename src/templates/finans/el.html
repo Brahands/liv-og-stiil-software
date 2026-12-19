@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% block titel %}El-afregninger · Finans{% endblock %}
+{% block indhold %}{% set valgt = 'el' %}{% include "finans/_menu.html" %}
+<div class="kort"><h1>El-afregninger fra Verdo</h1>
+<p>Upload PDF-fakturaen fra Verdo. Appen læser begge målere, kontrollerer at tallene går op, og laver bogføringen til e-conomic. Du kan uploade flere på én gang.</p>
+<form method="post" action="/finans/el/upload" enctype="multipart/form-data" class="linje">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="file" name="pdf" accept="application/pdf" multiple required><button>Indlæs</button></form></div>
+
+<div class="kort"><h2>Fakturaer</h2>
+{% if fakturaer %}<div class="tabelboks"><table><tr><th>Faktura</th><th>Dato</th><th>Trækkes</th><th class="tal">Beløb</th><th>Bogført</th></tr>
+{% for r in fakturaer %}<tr><td><a href="/finans/el/{{ r.id }}">{{ r.fakturanr }}</a></td><td>{{ r.fakturadato|dkdato }}</td><td>{{ r.betalingsdato|dkdato }}</td>
+<td class="tal">{{ r.total_oere|kr2 }} kr</td><td>{% if r.bogfoert_dato %}<span class="maerke aktiv">{{ r.bogfoert_dato|dkdato }}</span>{% else %}<span class="maerke afventer">Mangler</span>{% endif %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="lille">Ingen fakturaer endnu.</p>{% endif %}</div>
+
+{% if forbrug %}<div class="kort"><h2>Faktisk forbrug pr. måler</h2>
+<div class="tabelboks"><table><tr><th>Periode</th><th>Måler</th><th class="tal">kWh</th><th class="tal">Pris inkl. moms</th><th class="tal">kr/kWh</th></tr>
+{% for o in forbrug %}<tr><td>{{ o.fra|dkdato }} – {{ o.til|dkdato }}</td><td>{{ navne.get(o.maalernr, o.adresse) }}</td>
+<td class="tal">{{ o.kwh|kwh }}</td><td class="tal">{{ o.beloeb|kr2 }}</td><td class="tal">{{ "%.2f"|format(o.beloeb / 100 / o.kwh)|replace(".", ",") if o.kwh else "" }}</td></tr>{% endfor %}
+</table></div></div>{% endif %}
+{% endblock %}

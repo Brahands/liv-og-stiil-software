@@ -45,3 +45,9 @@ th,td{text-align:left;padding:.5rem .4rem;border-bottom:1px solid var(--linje);v
 .offentlig header{justify-content:center}
 .offentlig header img{height:54px}
 @media print{header,.ikke-print{display:none}body{background:#fff}}
+.tal{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.sum td{font-weight:700;border-top:2px solid var(--navy)}
+.undermenu{display:flex;gap:1rem;margin-bottom:1rem;flex-wrap:wrap}
+.undermenu a{text-decoration:none;font-weight:600}
+.undermenu a.valgt{border-bottom:2px solid var(--navy)}
+.tabelboks{overflow-x:auto}

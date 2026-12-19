@@ -1,12 +1,23 @@
 @echo off
-REM Starter Liv og Stiil Software. Første gang installeres alt automatisk.
+chcp 65001 >nul
+REM Starter Liv og Stiil Software. Foerste gang installeres alt automatisk.
 cd /d "%~dp0"
-if not exist .venv (
-  echo Installerer... (kun første gang)
-  py -3 -m venv .venv || python -m venv .venv
-  .venv\Scripts\python -m pip install --upgrade pip
-  .venv\Scripts\python -m pip install -r requirements.txt
+if not exist "requirements.txt" (
+  echo.
+  echo FEJL: Filerne er ikke pakket ud.
+  echo Hoejreklik paa zip-filen, vaelg "Udpak alle" til C:\Udvikling\liv-og-stiil-software
+  echo og dobbeltklik start.bat i den udpakkede mappe.
+  echo.
+  pause
+  exit /b 1
 )
-if not exist .env copy .env.example .env
-.venv\Scripts\python -m src.app
+if not exist ".venv\Scripts\python.exe" (
+  echo Installerer, kun foerste gang...
+  py -3 -m venv .venv 2>nul || python -m venv .venv
+  ".venv\Scripts\python" -m pip install --upgrade pip
+  ".venv\Scripts\python" -m pip install -r requirements.txt || (echo Installationen fejlede. & pause & exit /b 1)
+)
+if not exist ".env" copy ".env.example" ".env" >nul
+echo Appen koerer paa http://localhost:8870  (luk vinduet for at stoppe)
+".venv\Scripts\python" -m src.app
 pause

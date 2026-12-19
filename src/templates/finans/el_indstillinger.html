@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block titel %}Konti og målere · Finans{% endblock %}
+{% block indhold %}{% set valgt = 'ind' %}{% include "finans/_menu.html" %}
+<form method="post" class="kort"><input type="hidden" name="csrf" value="{{ csrf }}">
+<h1>Konti til el-afregning</h1>
+<label>Udgift: el, vand og varme</label><input name="konto_el" value="{{ konti.konto_el }}">
+<label>Bank (modkonto)</label><input name="konto_bank" value="{{ konti.konto_bank }}">
+<label>Momskode på el-udgiften</label><input name="momskode_el" value="{{ konti.momskode_el }}">
+<label>Elafgift til godtgørelse (debet)</label><input name="konto_elafgift" value="{{ konti.konto_elafgift }}">
+<label>Refusion elafgift (kredit)</label><input name="konto_refusion" value="{{ konti.konto_refusion }}">
+<label class="valg"><input type="checkbox" name="refunder_minimumsafgift" value="1" {{ 'checked' if konti.refunder_minimumsafgift == '1' }}> Medregn minimumsafgiften i godtgørelsen (normalt ikke)</label>
+{% if navne %}<h2>Navne på målere</h2>{% for nr, navn in navne.items() %}<label>Måler {{ nr }}</label><input name="maaler_{{ nr }}" value="{{ navn }}">{% endfor %}{% endif %}
+<p><button>Gem</button></p></form>
+{% endblock %}

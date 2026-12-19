@@ -1,0 +1,33 @@
+{% extends "base.html" %}{% block titel %}Verdo {{ f.fakturanr }} · Finans{% endblock %}
+{% block indhold %}{% set valgt = 'el' %}{% include "finans/_menu.html" %}
+<div class="kort"><h1>Verdo faktura {{ f.fakturanr }}</h1>
+<p>Fakturadato {{ f.fakturadato|dkdato }} · trækkes via Betalingsservice {{ f.betalingsdato|dkdato }} · <a href="/finans/el/{{ r.id }}/pdf">Åbn PDF</a></p>
+<p class="stort-tal">{{ f.total|kr2 }} kr</p>
+<div class="besked">Kontrol: opgørelser, ny aconto og gebyr giver tilsammen præcis fakturaens beløb.</div></div>
+
+<div class="kort"><h2>Sådan er beløbet sammensat</h2><div class="tabelboks"><table>
+<tr><th>Måler</th><th>Hvad</th><th>Periode</th><th class="tal">kWh</th><th class="tal">Beløb</th></tr>
+{% for o in f.opgoerelser %}
+<tr><td rowspan="3">{{ navne.get(o.maalernr, o.adresse) }}<br><span class="lille">måler {{ o.maalernr }}</span></td>
+<td>Faktisk forbrug (opgørelse)</td><td>{{ o.fra|dkdato }} – {{ o.til|dkdato }}</td><td class="tal">{{ o.kwh|kwh }}</td><td class="tal">{{ o.beloeb|kr2 }}</td></tr>
+<tr><td>Aconto betalt for samme periode</td><td></td><td></td><td class="tal">-{{ o.aconto_betalt|kr2 }}</td></tr>
+<tr><td><strong>Efterregulering</strong></td><td></td><td></td><td class="tal"><strong>{{ o.difference|kr2 }}</strong></td></tr>
+{% endfor %}
+{% for a in f.acontoer %}<tr><td>{{ navne.get(a.maalernr, a.adresse) }}</td><td>Ny aconto (Verdos skøn)</td><td>{{ a.fra|dkdato }} – {{ a.til|dkdato }}</td><td class="tal">{{ a.kwh|kwh }}</td><td class="tal">{{ a.beloeb|kr2 }}</td></tr>{% endfor %}
+{% if f.oevrige %}<tr><td></td><td>Gebyr Betalingsservice</td><td></td><td></td><td class="tal">{{ f.oevrige|kr2 }}</td></tr>{% endif %}
+<tr class="sum"><td colspan="4">I alt trukket</td><td class="tal">{{ f.total|kr2 }}</td></tr>
+</table></div>
+<p class="lille">Elafgift på opgørelserne: {{ f.opgoerelser|sum(attribute='elafgift')|kr2 }} kr, minimumsafgift: {{ f.opgoerelser|sum(attribute='minimumsafgift')|kr2 }} kr.</p></div>
+
+<div class="kort"><h2>Bogføring til e-conomic</h2><div class="tabelboks"><table>
+<tr><th>Dato</th><th>Tekst</th><th>Konto</th><th>Modkonto</th><th class="tal">Beløb</th><th>Moms</th></tr>
+{% for p in poster %}<tr><td>{{ p.dato|dkdato }}</td><td>{{ p.tekst }}</td><td>{{ p.konto }}</td><td>{{ p.modkonto }}</td><td class="tal">{{ p.beloeb|kr2 }}</td><td>{{ p.momskode }}</td></tr>{% endfor %}
+</table></div>
+<p class="lille">Godtgørelsen af elafgift er beregnet af den elafgift, Verdo faktisk har opkrævet for forbruget{% if konti.refunder_minimumsafgift != '1' %}, uden minimumsafgiften, som ikke kan godtgøres{% endif %}. Konti ændres under <a href="/finans/el-indstillinger">Konti og målere</a>.</p>
+<p><a class="knap" href="/finans/el/{{ r.id }}/kassekladde.csv">Hent CSV til kassekladden</a></p>
+<form method="post" action="/finans/el/{{ r.id }}/bogfoert" class="ikke-print"><input type="hidden" name="csrf" value="{{ csrf }}">
+{% if r.bogfoert_dato %}<p>Markeret som bogført {{ r.bogfoert_dato|dkdato }}.</p><input type="hidden" name="bogfoert" value="0"><button class="sekundaer">Fjern markering</button>
+{% else %}<input type="hidden" name="bogfoert" value="1"><button>Marker som bogført</button>{% endif %}</form></div>
+
+<form method="post" action="/finans/el/{{ r.id }}/slet" class="ikke-print"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="fare">Slet fakturaen fra appen</button></form>
+{% endblock %}

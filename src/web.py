@@ -13,6 +13,17 @@ skabeloner.env.filters["dato"] = lambda v: dansk_tid(v, kun_dato=True)
 skabeloner.env.filters["kr"] = lambda oere: f"{oere / 100:,.0f} kr".replace(",", ".")
 
 
+def kr_med_oere(oere: int) -> str:
+    """134567 -> '1.345,67'"""
+    return f"{oere / 100:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+skabeloner.env.filters["kr2"] = kr_med_oere
+skabeloner.env.filters["kwh"] = lambda v: f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+skabeloner.env.filters["dkdato"] = lambda d: d.strftime("%d-%m-%Y") if hasattr(d, "strftime") else (
+    "-".join(reversed(str(d).split("-"))) if d else "")
+
+
 def csrf_token(request: Request) -> str:
     t = request.session.get("csrf")
     if not t:

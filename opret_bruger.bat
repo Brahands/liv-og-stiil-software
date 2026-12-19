@@ -1,4 +1,6 @@
 @echo off
+chcp 65001 >nul
 cd /d "%~dp0"
-.venv\Scripts\python -m scripts.opret_ejer
+if not exist ".venv\Scripts\python.exe" (echo Koer start.bat foerst. & pause & exit /b 1)
+".venv\Scripts\python" -m scripts.opret_ejer
 pause

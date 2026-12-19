@@ -11,6 +11,8 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from .config import Indstillinger, hent_indstillinger
 from .db import Database
+from .finans import web as finans_web
+from .finans.el import ElAfregninger
 from .liv_og_stiil import brugere
 from .loyalitet import kunde, personale
 from .loyalitet.klub import Klub
@@ -43,6 +45,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.state.ind = ind
     app.state.brugere = brugere.Brugere(Database(ind.data_dir / "fundament.db", brugere.SKEMA))
     app.state.klub = Klub(ind)
+    app.state.el = ElAfregninger(ind.data_dir)
 
     app.add_middleware(SessionMiddleware, secret_key=ind.secret_key, session_cookie="ls_session",
                        max_age=12 * 3600, same_site="lax", https_only=ind.base_url.startswith("https"))
@@ -67,6 +70,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.include_router(brugere.router)
     app.include_router(personale.router)
     app.include_router(kunde.router)
+    app.include_router(finans_web.router)
     return app
 
 
