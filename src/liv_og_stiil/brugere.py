@@ -12,6 +12,7 @@ import secrets
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
+from .. import omraader
 from ..db import Database, nu_iso
 from ..web import besked, tjek_csrf, vis
 
@@ -146,7 +147,7 @@ def logout(request: Request):
 
 @router.get("/")
 def forside(request: Request, bruger=Depends(kraev_rolle())):
-    return RedirectResponse("/loyalitet", 303)
+    return vis(request, "velkommen.html", omraader=omraader.synlige(bruger))
 
 
 @router.get("/brugere")
