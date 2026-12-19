@@ -17,6 +17,12 @@ if not exist ".venv\Scripts\python.exe" (
   ".venv\Scripts\python" -m pip install --upgrade pip
   ".venv\Scripts\python" -m pip install -r requirements.txt || (echo Installationen fejlede. & pause & exit /b 1)
 )
+REM Installer nye pakker, hvis requirements.txt er aendret siden sidst
+fc /b "requirements.txt" ".venv\requirements.installed" >nul 2>&1 || (
+  echo Opdaterer pakker...
+  ".venv\Scripts\python" -m pip install -r requirements.txt || (echo Installationen fejlede. & pause & exit /b 1)
+  copy /y "requirements.txt" ".venv\requirements.installed" >nul
+)
 if not exist ".env" copy ".env.example" ".env" >nul
 echo Appen koerer paa http://localhost:8870  (luk vinduet for at stoppe)
 ".venv\Scripts\python" -m src.app
