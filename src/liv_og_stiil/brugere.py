@@ -84,7 +84,7 @@ class Brugere:
             ).fetchone()[0]
             if antal >= 10:
                 return None
-            r = c.execute("SELECT * FROM brugere WHERE brugernavn=? AND aktiv=1", (brugernavn.strip(),)).fetchone()
+            r = c.execute("SELECT * FROM brugere WHERE brugernavn=? COLLATE NOCASE AND aktiv=1", (brugernavn.strip(),)).fetchone()
             if not r or not tjek_kodeord(kodeord, r["kodeord_hash"]):
                 c.execute("INSERT INTO login_forsoeg VALUES (?, datetime('now'))", (brugernavn,))
                 return None
