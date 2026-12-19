@@ -48,9 +48,10 @@ class Opgoerelse:
     kwh: float
     beloeb: int            # opgørelse for perioden inkl. moms
     aconto_betalt: int     # tidligere opkrævet aconto (positivt tal)
-    elafgift: int
+    elafgift: int          # elafgift, der kan godtgøres (uden minimumsafgift)
     minimumsafgift: int
     moms: int
+    aftalenr: str = ""
 
     @property
     def difference(self) -> int:
@@ -67,6 +68,7 @@ class Aconto:
     til: date
     kwh: float             # Verdos skøn
     beloeb: int
+    aftalenr: str = ""
 
 
 @dataclass
@@ -75,10 +77,11 @@ class VerdoFaktura:
     fakturadato: date | None
     betalingsdato: date | None
     kundenr: str
-    total: int
+    total: int             # negativ, når Verdo betaler penge tilbage
     opgoerelser: list[Opgoerelse] = field(default_factory=list)
     acontoer: list[Aconto] = field(default_factory=list)
     oevrige: int = 0
+    layout: str = ""
 
     def kontrolsum(self) -> int:
         return sum(o.difference for o in self.opgoerelser) + sum(a.beloeb for a in self.acontoer) + self.oevrige
@@ -96,7 +99,8 @@ class VerdoFaktura:
 def pdf_tekst(pdf: bytes) -> str:
     import pdfplumber
     with pdfplumber.open(io.BytesIO(pdf)) as p:
-        return "\n".join(side.extract_text() or "" for side in p.pages)
+        # dedupe_chars: nogle af Verdos ældre PDF'er har teksten lagt dobbelt
+        return "\n".join(side.dedupe_chars().extract_text() or "" for side in p.pages)
 
 
 def _beloeb_paa_linje(sektion: str, navn: str) -> int:
@@ -105,67 +109,144 @@ def _beloeb_paa_linje(sektion: str, navn: str) -> int:
     return oere(m.group(1)) if m else 0
 
 
-def _hoved(sektion: str):
-    adresse = sektion.split("\n", 2)[1].strip()
-    m = re.search(r"(\d{18}) (\d+) (\d\d\.\d\d\.\d{4}) - (\d\d\.\d\d\.\d{4})(?: ([\d.,]+) kWh)?", sektion)
+def _find(moenster: str, tekst: str, fejl: str | None = None, gruppe: int = 1):
+    m = re.search(moenster, tekst, re.M)
     if not m:
-        raise VerdoFejl("Kunne ikke finde måler og periode i en sektion af fakturaen.")
-    return adresse, m.group(1), m.group(2), _dato(m.group(3)), _dato(m.group(4)), m.group(5)
+        if fejl:
+            raise VerdoFejl(fejl)
+        return None
+    return m.group(gruppe)
+
+
+def _hoved(tekst: str, f: VerdoFaktura) -> None:
+    f.fakturanr = _find(r"Fakturanr\.:?\s*(\d+)", tekst, "Fandt ikke et fakturanummer.")
+    f.kundenr = _find(r"Kundenr\.:?\s*(\d+)", tekst) or ""
+    md = re.search(r"(\d{1,2})\. (" + "|".join(MAANEDER) + r") (\d{4})", tekst)
+    if md:
+        f.fakturadato = date(int(md.group(3)), MAANEDER[md.group(2)], int(md.group(1)))
+    bet = _find(r"(\d\d-\d\d-\d{4}) " + TAL + r" DKK", tekst)
+    f.betalingsdato = _dato(bet) if bet else None
+    total = _find(r"Din samlede pris:?\s*(" + TAL + r") DKK", tekst)
+    if total is not None:
+        f.total = oere(total)
+    else:
+        udbetaling = _find(r"I alt til udbetaling\s*(" + TAL + r") DKK", tekst,
+                           "Fandt hverken 'Din samlede pris' eller 'I alt til udbetaling' på fakturaen.")
+        f.total = -abs(oere(udbetaling))
+
+
+# ---------- Layout fra juni 2026 (nyt system, fakturanr. med 5 cifre) ----------
+
+def _laes_nyt(tekst: str, f: VerdoFaktura) -> None:
+    linjer = tekst.splitlines()
+    blokke: list[tuple[str, str, list[str]]] = []   # (art, adresse, linjer)
+    aktuel = None
+    for i, linje in enumerate(linjer):
+        s = linje.strip()
+        if s.startswith("Aftagernr Målernr Periode"):
+            adresse = linjer[i - 1].strip() if i else ""
+            aktuel = ("maaler", adresse, [])
+            blokke.append(aktuel)
+        elif s == "Øvrige ydelser" or s == "Øvrige ydelser - opgørelse":
+            aktuel = ("oevrige", "", [])
+            blokke.append(aktuel)
+        elif s.startswith("Moms og afgifter"):
+            aktuel = None
+        elif aktuel is not None:
+            aktuel[2].append(linje)
+    for art, adresse, bl in blokke:
+        sek = "\n".join(bl)
+        if art == "oevrige":
+            v = _find(r"^Opgørelse i alt\s+(" + TAL + r") DKK", sek)
+            f.oevrige += oere(v) if v else 0
+            continue
+        m = re.search(r"(\d{18}) (\d+) (\d\d\.\d\d\.\d{4}) - (\d\d\.\d\d\.\d{4})(?: ([\d.,]+) kWh)?", sek)
+        if not m:
+            raise VerdoFejl("Kunne ikke finde måler og periode i en sektion af fakturaen.")
+        aft, mnr, fra, til, forbrug = m.group(1), m.group(2), _dato(m.group(3)), _dato(m.group(4)), m.group(5)
+        forud = _find(r"^Forudbetaling i alt\s+(" + TAL + r") DKK", sek)
+        if forud is not None:
+            spot = _find(r"^Spotpris ([\d.,]+) kWh", sek)
+            f.acontoer.append(Aconto(adresse=adresse, aftagernr=aft, maalernr=mnr, fra=fra, til=til,
+                                     kwh=kwh(spot) if spot else 0.0, beloeb=oere(forud)))
+            continue
+        periode = _find(r"^Opgørelse for perioden\s+(" + TAL + r") DKK", sek) or \
+            _find(r"^Opgørelse i alt\s+(" + TAL + r") DKK", sek, f"Fandt ikke opgørelsens beløb for måler {mnr}.")
+        aconto = _find(r"^Acontobetaling El.*?(" + TAL + r") DKK", sek)
+        f.opgoerelser.append(Opgoerelse(
+            adresse=adresse, aftagernr=aft, maalernr=mnr, fra=fra, til=til,
+            kwh=kwh(forbrug) if forbrug else 0.0, beloeb=oere(periode),
+            aconto_betalt=-oere(aconto) if aconto else 0,
+            elafgift=_beloeb_paa_linje(sek, "Elafgift"),
+            minimumsafgift=_beloeb_paa_linje(sek, "Minimumsafgift"),
+            moms=_beloeb_paa_linje(sek, "Moms")))
+
+
+# ---------- Layout til og med maj 2026 (fakturanr. med 7 cifre, "Aftalenummer") ----------
+
+def _laes_gammelt(tekst: str, f: VerdoFaktura) -> None:
+    dele = re.split(r"^(?=Aftalenummer: )", tekst, flags=re.M)
+    aftale_til_maaler: dict[str, tuple[str, str]] = {}
+    acontoer = []
+    for sek in dele[1:]:
+        aftalenr, adresse = re.match(r"Aftalenummer: (\d+) (.*)", sek).groups()
+        adresse = adresse.replace(";", ",").strip()
+        periode = re.search(r"El - (Opgørelse|Aconto) For perioden (\d\d\.\d\d\.\d{4}) - (\d\d\.\d\d\.\d{4})", sek)
+        if not periode:
+            continue
+        art, fra, til = periode.group(1), _dato(periode.group(2)), _dato(periode.group(3))
+        if art == "Opgørelse":
+            aflaesninger = re.findall(r"^(\d{6,}) \d\d-\d\d-\d{4} \d\d-\d\d-\d{4} \S+ ([\d.]+) kWh", sek, re.M)
+            mnr = aflaesninger[0][0] if aflaesninger else ""
+            aftager = (_find(r"Aftagernummer ([\d-]+)", sek) or "").replace("-", "")
+            aftale_til_maaler[aftalenr] = (mnr, aftager)
+            beloeb = _find(r"^Ialt opgørelse - dit elforbrug\s+(" + TAL + r") DKK", sek,
+                           f"Fandt ikke 'Ialt opgørelse' for aftale {aftalenr}.")
+            aconto = _find(r"^Faktureret aconto.*?(" + TAL + r") DKK", sek)
+            moms = _find(r"^Moms [\d,]+%\s+(" + TAL + r") DKK", sek)
+            f.opgoerelser.append(Opgoerelse(
+                adresse=adresse, aftagernr=aftager, maalernr=mnr, fra=fra, til=til,
+                kwh=float(sum(int(k.replace(".", "")) for _, k in aflaesninger)),
+                beloeb=oere(beloeb), aconto_betalt=-oere(aconto) if aconto else 0,
+                elafgift=_beloeb_paa_linje(sek, "Elafgift"), minimumsafgift=0,
+                moms=oere(moms) if moms else 0, aftalenr=aftalenr))
+        else:
+            spot = _find(r"^Spot SME ([\d.]+) ?kWh", sek)
+            beloeb = _find(r"^Aconto i alt - dit forventede elforbrug\s+(" + TAL + r") DKK", sek,
+                           f"Fandt ikke 'Aconto i alt' for aftale {aftalenr}.")
+            acontoer.append((aftalenr, Aconto(adresse=adresse, aftagernr="", maalernr="", fra=fra, til=til,
+                                              kwh=float(spot.replace(".", "")) if spot else 0.0,
+                                              beloeb=oere(beloeb), aftalenr=aftalenr)))
+    for aftalenr, a in acontoer:
+        a.maalernr, a.aftagernr = aftale_til_maaler.get(aftalenr, (f"aftale {aftalenr}", ""))
+        f.acontoer.append(a)
+    v = _find(r"^Øvrige ydelser i alt\s+(" + TAL + r") DKK", tekst)
+    f.oevrige = oere(v) if v else 0
+    # Elafgift-linjen indeholder minimumsafgiften. Verdo oplyser den samlet ("Heraf minimumsafgift");
+    # den fordeles på målerne efter elafgiftens størrelse.
+    minimum = _find(r"^El Heraf minimumsafgift\s+(" + TAL + r")", tekst)
+    if minimum:
+        rest, total_afg = oere(minimum), sum(o.elafgift for o in f.opgoerelser)
+        for i, o in enumerate(f.opgoerelser):
+            andel = rest if i == len(f.opgoerelser) - 1 else round(oere(minimum) * o.elafgift / total_afg) if total_afg else 0
+            rest -= andel
+            o.minimumsafgift = andel
+            o.elafgift -= andel
 
 
 def laes_tekst(tekst: str) -> VerdoFaktura:
     if "Verdo" not in tekst:
         raise VerdoFejl("Det ligner ikke en faktura fra Verdo.")
-    fnr = re.search(r"Fakturanr\.:\s*(\d+)", tekst)
-    if not fnr:
-        raise VerdoFejl("Fandt ikke et fakturanummer.")
-    knr = re.search(r"Kundenr\.:\s*(\d+)", tekst)
-    fdato = None
-    md = re.search(r"(\d{1,2})\. (" + "|".join(MAANEDER) + r") (\d{4})", tekst)
-    if md:
-        fdato = date(int(md.group(3)), MAANEDER[md.group(2)], int(md.group(1)))
-    bet = re.search(r"(\d\d-\d\d-\d{4}) (" + TAL + r") DKK", tekst)
-    total_m = re.search(r"Din samlede pris:\s*(" + TAL + r") DKK", tekst)
-    if not total_m:
-        raise VerdoFejl("Fandt ikke 'Din samlede pris' på fakturaen.")
-
-    f = VerdoFaktura(fakturanr=fnr.group(1), fakturadato=fdato,
-                     betalingsdato=_dato(bet.group(1)) if bet else None,
-                     kundenr=knr.group(1) if knr else "", total=oere(total_m.group(1)))
-
-    # Del teksten op i sektioner ved overskrifterne.
-    overskrifter = list(re.finditer(r"^(El - opgørelse|El - aconto|Øvrige ydelser - opgørelse|Moms og afgifter)\s*$",
-                                    tekst, re.M))
-    for i, o in enumerate(overskrifter):
-        slut = overskrifter[i + 1].start() if i + 1 < len(overskrifter) else len(tekst)
-        sek = tekst[o.start():slut]
-        art = o.group(1)
-        if art == "El - opgørelse":
-            adr, aft, mnr, fra, til, forbrug = _hoved(sek)
-            aconto = re.search(r"^Acontobetaling El.*?(" + TAL + r") DKK", sek, re.M)
-            periode = re.search(r"^Opgørelse for perioden\s+(" + TAL + r") DKK", sek, re.M)
-            if not periode:
-                raise VerdoFejl(f"Fandt ikke 'Opgørelse for perioden' for måler {mnr}.")
-            f.opgoerelser.append(Opgoerelse(
-                adresse=adr, aftagernr=aft, maalernr=mnr, fra=fra, til=til,
-                kwh=kwh(forbrug) if forbrug else 0.0,
-                beloeb=oere(periode.group(1)),
-                aconto_betalt=-oere(aconto.group(1)) if aconto else 0,
-                elafgift=_beloeb_paa_linje(sek, "Elafgift"),
-                minimumsafgift=_beloeb_paa_linje(sek, "Minimumsafgift"),
-                moms=_beloeb_paa_linje(sek, "Moms")))
-        elif art == "El - aconto":
-            adr, aft, mnr, fra, til, _ = _hoved(sek)
-            spot = re.search(r"^Spotpris ([\d.,]+) kWh", sek, re.M)
-            forud = re.search(r"^Forudbetaling i alt\s+(" + TAL + r") DKK", sek, re.M)
-            if not forud:
-                raise VerdoFejl(f"Fandt ikke 'Forudbetaling i alt' for måler {mnr}.")
-            f.acontoer.append(Aconto(adresse=adr, aftagernr=aft, maalernr=mnr, fra=fra, til=til,
-                                     kwh=kwh(spot.group(1)) if spot else 0.0, beloeb=oere(forud.group(1))))
-        elif art == "Øvrige ydelser - opgørelse":
-            m = re.search(r"^Opgørelse i alt\s+(" + TAL + r") DKK", sek, re.M)
-            f.oevrige += oere(m.group(1)) if m else 0
-
+    if re.search(r"^aftale nummer \d+", tekst, re.M) and "Fakturanr" not in tekst:
+        raise VerdoFejl("Det er en udskrift af Excel-arket, ikke selve fakturaen fra Verdo. Upload Verdos PDF i stedet.")
+    f = VerdoFaktura(fakturanr="", fakturadato=None, betalingsdato=None, kundenr="", total=0)
+    _hoved(tekst, f)
+    if re.search(r"^Aftalenummer: \d+", tekst, re.M):
+        f.layout = "før juni 2026"
+        _laes_gammelt(tekst, f)
+    else:
+        f.layout = "fra juni 2026"
+        _laes_nyt(tekst, f)
     if not f.opgoerelser and not f.acontoer:
         raise VerdoFejl("Fandt hverken opgørelser eller aconto på fakturaen.")
     if f.kontrolsum() != f.total:
