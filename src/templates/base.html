@@ -5,9 +5,9 @@
 <body class="{% block kropklasse %}{% endblock %}">
 {% block header %}{% set sti = request.url.path %}{% set omr = aktuelt_omraade(sti) %}
 <header class="top">
-<a class="top-logo" href="/" title="Til velkomstsiden"><img src="/static/logo.png" alt="Liv & Stiil"></a>
+<a class="top-logo" href="/" title="Til velkomstsiden"><img src="/static/logo-champagne.svg" alt="Liv & Stiil"></a>
 {% if bruger %}
-{% if omr %}<a class="top-omraade" href="/" title="Skift område"><span class="lille">Område</span>{{ omr.navn }}</a>
+{% if omr %}<a class="top-omraade" href="/" title="Skift område">{{ omr.navn }}</a>
 <nav class="top-menu">{% for navn, href in omr.menu %}<a href="{{ href }}" class="{{ 'valgt' if menupunkt_valgt(sti, href, omr.menu) }}">{{ navn }}</a>{% endfor %}</nav>
 {% else %}<span class="top-fyld"></span>{% endif %}
 <div class="top-bruger"><a href="/" class="skift">Alle områder</a>

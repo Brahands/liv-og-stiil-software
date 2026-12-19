@@ -1,79 +1,128 @@
-:root{--navy:#12425D;--sand:#F4EFE8;--linje:#d9d2c7;--roed:#B00020;--groen:#2E7D32;--gul:#8a6d00}
+/* Liv & Stiil efter brandguiden (udkast 1): rolig, varm og tidløs.
+   Farver: sandbeige, greige, lys taupe, lys kalkgrå + sort, off-white og champagne.
+   Skrift: Cormorant Garamond til overskrifter, Jost (light/regular) til brødtekst, menuer og knapper. */
+@font-face{font-family:"Cormorant Garamond";src:url(/static/fonts/cormorant-garamond.woff2) format("woff2");font-weight:300 700;font-display:swap}
+@font-face{font-family:"Cormorant Garamond";src:url(/static/fonts/cormorant-garamond-italic.woff2) format("woff2");font-weight:300 700;font-style:italic;font-display:swap}
+@font-face{font-family:"Jost";src:url(/static/fonts/jost.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{
+  --sort:#1E1D1C;--offwhite:#F6F2EC;--champagne:#E8DCC4;
+  --sandbeige:#DCD0BF;--greige:#BBAE9B;--taupe:#A8998C;--kalkgraa:#BBB4A7;
+  --flade:#FFFFFF;--linje:#E7E0D5;--tekst:#1E1D1C;--daempet:#6E665D;--moerk:#1E1D1C;--moerk-hover:#3A3734;
+  --navy:#12425D;--roed:#9E3B36;--groen:#5A6B4F;--gul:#8A6A1F;
+  --skrift:"Jost",system-ui,-apple-system,"Segoe UI",sans-serif;--serif:"Cormorant Garamond",Georgia,serif;
+  --runding:12px;--skygge:0 1px 2px rgba(30,29,28,.03)}
 *{box-sizing:border-box}
-body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1b2a33;background:var(--sand);font-size:16px;line-height:1.45}
-a{color:var(--navy)}
-header{background:#fff;border-bottom:1px solid var(--linje);padding:.6rem 1rem;display:flex;gap:1rem;align-items:center;flex-wrap:wrap}
-header img{height:46px}
-main{max-width:960px;margin:0 auto;padding:1rem}
-.kort{background:#fff;border:1px solid var(--linje);border-radius:10px;padding:1rem;margin-bottom:1rem}
-h1,h2,h3{font-family:Georgia,"Times New Roman",serif;color:var(--navy);margin:.2rem 0 .7rem}
-h1{font-size:1.6rem}
-input,select,button,textarea{font:inherit;padding:.6rem .7rem;border:1px solid var(--linje);border-radius:8px;width:100%}
-button,.knap{background:var(--navy);color:#fff;border:0;cursor:pointer;font-weight:600;display:inline-block;text-decoration:none;border-radius:8px;padding:.6rem 1rem;width:auto}
-button.sekundaer,.knap.sekundaer{background:#fff;color:var(--navy);border:1px solid var(--navy)}
-button.fare{background:var(--roed)}
-button.stor{font-size:1.15rem;padding:.8rem 1.4rem}
+body{margin:0;font-family:var(--skrift);font-weight:300;color:var(--tekst);background:var(--offwhite);font-size:17px;line-height:1.6}
+b,strong{font-weight:500}
+a{color:var(--sort);text-underline-offset:3px}
+main{max-width:980px;margin:0 auto;padding:2rem 1rem 3rem}
+h1,h2,h3{font-family:var(--serif);font-weight:500;color:var(--sort);line-height:1.15;margin:.1rem 0 .8rem}
+h1{font-size:2.3rem}
+h2{font-size:1.6rem}
+h3{font-size:1.25rem}
+.caps{text-transform:uppercase;letter-spacing:.28em;font-size:.75rem;font-weight:400}
+
+/* Topbar inde i et område: sort bånd med champagne-logo, som forsiden af brandguiden */
+header{background:var(--sort);color:var(--offwhite);padding:.8rem 1.6rem;display:flex;gap:1.4rem;align-items:center;flex-wrap:wrap}
+header img{height:42px;width:auto;display:block}
+.top-omraade{font-family:var(--serif);font-size:1.6rem;font-weight:400;line-height:1;text-decoration:none;color:var(--champagne);padding-left:1.4rem;border-left:1px solid rgba(232,220,196,.3);white-space:nowrap}
+.top-menu{display:flex;gap:1.6rem;flex-wrap:wrap;flex:1;padding-left:.6rem}
+.top-menu a{text-decoration:none;text-transform:uppercase;letter-spacing:.18em;font-size:.74rem;font-weight:400;color:rgba(246,242,236,.7);padding:.45rem 0;border-bottom:1px solid transparent}
+.top-menu a:hover{color:var(--offwhite)}
+.top-menu a.valgt{color:var(--champagne);border-bottom-color:var(--champagne)}
+.top-fyld{flex:1}
+.top-bruger{display:flex;gap:1rem;align-items:center}
+.top-bruger form{margin:0}
+.top-bruger .skift{font-size:.85rem;color:rgba(246,242,236,.7);text-decoration:none}
+.top-bruger .skift:hover{color:var(--offwhite)}
+.top-bruger button.sekundaer{color:var(--offwhite);border-color:rgba(232,220,196,.45)}
+.top-bruger button.sekundaer:hover{background:transparent;border-color:var(--champagne);color:var(--champagne)}
+
+/* Kort og formularer */
+.kort{background:var(--flade);border:1px solid var(--linje);border-radius:var(--runding);padding:1.5rem 1.6rem;margin-bottom:1.2rem}
+input,select,button,textarea{font:inherit;font-weight:400;padding:.65rem .8rem;border:1px solid var(--kalkgraa);border-radius:8px;width:100%;background:#fff;color:var(--tekst)}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--greige);outline-offset:1px;border-color:var(--greige)}
+button,.knap{background:var(--sort);color:var(--offwhite);border:1px solid var(--sort);cursor:pointer;font-weight:400;display:inline-block;text-decoration:none;border-radius:8px;padding:.65rem 1.4rem;width:auto;letter-spacing:.06em}
+button:hover,.knap:hover{background:var(--moerk-hover)}
+button.sekundaer,.knap.sekundaer{background:transparent;color:var(--moerk);border:1px solid var(--greige)}
+button.sekundaer:hover,.knap.sekundaer:hover{background:var(--offwhite);border-color:var(--sort)}
+button.fare{background:var(--roed);border-color:var(--roed)}
+button.stor,.knap.stor{font-size:1.1rem;padding:.85rem 1.6rem}
+.lille-knap{padding:.4rem .95rem;font-size:.85rem}
 form.linje{display:flex;gap:.5rem;align-items:center}
 form.linje input{flex:1}
-label{display:block;margin:.5rem 0 .2rem;font-weight:600}
-label.valg{display:flex;gap:.6rem;align-items:flex-start;font-weight:400;margin:.6rem 0}
-label.valg input{width:auto;margin-top:.25rem;transform:scale(1.3)}
+label{display:block;margin:.6rem 0 .25rem;font-weight:400;font-size:.9rem;letter-spacing:.02em}
+label.valg{display:flex;gap:.6rem;align-items:flex-start;font-weight:300;margin:.6rem 0;font-size:1rem}
+label.valg input{width:auto;margin-top:.3rem;transform:scale(1.3);accent-color:var(--moerk)}
 table{width:100%;border-collapse:collapse}
-th,td{text-align:left;padding:.5rem .4rem;border-bottom:1px solid var(--linje);vertical-align:middle}
-.besked{padding:.7rem 1rem;border-radius:8px;margin-bottom:1rem;background:#e8f3ea;color:var(--groen);border:1px solid #b9dcbf}
-.besked.fejl{background:#fdecee;color:var(--roed);border-color:#f3b8c0}
-.besked.advarsel{background:#fff7dc;color:var(--gul);border-color:#efdc9c}
-.klip{display:flex;gap:.35rem;flex-wrap:wrap;margin:.6rem 0}
-.klip span{width:2.1rem;height:2.1rem;border-radius:50%;border:2px solid var(--navy);display:flex;align-items:center;justify-content:center;font-family:Georgia,serif;color:var(--navy)}
-.klip span.fyldt{background:var(--navy);color:#fff}
-.stort-tal{font-size:2.4rem;font-family:Georgia,serif;color:var(--navy)}
-.lille{font-size:.85rem;color:#5b6770}
-.maerke{display:inline-block;padding:.1rem .5rem;border-radius:99px;font-size:.8rem;background:#e7edf1;color:var(--navy)}
-.maerke.aktiv{background:#e8f3ea;color:var(--groen)}
-.maerke.afventer{background:#fff7dc;color:var(--gul)}
-.maerke.indloest,.maerke.annulleret{background:#eee;color:#666}
-.gitter{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+th,td{text-align:left;padding:.6rem .5rem;border-bottom:1px solid var(--linje);vertical-align:middle}
+th{font-size:.7rem;text-transform:uppercase;letter-spacing:.16em;color:var(--daempet);font-weight:400}
+.besked{padding:.8rem 1.1rem;border-radius:14px;margin-bottom:1rem;background:#EEF2EA;color:var(--groen);border:1px solid #D3DDCC}
+.besked.fejl{background:#F8EBEA;color:var(--roed);border-color:#EBCACA}
+.besked.advarsel{background:#F7F0DE;color:var(--gul);border-color:#E8D9B0}
+.klip{display:flex;gap:.4rem;flex-wrap:wrap;margin:.6rem 0}
+.klip span{width:2.2rem;height:2.2rem;border-radius:50%;border:1.5px solid var(--greige);display:flex;align-items:center;justify-content:center;color:var(--daempet);font-weight:400}
+.klip span.fyldt{background:var(--moerk);border-color:var(--moerk);color:#fff}
+.stort-tal{font-family:var(--serif);font-size:2.8rem;font-weight:500;color:var(--moerk);line-height:1.2}
+.lille{font-size:.85rem;color:var(--daempet)}
+.maerke{display:inline-block;padding:.15rem .65rem;border-radius:99px;font-size:.75rem;font-weight:400;background:var(--sandbeige);color:var(--sort)}
+.maerke.aktiv{background:#E3EADF;color:var(--groen)}
+.maerke.afventer{background:#F2E9D3;color:var(--gul)}
+.maerke.indloest,.maerke.annulleret{background:#ECE8E3;color:#8b8279}
+.gitter{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.tal{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.sum td{font-weight:500;border-top:2px solid var(--moerk)}
+.undermenu{display:flex;gap:1.2rem;margin-bottom:1.2rem;flex-wrap:wrap;align-items:baseline}
+.undermenu strong{display:none}
+.undermenu a{text-decoration:none;font-weight:400;color:var(--daempet);padding-bottom:.2rem}
+.undermenu a.valgt{color:var(--moerk);border-bottom:1px solid var(--sort)}
+.tabelboks{overflow-x:auto}
+
+/* Gavekort beholder logoets blå, så det matcher PDF'en */
 .gavekort-visning{background:#fff;border:2px solid var(--navy);outline:1px solid var(--navy);outline-offset:-8px;border-radius:14px;padding:1.6rem 1.2rem;text-align:center;max-width:460px;margin:0 auto}
 .gavekort-visning img{max-width:220px;width:70%}
 .gavekort-visning .beloeb{font-family:Georgia,serif;font-size:3rem;color:var(--navy);margin:.4rem 0}
 .gavekort-visning .kode{font-family:ui-monospace,Consolas,monospace;font-size:1.5rem;letter-spacing:.08em;font-weight:700}
 .stempel{color:var(--roed);font-weight:800;font-size:1.6rem;border:3px solid var(--roed);display:inline-block;padding:.2rem .8rem;transform:rotate(-6deg);margin:.6rem 0}
-.paamindelse{border:3px solid var(--gul);background:#fff7dc;padding:1.2rem;border-radius:12px;font-size:1.2rem}
-.offentlig main{max-width:520px}
-.offentlig header{justify-content:center}
-.offentlig header img{height:54px}
-@media print{header,.ikke-print{display:none}body{background:#fff}}
-.tal{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-tr.sum td{font-weight:700;border-top:2px solid var(--navy)}
-.undermenu{display:flex;gap:1rem;margin-bottom:1rem;flex-wrap:wrap}
-.undermenu a{text-decoration:none;font-weight:600}
-.undermenu a.valgt{border-bottom:2px solid var(--navy)}
-.tabelboks{overflow-x:auto}
+.paamindelse{border:2px solid var(--gul);background:#F7F0DE;padding:1.2rem;border-radius:var(--runding);font-size:1.2rem}
 
-/* Topbar inde i et område */
-.top-omraade{display:flex;flex-direction:column;text-decoration:none;font-family:Georgia,serif;font-size:1.15rem;line-height:1.1;padding-left:1rem;border-left:1px solid var(--linje)}
-.top-omraade .lille{font-family:system-ui,sans-serif;font-size:.7rem;text-transform:uppercase;letter-spacing:.08em}
-.top-menu{display:flex;gap:1.1rem;flex-wrap:wrap;flex:1}
-.top-menu a{text-decoration:none;font-weight:600;padding:.3rem 0;border-bottom:2px solid transparent}
-.top-menu a.valgt{border-bottom-color:var(--navy)}
-.top-fyld{flex:1}
-.top-bruger{display:flex;gap:.8rem;align-items:center}
-.top-bruger form{margin:0}
-.top-bruger .skift{font-size:.9rem;text-decoration:none}
-.lille-knap{padding:.35rem .8rem;font-size:.9rem}
-/* Velkomstside */
-.velkomst main{max-width:1040px;padding-top:3rem}
-.velkomst-top{text-align:center;margin-bottom:2.2rem}
+/* Offentlige sider (kunder og login) */
+.offentlig main{max-width:520px}
+.offentlig header{justify-content:center;background:transparent;border:0;padding-top:2rem}
+.offentlig header img{height:70px}
+
+/* Velkomstside: sort bånd med champagne-logo, derunder et kort pr. område med en farve fra paletten */
+.velkomst-top{background:var(--sort);color:var(--champagne);text-align:center;padding:3.4rem 1rem 2.8rem}
 .velkomst-top h1{margin:0}
-.velkomst-logo{width:min(340px,75vw)}
-.velkomst-hilsen{font-family:Georgia,serif;font-size:1.3rem;color:var(--navy);margin:.8rem 0 0}
-.kasser{display:grid;gap:1.2rem;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
-.kasse{position:relative;display:flex;flex-direction:column;gap:.5rem;min-height:170px;padding:1.6rem 1.5rem;background:#fff;border:1px solid var(--linje);border-radius:12px;text-decoration:none;color:inherit;transition:transform .15s,box-shadow .15s,border-color .15s}
-a.kasse:hover,a.kasse:focus-visible{transform:translateY(-3px);box-shadow:0 10px 24px rgba(18,66,93,.12);border-color:var(--navy)}
-.kasse-navn{font-family:Georgia,serif;font-size:1.6rem;color:var(--navy)}
-.kasse-tekst{color:#5b6770}
-.kasse-pil{position:absolute;right:1.4rem;bottom:1.1rem;font-size:1.4rem;color:var(--navy)}
-.kasse.kommer{opacity:.6;background:transparent;border-style:dashed}
-.kasse.kommer .maerke{align-self:flex-start;margin-top:auto}
-.velkomst-ud{text-align:center;margin-top:2.5rem}
-@media (max-width:640px){.top-omraade{border-left:0;padding-left:0}.top-menu{order:5;flex-basis:100%}}
+.velkomst-logo{width:min(360px,72vw);height:auto}
+.velkomst-hilsen{font-family:var(--serif);font-size:clamp(1.7rem,4.5vw,2.3rem);font-weight:400;color:var(--offwhite);margin:1.6rem 0 .3rem}
+.velkomst-top .caps{color:var(--champagne);margin:0}
+.velkomst main{max-width:1080px;padding-top:2.6rem}
+.kasser{display:grid;gap:1.1rem 1.3rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))}
+.kasse{position:relative;display:flex;gap:1.3rem;align-items:center;padding:1rem 3.2rem 1rem 1rem;background:var(--flade);border:1px solid var(--linje);border-radius:var(--runding);text-decoration:none;color:inherit;transition:border-color .15s,transform .15s}
+a.kasse:hover,a.kasse:focus-visible{border-color:var(--sort);transform:translateY(-2px)}
+.kasse-farve{flex:0 0 92px;height:92px;border-radius:8px}
+.kasse-farve.sandbeige{background:var(--sandbeige)}.kasse-farve.greige{background:var(--greige)}
+.kasse-farve.taupe{background:var(--taupe)}.kasse-farve.kalkgraa{background:var(--kalkgraa)}
+.kasse-indhold{display:flex;flex-direction:column;gap:.2rem}
+.kasse-navn{font-family:var(--serif);font-weight:500;font-size:1.65rem;line-height:1.1;color:var(--sort)}
+.kasse-tekst{color:var(--daempet);font-size:.95rem;line-height:1.45}
+.kasse-pil{position:absolute;right:1.3rem;top:50%;transform:translateY(-50%);font-size:1.2rem;color:var(--greige);transition:color .15s,right .15s}
+a.kasse:hover .kasse-pil{color:var(--sort);right:1.1rem}
+.kasse.kommer{background:transparent;border-style:dashed;border-color:var(--kalkgraa)}
+.kasse.kommer .kasse-farve{opacity:.4}
+.kasse.kommer .kasse-navn{color:var(--daempet)}
+.kasse.kommer .maerke{align-self:flex-start;margin-top:.35rem;background:transparent;border:1px solid var(--kalkgraa);color:var(--daempet)}
+.velkomst-ud{text-align:center;margin-top:2.4rem}
+
+@media (max-width:700px){
+  header{padding:.6rem 1rem;gap:.8rem}
+  header img{height:42px}
+  .top-omraade{font-family:var(--serif);font-size:1.6rem;font-weight:400;line-height:1;text-decoration:none;color:var(--champagne);padding-left:1.4rem;border-left:1px solid rgba(232,220,196,.3);white-space:nowrap}
+  .top-menu{order:5;flex-basis:100%;gap:1.1rem;padding-left:0;overflow-x:auto;flex-wrap:nowrap}
+  .top-bruger{margin-left:auto}
+  .top-bruger .skift{display:none}
+  .kasse-farve{flex-basis:64px;height:64px}
+  h1{font-size:2rem}
+}
+@media print{header,.ikke-print{display:none}body{background:#fff}.kort{box-shadow:none}}

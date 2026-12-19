@@ -26,7 +26,7 @@ def test_velkomstside_viser_kasser_efter_rolle(tmp_path, monkeypatch):
 
         ejer = _log_ind(app, "ejer")
         r = ejer.get("/").text
-        assert "Liv &amp; Stiil" in r and "Hej Brian" in r
+        assert "Liv &amp; Stiil" in r and "Velkommen, Brian" in r
         for navn in ("Liv og Stiil", "Sociale medier", "Loyalitet", "Webshop", "Butiksdata", "Finans"):
             assert navn in r
         assert 'href="/finans/el"' in r and 'href="/loyalitet"' in r
