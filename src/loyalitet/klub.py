@@ -373,10 +373,11 @@ class Klub:
             kode = f"{secrets.randbelow(1_000_000):06d}"
             c.execute("INSERT INTO koder (mobil, formaal, kode_hash, udloeber, oprettet) VALUES (?,?,?,?,?)",
                       (mobil, formaal, self._hash_kode(mobil, kode), iso(nu() + timedelta(minutes=10)), nu_iso()))
-        if email and self.afsender.mail_klar:
-            self.afsender.mail(email, f"Din kode til Liv & Stiil kundeklub: {kode}", (
+        # Kan mailen ikke sendes (fx fejl hos Microsoft), får kunden koden på sms i stedet
+        if email and self.afsender.mail_klar and self.afsender.mail(email, f"Din kode til Liv & Stiil kundeklub: {kode}", (
                 f"<p>Din kode til Liv &amp; Stiils kundeklub er</p><p style='font-size:28px;letter-spacing:4px'><b>{kode}</b></p>"
-                "<p>Koden gælder i 10 minutter. Har du ikke bedt om den, kan du se bort fra mailen.</p>"))
+                "<p>Koden gælder i 10 minutter. Har du ikke bedt om den, kan du se bort fra mailen.</p>")):
+            pass
         else:
             self.afsender.sms(mobil, f"Din kode til Liv & Stiil kundeklub er {kode}. Koden gælder i 10 minutter.")
 
