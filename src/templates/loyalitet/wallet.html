@@ -3,6 +3,7 @@
 <p>Når Apple og Google er sat op her, får kunderne knapper på deres egen side: "Læg i Apple Wallet" og "Læg i Google Wallet".
 Kortet viser klip og gavekort og opdaterer sig selv. Personalet kan scanne QR-koden på kortet for at åbne kunden.</p>
 <p class="lille">I brug nu: {{ tal.pas }} kort, {{ tal.iphones }} iPhones, {{ tal.google }} i Google Wallet.</p>
+{% if apple_klar or google_klar %}<p><a class="knap" href="#besked">Send en besked til kortene</a></p>{% endif %}
 {% if not https %}<div class="besked advarsel">Appen kører ikke på en https-adresse (BASE_URL i .env). Kortene virker, men opdaterer sig ikke af sig selv, før den gør.</div>{% endif %}
 </div>
 
@@ -35,4 +36,15 @@ Upload pass.cer her: <input type="file" name="certifikat" accept=".cer,.pem,.crt
 <p><button>Gem</button></p></form></li>
 </ol>
 <p class="lille">Indtil Google har godkendt kortet, kan kun de testbrugere, du tilføjer i Wallet Console, gemme det.</p>
-</div>{% endblock %}
+</div>
+{% if apple_klar or google_klar %}<div class="kort" id="besked"><h2>Send en besked til Wallet-kortene</h2>
+<p>Beskeden vises på kundens telefon som en notifikation fra kortet og står bagpå kortet, indtil I sender en ny.
+Den går kun til kunder, der selv har sagt ja til <b>"Nyheder og tilbud på mit Wallet-kort"</b> på deres side. Lige nu: <b>{{ modtagere }}</b> kort.</p>
+<form method="post" action="/loyalitet/wallet/besked"><input type="hidden" name="csrf" value="{{ csrf }}">
+<textarea name="tekst" rows="3" maxlength="{{ maks_besked }}" placeholder="Fx Husk vores kundeaften torsdag kl. 18. Alle køb giver dobbelt klip." required></textarea>
+<p class="lille">Højst {{ maks_besked }} tegn. Send ikke for ofte: højst én om ugen er en god tommelfingerregel, ellers slår kunderne beskeder fra.</p>
+<label class="valg"><input type="checkbox" name="bekraeft" value="ja"> <span>Ja, send til {{ modtagere }} kort nu</span></label>
+<p><button>Send besked</button></p></form>
+{% if beskeder %}<h3>Sendte beskeder</h3><table><tr><th>Tid</th><th>Besked</th><th>Kort</th><th>Af</th></tr>
+{% for b in beskeder %}<tr><td class="lille">{{ b.oprettet|tid }}</td><td>{{ b.tekst }}</td><td>{{ b.modtagere }}</td><td class="lille">{{ b.sendt_af }}</td></tr>{% endfor %}</table>{% endif %}
+</div>{% endif %}{% endblock %}

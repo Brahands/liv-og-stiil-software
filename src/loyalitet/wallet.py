@@ -43,6 +43,7 @@ APNS_URL = "https://api.push.apple.com/3/device/"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_API = "https://walletobjects.googleapis.com/walletobjects/v1"
 GOOGLE_SCOPE = "https://www.googleapis.com/auth/wallet_object.issuer"
+MAKS_BESKED = 150
 DESIGN_VERSION = 2  # hæv tallet, når kortets udseende ændres; så får alle telefoner det nye kort
 
 SKEMA = """
@@ -62,6 +63,13 @@ CREATE TABLE IF NOT EXISTS wallet_enheder (
     push_token TEXT NOT NULL,
     oprettet TEXT NOT NULL,
     PRIMARY KEY (enhed, serial)
+);
+CREATE TABLE IF NOT EXISTS wallet_beskeder (
+    id INTEGER PRIMARY KEY,
+    tekst TEXT NOT NULL,
+    sendt_af TEXT NOT NULL,
+    modtagere INTEGER NOT NULL DEFAULT 0,
+    oprettet TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS wallet_indstillinger (
     noegle TEXT PRIMARY KEY,
@@ -321,7 +329,9 @@ class Wallet:
         if not m:
             return {"slettet": True}
         s = self.klub.status(m["id"])
-        return {"slettet": False, "design": DESIGN_VERSION, "navn": m["navn"], "token": m["side_token"], "klip": s.klip,
+        nyhed = self.seneste_besked() if self.klub.samtykker(m["id"]).get("wallet_nyheder") else None
+        return {"slettet": False, "design": DESIGN_VERSION, "navn": m["navn"],
+                "nyhed": ({"id": nyhed["id"], "tekst": nyhed["tekst"]} if nyhed else None), "token": m["side_token"], "klip": s.klip,
                 "gavekort": [{"kode": g["kode"], "token": g["token"], "udloeber": g["udloeber"]} for g in s.gavekort],
                 "naeste_udloeb": s.naeste_udloeb}
 
@@ -368,6 +378,10 @@ class Wallet:
             bag.append({"key": f"gavekort{i}", "label": f"Gavekort {kort['kode']}", "value": link,
                         "attributedValue": f'<a href="{link}">Vis gavekortet</a> (gælder til {dansk_tid(kort["udloeber"], True)})'})
         bag.append({"key": "kontakt", "label": "Spørgsmål", "value": self.ind.mail_svar_til})
+        if indhold.get("nyhed"):
+            # Når teksten skifter, viser iPhonen den som en besked på låseskærmen (changeMessage)
+            bag.insert(0, {"key": "nyhed", "label": "Nyt fra Liv & Stiil", "value": indhold["nyhed"]["tekst"],
+                           "changeMessage": "%@"})
         d["storeCard"] = {
             "headerFields": [{"key": "klip", "label": "KLIP", "value": f"{indhold['klip']} af {KLIP_TIL_GAVEKORT}",
                               "changeMessage": "Dit klippekort: %@"}],
@@ -552,6 +566,14 @@ class Wallet:
             return
         if r.status_code >= 400:
             log.warning("Google Wallet svarede %s: %s", r.status_code, r.text[:300])
+            return
+        if indhold.get("nyhed"):
+            # Beskeden med notifikation. Samme id to gange afvises af Google, så den kommer kun én gang.
+            n = indhold["nyhed"]
+            httpx.post(f"{GOOGLE_API}/loyaltyObject/{obj['id']}/addMessage", timeout=15,
+                       headers={"Authorization": f"Bearer {self._google_adgang()}"},
+                       json={"message": {"id": f"nyhed{n['id']}", "header": "Nyt fra Liv & Stiil", "body": n["tekst"],
+                                         "messageType": "TEXT_AND_NOTIFY"}})
 
     # ---------------------------------------------------------------- når noget ændrer sig
     def aendret(self, medlem_id: int, slettet: bool = False) -> None:
@@ -592,6 +614,35 @@ class Wallet:
             else:
                 koer()
         return True
+
+    # ---------------------------------------------------------------- beskeder til kortene
+    def seneste_besked(self):
+        with self.db.forbindelse() as c:
+            return c.execute("SELECT * FROM wallet_beskeder ORDER BY id DESC LIMIT 1").fetchone()
+
+    def beskeder(self, graense: int = 20):
+        with self.db.forbindelse() as c:
+            return c.execute("SELECT * FROM wallet_beskeder ORDER BY id DESC LIMIT ?", (graense,)).fetchall()
+
+    def modtagere(self) -> int:
+        """Antal kort hos kunder, der har sagt ja til nyheder i Wallet."""
+        with self.db.forbindelse() as c:
+            ids = [r[0] for r in c.execute("SELECT medlem_id FROM wallet_pas WHERE slettet=0 AND medlem_id IS NOT NULL "
+                                           "AND (google_gemt=1 OR EXISTS (SELECT 1 FROM wallet_enheder e WHERE e.serial=wallet_pas.serial))")]
+        return sum(1 for i in ids if self.klub.samtykker(i).get("wallet_nyheder"))
+
+    def send_besked(self, tekst: str, af: str) -> int:
+        tekst = " ".join((tekst or "").split())
+        if len(tekst) < 5:
+            raise WalletFejl("Skriv en besked.")
+        if len(tekst) > MAKS_BESKED:
+            raise WalletFejl(f"Beskeden må højst være {MAKS_BESKED} tegn, så den kan ses på låseskærmen.")
+        antal = self.modtagere()
+        with self.db.forbindelse() as c:
+            c.execute("INSERT INTO wallet_beskeder (tekst, sendt_af, modtagere, oprettet) VALUES (?,?,?,?)",
+                      (tekst, af, antal, nu_iso()))
+        self.daglig()  # alle kort med samtykke får den nye tekst og et push
+        return antal
 
     def daglig(self) -> int:
         """Klip kan udløbe uden at nogen trykker på noget. Én gang i døgnet tjekkes alle kort."""

@@ -7,7 +7,7 @@
 {% for k in koeb %}<tr><td>{{ k.tidspunkt|dato }}</td><td>{{ (k.beloeb_oere - k.retur_oere)|kr }}</td><td>{{ k.klip }}</td><td class="lille">{% if k.kilde == 'webshop' %}Webshop{% if k.bon_nr %}, ordre {{ k.bon_nr }}{% endif %}{% elif k.bon_nr %}Butikken, bon {{ k.bon_nr }}{% else %}Butikken, tilført manuelt{% endif %}</td></tr>{% endfor %}</table></details>{% endif %}
 {% if apple_klar or google_klar %}<div class="wallet-knapper">{% if apple_klar %}<a class="knap" href="/k/{{ m.side_token }}/wallet/apple.pkpass">Læg i Apple Wallet</a>{% endif %}
 {% if google_klar %}<a class="knap" href="/k/{{ m.side_token }}/wallet/google">Læg i Google Wallet</a>{% endif %}</div>
-<p class="lille">Så har du klippekortet på telefonen, og det opdaterer sig selv, når du får nye klip.</p>{% endif %}</div>
+<p class="lille">Så har du klippekortet på telefonen, og det opdaterer sig selv, når du får nye klip. Vil du også have nyheder og tilbud på kortet, så sæt flueben ved det under "Hvad vil du modtage?".</p>{% endif %}</div>
 {% if status.gavekort %}<div class="kort" style="border:2px solid var(--groen)"><h2>Dit gavekort</h2>{% for g in status.gavekort %}<p><a class="knap stor" href="/g/{{ g.token }}">Vis gavekort {{ g.kode }}</a></p>{% endfor %}</div>{% endif %}
 <div class="kort" id="kundeaftener"><h2>Dine kundeaftener</h2>
 {% if mine_aftener %}{% for t in mine_aftener %}<form method="post" action="/k/{{ m.side_token }}/kundeaften/{{ t.id }}/afmeld" class="valg" style="display:flex;justify-content:space-between;gap:1rem;align-items:center"><input type="hidden" name="csrf" value="{{ csrf }}">

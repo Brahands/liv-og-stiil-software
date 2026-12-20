@@ -32,6 +32,7 @@ SAMTYKKE_TYPER = {
     "mail_status": "E-mail om klip og gavekort",
     "sms_nyheder": "Nyheder og tilbud på sms",
     "mail_nyheder": "Nyheder og tilbud på mail",
+    "wallet_nyheder": "Nyheder og tilbud på mit Wallet-kort (besked på telefonen)",
 }
 
 SKEMA = UDBAKKE_SKEMA + """
@@ -343,6 +344,7 @@ class Klub:
         with self.db.transaktion() as c:
             self._samtykke(c, medlem_id, typ, givet, kilde)
             self._haendelse(c, medlem_id, f"{SAMTYKKE_TYPER[typ]}: {'ja' if givet else 'nej'} ({kilde})", "kunde")
+        self._aendret(medlem_id)
 
     def samtykker(self, medlem_id: int) -> dict[str, bool]:
         with self.db.forbindelse() as c:

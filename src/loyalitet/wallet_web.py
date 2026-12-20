@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from ..liv_og_stiil.brugere import kraev_rolle
 from ..web import besked, tjek_csrf, vis
 from .klub import KLIP_TIL_GAVEKORT
-from .wallet import WalletFejl, http_dato, ikon, stempelbillede
+from .wallet import MAKS_BESKED, WalletFejl, http_dato, ikon, stempelbillede
 
 log = logging.getLogger("liv-og-stiil.wallet")
 PKPASS = "application/vnd.apple.pkpass"
@@ -160,7 +160,8 @@ def opsaetning(request: Request):
     return vis(request, "loyalitet/wallet.html", apple=ops.apple_info(), apple_klar=ops.apple_klar,
                har_noegle=ops.apple_noegle.exists(), har_wwdr=ops.apple_wwdr.exists(),
                issuer=ops.google_issuer, google_email=(konto or {}).get("client_email", ""),
-               google_klar=ops.google_klar, tal=w.status_tekst(),
+               google_klar=ops.google_klar, tal=w.status_tekst(), modtagere=w.modtagere(), beskeder=w.beskeder(),
+               maks_besked=MAKS_BESKED,
                https=request.app.state.ind.base_url.startswith("https://"))
 
 
@@ -228,3 +229,17 @@ async def google(request: Request):
             except WalletFejl as e:
                 besked(request, str(e), "fejl")
     return RedirectResponse("/loyalitet/wallet", 303)
+
+
+@personale.post("/wallet/besked", dependencies=[Depends(kraev_rolle("ejer"))])
+async def send_besked(request: Request):
+    f = await request.form()
+    if f.get("bekraeft") != "ja":
+        besked(request, "Sæt flueben for at bekræfte, at beskeden skal sendes.", "fejl")
+        return RedirectResponse("/loyalitet/wallet#besked", 303)
+    try:
+        antal = wallet(request).send_besked(str(f.get("tekst", "")), request.state.bruger["navn"])
+        besked(request, f"Beskeden er sendt til {antal} Wallet-kort.")
+    except WalletFejl as e:
+        besked(request, str(e), "fejl")
+    return RedirectResponse("/loyalitet/wallet#besked", 303)

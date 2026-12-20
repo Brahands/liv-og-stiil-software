@@ -181,3 +181,30 @@ def test_forkert_certifikat_afvises(app, tmp_path):
             .serial_number(3).not_valid_before(nu).not_valid_after(nu + timedelta(days=1)).sign(fremmed, hashes.SHA256()))
     with pytest.raises(WalletFejl, match="passer ikke"):
         ops.gem_apple_certifikat(cert.public_bytes(serialization.Encoding.PEM))
+
+
+def test_besked_til_wallet_kort_kun_med_samtykke(app, tmp_path, monkeypatch):
+    w = app.state.wallet
+    falsk_apple(w.ops, tmp_path)
+    k = app.state.klub
+    ja = nyt_medlem(app, "Helle Jensen")
+    nej_id = k.opret_medlem("Pia Holm", "40506070", None, status="afventer", oprettet_af="test")
+    k.aktiver(nej_id, {"medlem": True}, "test")
+    k.saet_samtykke(ja["id"], "wallet_nyheder", True, "test")
+    push = []
+    monkeypatch.setattr(w, "_apns_push", lambda tokens: push.append(tokens))
+    for mid, enhed in ((ja["id"], "iphone-ja"), (nej_id, "iphone-nej")):
+        pas = w.pas_for(mid)
+        w.apple_pkpass(pas)
+        w.registrer_enhed(enhed, pas["serial"], f"token-{enhed}")
+    assert w.modtagere() == 1
+    assert w.send_besked("Husk kundeaften torsdag kl. 18", "Brian") == 1
+    assert push == [["token-iphone-ja"]]
+    z = zipfile.ZipFile(io.BytesIO(w.apple_pkpass(w.pas_for(ja["id"]))))
+    bag = json.loads(z.read("pass.json"))["storeCard"]["backFields"][0]
+    assert bag["key"] == "nyhed" and bag["changeMessage"] == "%@" and "torsdag" in bag["value"]
+    z = zipfile.ZipFile(io.BytesIO(w.apple_pkpass(w.pas_for(nej_id))))
+    assert "torsdag" not in z.read("pass.json").decode()
+    from src.loyalitet.wallet import WalletFejl
+    with pytest.raises(WalletFejl):
+        w.send_besked("x" * 200, "Brian")
