@@ -43,6 +43,7 @@ APNS_URL = "https://api.push.apple.com/3/device/"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_API = "https://walletobjects.googleapis.com/walletobjects/v1"
 GOOGLE_SCOPE = "https://www.googleapis.com/auth/wallet_object.issuer"
+DESIGN_VERSION = 2  # hæv tallet, når kortets udseende ændres; så får alle telefoner det nye kort
 
 SKEMA = """
 CREATE TABLE IF NOT EXISTS wallet_pas (
@@ -96,24 +97,30 @@ def _hjerte(d: ImageDraw.ImageDraw, cx: float, cy: float, s: float, farve) -> No
 
 
 @lru_cache(maxsize=64)
-def stempelbillede(klip: int, bredde: int = 750, hoejde: int = 246) -> bytes:
-    """Strimmel med 10 stempler i to rækker. Fyldte stempler har et hjerte."""
+def stempelbillede(klip: int, bredde: int = 750, hoejde: int = 288) -> bytes:
+    """Strimmel med 10 stempler i to rækker. Fyldte stempler er sorte med et champagne-hjerte,
+    tomme har et diskret nummer. God luft til kanterne, så intet bliver skåret af i Wallet."""
+    from .brand import pil_font
     skala = 4  # tegn stort og skaler ned, så kanterne bliver bløde
     W, H = bredde * skala, hoejde * skala
     im = Image.new("RGB", (W, H), RGB["sandbeige"])
     d = ImageDraw.Draw(im)
     pr_raekke = KLIP_TIL_GAVEKORT // 2
-    r = min(W / (pr_raekke * 3.4), H / 6.4)
-    afst_x = W / pr_raekke
+    margin = W * 0.12
+    afst_x = (W - 2 * margin) / (pr_raekke - 1)
+    r = min(afst_x * 0.27, H * 0.14)
+    raekke_y = (H * 0.29, H * 0.71)
+    tal = pil_font("Jost-Light.ttf", int(r * 0.75))
+    linje = max(1, int(1.2 * skala * bredde / 375))
     for i in range(KLIP_TIL_GAVEKORT):
         raekke, kol = divmod(i, pr_raekke)
-        cx = afst_x * (kol + 0.5)
-        cy = H * (0.29 if raekke == 0 else 0.71)
+        cx, cy = margin + afst_x * kol, raekke_y[raekke]
         if i < klip:
             d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=RGB["sort"])
-            _hjerte(d, cx, cy + r * 0.05, r * 0.45, RGB["champagne"])
+            _hjerte(d, cx, cy + r * 0.04, r * 0.42, RGB["champagne"])
         else:
-            d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=RGB["offwhite"], outline=RGB["greige"], width=3 * skala)
+            d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=RGB["offwhite"], outline=RGB["greige"], width=linje)
+            d.text((cx, cy), str(i + 1), fill=(168, 153, 140), font=tal, anchor="mm")
     im = im.resize((bredde, hoejde), Image.LANCZOS)
     ud = io.BytesIO()
     im.save(ud, "PNG", optimize=True)
@@ -314,7 +321,7 @@ class Wallet:
         if not m:
             return {"slettet": True}
         s = self.klub.status(m["id"])
-        return {"slettet": False, "navn": m["navn"], "token": m["side_token"], "klip": s.klip,
+        return {"slettet": False, "design": DESIGN_VERSION, "navn": m["navn"], "token": m["side_token"], "klip": s.klip,
                 "gavekort": [{"kode": g["kode"], "token": g["token"], "udloeber": g["udloeber"]} for g in s.gavekort],
                 "naeste_udloeb": s.naeste_udloeb}
 
@@ -386,8 +393,9 @@ class Wallet:
         }
         if not indhold["slettet"]:
             k = indhold["klip"]
-            filer |= {"strip.png": stempelbillede(k, 375, 123), "strip@2x.png": stempelbillede(k, 750, 246),
-                      "strip@3x.png": stempelbillede(k, 1125, 369)}
+            # Wallet viser strimlen i 375x144 punkter på et butikskort; samme format, så intet beskæres
+            filer |= {"strip.png": stempelbillede(k, 375, 144), "strip@2x.png": stempelbillede(k, 750, 288),
+                      "strip@3x.png": stempelbillede(k, 1125, 432)}
         manifest = json.dumps({n: hashlib.sha1(b).hexdigest() for n, b in filer.items()}).encode()
         cert = x509.load_pem_x509_certificate(self.ops.apple_cert.read_bytes())
         wwdr = x509.load_pem_x509_certificate(self.ops.apple_wwdr.read_bytes())
