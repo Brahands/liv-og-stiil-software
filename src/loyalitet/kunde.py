@@ -113,7 +113,7 @@ def kode_side(request: Request, formaal: str = "tilmeld"):
         if not request.session.get("login_mobil"):
             return RedirectResponse("/k/login", 303)
         modtager = request.session.get("login_via", "")
-    return vis(request, "kunde/kode.html", formaal=formaal, mobil=modtager)
+    return vis(request, "kunde/kode.html", formaal=formaal, mobil=modtager, via_mail="@" in modtager)
 
 
 @router.post("/k/kode")
