@@ -17,6 +17,18 @@ def _laes_env_fil(sti: Path) -> None:
         os.environ.setdefault(noegle.strip(), vaerdi.strip())
 
 
+def _sikr_secret_key(sti: Path) -> None:
+    """Laver selv en lang hemmelig nøgle og gemmer den i .env, hvis der ikke er sat en."""
+    if os.environ.get("SECRET_KEY", "skift-mig") not in ("", "skift-mig") or not sti.exists():
+        return
+    import secrets
+    ny = secrets.token_urlsafe(48)
+    linjer = sti.read_text(encoding="utf-8").splitlines()
+    linjer = [l for l in linjer if not l.strip().startswith("SECRET_KEY=")] + [f"SECRET_KEY={ny}"]
+    sti.write_text("\n".join(linjer) + "\n", encoding="utf-8")
+    os.environ["SECRET_KEY"] = ny
+
+
 @dataclass
 class Indstillinger:
     base_url: str
@@ -37,6 +49,7 @@ class Indstillinger:
 
 def hent_indstillinger() -> Indstillinger:
     _laes_env_fil(ROD / ".env")
+    _sikr_secret_key(ROD / ".env")
     e = os.environ.get
     return Indstillinger(
         base_url=e("BASE_URL", "http://localhost:8870").rstrip("/"),
