@@ -1,0 +1,15 @@
+{% extends "kunde_base.html" %}{% block titel %}Du findes allerede - Liv & Stiil{% endblock %}
+{% block indhold %}<div class="kort"><h1>Du findes allerede</h1>
+<p>Nummeret {{ mobil }} er allerede registreret i kundeklubben. Er det rigtigt, at du er <b>{{ m.navn }}</b>{% if m.email %} ({{ m.email }}){% endif %}?</p>
+{% if m.status == 'afventer' %}<p>Du er skrevet op, men har ikke godkendt vilkårene endnu. Det skal du gøre her, før du kan få klip og gavekort.</p>{% endif %}
+<form method="post" action="/k/tilmeld/findes"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label class="valg"><input type="checkbox" name="accepter" value="ja"> <span>Jeg vil være medlem og accepterer, at mine køb registreres, så jeg kan få klip og gavekort. <a href="/k/privatliv" target="_blank">Sådan passer vi på dine data</a>.</span></label>
+{% if ny.navn != m.navn or (ny.email and ny.email|lower != (m.email or '')) %}
+<p class="lille">Du har skrevet: {{ ny.navn }}{% if ny.email %}, {{ ny.email }}{% endif %}</p>
+<p><button class="stor" name="valg" value="opdater">Ja, det er mig. Opdater med de nye oplysninger</button></p>
+<p><button class="sekundaer" name="valg" value="behold">Ja, det er mig. Behold mine gamle oplysninger</button></p>
+{% else %}
+<p><button class="stor" name="valg" value="behold">Ja, det er mig</button></p>
+{% endif %}
+<p><button class="sekundaer" name="valg" value="ikke_mig" formnovalidate>Nej, det er ikke mig</button></p>
+</form></div>{% endblock %}

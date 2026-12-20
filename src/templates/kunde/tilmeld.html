@@ -15,4 +15,4 @@
 <label class="valg"><input type="radio" name="kode_via" value="sms" {% if f.get('kode_via','sms') != 'mail' %}checked{% endif %}> <span>Få en kode på sms</span></label>
 <label class="valg"><input type="radio" name="kode_via" value="mail" {% if f.get('kode_via') == 'mail' %}checked{% endif %}> <span>Få en kode på e-mail</span></label>
 <p><button class="stor">Send mig en kode</button></p></form>
-<p class="lille">Allerede medlem? <a href="/k/login">Se dine klip</a></p></div>{% endblock %}
+<p class="lille">Allerede medlem? <a href="/k/login">Se dine klip</a>. Tilmelder du dig igen med samme nummer, opretter vi ikke en ny profil. Vi opdaterer din eksisterende, når du har bekræftet med koden.</p></div>{% endblock %}

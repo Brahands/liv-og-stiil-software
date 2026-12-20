@@ -7,7 +7,7 @@ from fastapi.responses import RedirectResponse, Response
 
 from ..liv_og_stiil.brugere import kraev_rolle
 from ..web import besked, tjek_csrf, vis
-from .klub import KLIP_TIL_GAVEKORT, KlubFejl, kr_til_oere, vis_mobil
+from .klub import KLIP_TIL_GAVEKORT, KlubFejl, kr_til_oere, normaliser_mobil, vis_mobil
 
 router = APIRouter(prefix="/loyalitet", dependencies=[Depends(kraev_rolle("ejer", "personale")), Depends(tjek_csrf)])
 
@@ -42,6 +42,13 @@ async def opret(request: Request):
         mid = k.opret_medlem(str(f.get("navn", "")), str(f.get("mobil", "")), str(f.get("email", "")),
                              status="afventer", oprettet_af=f"personale: {navn(request)}")
     except KlubFejl as e:
+        try:
+            findes = k.hent_via_mobil(normaliser_mobil(str(f.get("mobil", ""))))
+        except KlubFejl:
+            findes = None
+        if findes:
+            besked(request, f"{findes['navn']} findes allerede med det nummer. Her er kunden, så du kan rette oplysningerne.", "advarsel")
+            return RedirectResponse(f"/loyalitet/kunde/{findes['id']}", 303)
         besked(request, str(e), "fejl")
         return RedirectResponse("/loyalitet", 303)
     kanal = "mail" if f.get("bekraeft_via") == "mail" and str(f.get("email", "")).strip() else "sms"

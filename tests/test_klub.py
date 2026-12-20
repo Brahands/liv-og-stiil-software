@@ -210,3 +210,29 @@ def test_kundeaften_tilmelding_pladser_og_afmelding(ind):
         assert "afmeldt" in r.text
         assert app.state.kundeaftener.hent(aid)["tilmeldte"] == 0
         assert "Helle Jensen" in c.get(f"/loyalitet/kundeaftener/{aid}/deltagere.csv").text
+
+
+def test_ingen_dubletter_profil_opdateres(ind):
+    from src.app import lav_app
+    app = lav_app(ind)
+    k = app.state.klub
+    mid = k.opret_medlem("Brian R", "40457277", None, status="afventer", oprettet_af="personale: test")
+    with pytest.raises(KlubFejl):
+        k.opret_medlem("Brian igen", "40 45 72 77", None, status="afventer", oprettet_af="test")
+    k.opret_medlem("Anden", "11112222", "fælles@example.com", status="afventer", oprettet_af="test")
+    with pytest.raises(KlubFejl, match="E-mailadressen bruges"):
+        k.opret_medlem("Tredje", "33334444", "FÆLLES@example.com", status="afventer", oprettet_af="test")
+    with TestClient(app) as c:
+        side = c.get("/k/tilmeld").text
+        t = re.search(r'name="csrf" value="([^"]+)"', side).group(1)
+        c.post("/k/tilmeld", data={"csrf": t, "navn": "Brian Rasmussen", "mobil": "40457277", "email": "brian@example.com",
+                                   "medlem": "ja", "sms_status": "ja", "kode_via": "sms"})
+        kode = re.search(r"er (\d{6})", k.udbakke()[0]["tekst"]).group(1)
+        r = c.post("/k/kode", data={"csrf": t, "formaal": "tilmeld", "kode": kode})
+        assert "Du findes allerede" in r.text and "Brian R" in r.text
+        r = c.post("/k/tilmeld/findes", data={"csrf": t, "valg": "opdater", "accepter": "ja"})
+        assert "godkendt vilkårene" in r.text
+    m = k.hent(mid)
+    assert m["status"] == "aktiv" and m["navn"] == "Brian Rasmussen" and m["email"] == "brian@example.com"
+    with k.db.forbindelse() as con:
+        assert con.execute("SELECT COUNT(*) FROM medlemmer WHERE mobil='4540457277'").fetchone()[0] == 1

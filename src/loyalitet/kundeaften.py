@@ -109,7 +109,7 @@ class Kundeaftener:
         if len(navn) < 2:
             raise KlubFejl("Skriv dit navn.")
         mobil = normaliser_mobil(mobil)
-        email = (email or "").strip() or None
+        email = (email or "").strip().lower() or None
         if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
             raise KlubFejl("E-mailadressen ser forkert ud.")
         if not 1 <= antal <= MAX_ANTAL:

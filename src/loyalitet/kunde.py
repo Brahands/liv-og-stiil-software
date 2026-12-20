@@ -72,6 +72,52 @@ async def tilmeld(request: Request):
     return RedirectResponse("/k/kode?formaal=tilmeld", 303)
 
 
+def _afslut_tilmelding(request: Request, mid: int, tekst: str):
+    k = klub(request)
+    request.session.pop("tilmelding", None)
+    m = k.hent(mid)
+    for g in k.status(mid).gavekort:
+        k.send_gavekort(g, m)
+    besked(request, tekst)
+    return RedirectResponse(f"/k/{m['side_token']}", 303)
+
+
+@router.get("/k/tilmeld/findes")
+def findes_side(request: Request):
+    data = request.session.get("tilmelding") or {}
+    m = klub(request).hent_via_mobil(data.get("mobil", "")) if data.get("bekraeftet_mobil") else None
+    if not m:
+        return RedirectResponse("/k/tilmeld", 303)
+    return vis(request, "kunde/findes.html", m=m, ny=data, mobil=vis_mobil(m["mobil"]))
+
+
+@router.post("/k/tilmeld/findes")
+async def findes(request: Request):
+    f = await request.form()
+    k = klub(request)
+    data = request.session.get("tilmelding") or {}
+    m = k.hent_via_mobil(data.get("mobil", "")) if data.get("bekraeftet_mobil") else None
+    if not m:
+        return RedirectResponse("/k/tilmeld", 303)
+    if f.get("valg") == "ikke_mig":
+        request.session.pop("tilmelding", None)
+        besked(request, f"Nummeret er registreret på en anden. Kontakt butikken på {request.app.state.ind.mail_svar_til}, så hjælper vi.", "fejl")
+        return RedirectResponse("/k/tilmeld", 303)
+    if f.get("accepter") != "ja":
+        besked(request, "Sæt flueben for at godkende vilkårene.", "fejl")
+        return RedirectResponse("/k/tilmeld/findes", 303)
+    try:
+        if f.get("valg") == "opdater":
+            k.opdater_kontakt(m["id"], data["navn"], data["email"] or m["email"], "kunde (ny tilmelding)")
+        k.aktiver(m["id"], data["samtykker"], "tilmelding igen, kunden bekræftede sin profil")
+    except KlubFejl as e:
+        besked(request, str(e), "fejl")
+        return RedirectResponse("/k/tilmeld/findes", 303)
+    tekst = ("Tak. Du har godkendt vilkårene, og dit medlemskab er aktivt." if m["status"] == "afventer"
+             else "Tak. Din profil er opdateret, og dine klip er de samme som før.")
+    return _afslut_tilmelding(request, m["id"], tekst)
+
+
 @router.get("/k/login")
 def login_side(request: Request):
     return vis(request, "kunde/login.html")
@@ -126,22 +172,21 @@ async def kode(request: Request):
         if not data or not k.tjek_kode(data["mobil"], str(f.get("kode", "")), "tilmeld"):
             besked(request, "Koden er forkert eller udløbet.", "fejl")
             return RedirectResponse("/k/kode?formaal=tilmeld", 303)
+        # Først når koden er bekræftet, ved vi at det er kundens eget nummer. Derfor fortæller vi
+        # først her, at nummeret allerede er medlem, og så opdateres profilen i stedet for en dublet.
         m = k.hent_via_mobil(data["mobil"])
+        if m:
+            # Nummeret findes: spørg "Er det dig?" og lad kunden vælge at opdatere eller beholde
+            data["bekraeftet_mobil"] = True
+            request.session["tilmelding"] = data
+            return RedirectResponse("/k/tilmeld/findes", 303)
         try:
-            if not m:
-                mid = k.opret_medlem(data["navn"], data["mobil"], data["email"], status="afventer", oprettet_af="kunde: QR-tilmelding")
-            else:
-                mid = m["id"]
+            mid = k.opret_medlem(data["navn"], data["mobil"], data["email"], status="afventer", oprettet_af="kunde: QR-tilmelding")
             k.aktiver(mid, data["samtykker"], f"tilmelding (QR) med {'mail' if data.get('kanal') == 'mail' else 'sms'}-kode")
         except KlubFejl as e:
             besked(request, str(e), "fejl")
             return RedirectResponse("/k/tilmeld", 303)
-        request.session.pop("tilmelding", None)
-        m = k.hent(mid)
-        for g in k.status(mid).gavekort:
-            k.send_gavekort(g, m)
-        besked(request, "Velkommen i Liv & Stiils kundeklub!")
-        return RedirectResponse(f"/k/{m['side_token']}", 303)
+        return _afslut_tilmelding(request, mid, "Velkommen i Liv & Stiils kundeklub!")
     mobil = request.session.get("login_mobil")
     if not mobil or not k.tjek_kode(mobil, str(f.get("kode", "")), "login"):
         besked(request, "Koden er forkert eller udløbet.", "fejl")

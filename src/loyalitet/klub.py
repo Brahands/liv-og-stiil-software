@@ -196,7 +196,7 @@ class Klub:
     def hent_via_email(self, email: str):
         with self.db.forbindelse() as c:
             return c.execute("SELECT * FROM medlemmer WHERE email=? COLLATE NOCASE ORDER BY sidst_aktiv DESC LIMIT 1",
-                             ((email or "").strip(),)).fetchone()
+                             ((email or "").strip().lower(),)).fetchone()
 
     def soeg(self, q: str, graense: int = 50):
         q = (q or "").strip()
@@ -215,12 +215,13 @@ class Klub:
         if len(navn) < 2:
             raise KlubFejl("Skriv kundens navn.")
         mobil = normaliser_mobil(mobil)
-        email = (email or "").strip() or None
+        email = (email or "").strip().lower() or None
         if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
             raise KlubFejl("E-mailadressen ser forkert ud.")
         with self.db.transaktion() as c:
             if c.execute("SELECT 1 FROM medlemmer WHERE mobil=?", (mobil,)).fetchone():
                 raise KlubFejl("Der findes allerede et medlem med det mobilnummer.")
+            self._tjek_email_fri(c, email, None)
             t = nu_iso()
             cur = c.execute(
                 "INSERT INTO medlemmer (navn, mobil, email, status, side_token, oprettet, oprettet_af, sidst_aktiv)"
@@ -231,12 +232,23 @@ class Klub:
             return cur.lastrowid
 
     def opdater_kontakt(self, medlem_id: int, navn: str, email: str | None, bruger: str) -> None:
-        email = (email or "").strip() or None
+        email = (email or "").strip().lower() or None
         if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
             raise KlubFejl("E-mailadressen ser forkert ud.")
+        if len((navn or "").strip()) < 2:
+            raise KlubFejl("Skriv et navn.")
         with self.db.transaktion() as c:
+            self._tjek_email_fri(c, email, medlem_id)
             c.execute("UPDATE medlemmer SET navn=?, email=? WHERE id=?", (navn.strip(), email, medlem_id))
             self._haendelse(c, medlem_id, "Navn/e-mail rettet", bruger)
+
+    def _tjek_email_fri(self, c, email: str | None, undtagen_id: int | None) -> None:
+        """Samme e-mail må kun høre til ét medlem."""
+        if not email:
+            return
+        r = c.execute("SELECT id FROM medlemmer WHERE email=? COLLATE NOCASE AND id IS NOT ?", (email, undtagen_id)).fetchone()
+        if r:
+            raise KlubFejl("E-mailadressen bruges allerede af et andet medlem.")
 
     def aktiver(self, medlem_id: int, samtykker: dict[str, bool], kilde: str) -> None:
         """Kunden har selv bekræftet med sms-kode eller bekræftelseslink."""
