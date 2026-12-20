@@ -8,11 +8,14 @@
 </section>
 {% endblock %}
 {% block indhold %}
+<div class="velkomst-gitter">
+<figure class="velkomst-billede"><img src="/static/velkomst.jpg?v=1" alt=""></figure>
 <div class="kasser">
-{% for o in omraader %}{% set farve = ['sandbeige','greige','taupe','kalkgraa','sandbeige','greige'][loop.index0 % 6] %}
-{% if o.start %}<a class="kasse" href="{{ o.start }}"><span class="kasse-farve {{ farve }}" aria-hidden="true"></span><span class="kasse-indhold"><span class="kasse-navn">{{ o.navn }}</span><span class="kasse-tekst">{{ o.tekst }}</span></span><span class="kasse-pil" aria-hidden="true">&rarr;</span></a>
-{% else %}<div class="kasse kommer"><span class="kasse-farve {{ farve }}" aria-hidden="true"></span><span class="kasse-indhold"><span class="kasse-navn">{{ o.navn }}</span><span class="kasse-tekst">{{ o.tekst }}</span><span class="maerke">Kommer senere</span></span></div>{% endif %}
+{% for o in omraader %}
+{% if o.start %}<a class="kasse" href="{{ o.start }}"><span class="kasse-indhold"><span class="kasse-navn">{{ o.navn }}</span><span class="kasse-tekst">{{ o.tekst }}</span></span><span class="kasse-pil" aria-hidden="true">&rarr;</span></a>
+{% else %}<div class="kasse kommer"><span class="kasse-indhold"><span class="kasse-navn">{{ o.navn }}</span><span class="kasse-tekst">{{ o.tekst }}</span><span class="maerke">Kommer senere</span></span></div>{% endif %}
 {% endfor %}
+</div>
 </div>
 <form method="post" action="/logout" class="velkomst-ud"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer lille-knap">Log ud ({{ bruger.navn }})</button></form>
 {% endblock %}
