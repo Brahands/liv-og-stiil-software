@@ -178,3 +178,35 @@ def test_tilmelding_med_kode_paa_mail(ind):
 def test_plakat_pdf(ind):
     from src.loyalitet.plakat_pdf import lav_plakat
     assert lav_plakat("https://livogstiil.closio.cloud/k/tilmeld").startswith(b"%PDF")
+
+
+def test_kundeaften_tilmelding_pladser_og_afmelding(ind):
+    from src.app import lav_app
+    app = lav_app(ind)
+    app.state.brugere.opret("anette", "Anette", "personale", "hemmeligt-kodeord")
+    with TestClient(app) as c:
+        def csrf(html):
+            return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+        r = c.get("/login")
+        r = c.post("/login", data={"csrf": csrf(r.text), "brugernavn": "anette", "kodeord": "hemmeligt-kodeord", "videre": "/loyalitet/kundeaftener"})
+        r = c.post("/loyalitet/kundeaftener", data={"csrf": csrf(r.text), "titel": "Forårsnyheder", "start": "2099-03-12T18:30", "max_pladser": "3"})
+        assert "Forårsnyheder" in r.text and "torsdag d. 12. marts kl. 18.30" in r.text
+        assert c.get("/loyalitet/kundeaftener/del/billede.png").content[:4] == b"\x89PNG"
+        aid = app.state.kundeaftener.kommende()[0]["id"]
+
+        k = TestClient(app)
+        side = k.get("/k/kundeaften").text
+        assert "Forårsnyheder" in side
+        r = k.post("/k/kundeaften", data={"csrf": csrf(side), "navn": "Helle Jensen", "mobil": "20304050", "antal": "2",
+                                          "aften": str(aid), "samtykke": "ja", "klub": "ja"})
+        assert "Du er tilmeldt" in r.text
+        token = r.url.path.rsplit("/", 1)[1]
+        r2 = k.post("/k/kundeaften", data={"csrf": csrf(r.text), "navn": "Pia Holm", "mobil": "40506070", "antal": "2",
+                                           "aften": str(aid), "samtykke": "ja"})
+        assert "ikke plads" in r2.text
+        assert app.state.klub.hent_via_mobil("4520304050")["status"] == "afventer"
+        tid = app.state.kundeaftener.gruppe(token)[0]["id"]
+        r = k.post(f"/k/kundeaften/{token}/afmeld/{tid}", data={"csrf": csrf(r.text)})
+        assert "afmeldt" in r.text
+        assert app.state.kundeaftener.hent(aid)["tilmeldte"] == 0
+        assert "Helle Jensen" in c.get(f"/loyalitet/kundeaftener/{aid}/deltagere.csv").text

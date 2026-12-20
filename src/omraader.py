@@ -19,10 +19,11 @@ OMRAADER = [
     },
     {
         "noegle": "loyalitet", "navn": "Loyalitet",
-        "tekst": "Kundeklubben: klippekort, gavekort og beskeder til kunderne.",
+        "tekst": "Kundeklubben: klippekort, gavekort, kundeaftener og beskeder til kunderne.",
         "start": "/loyalitet", "roller": ("ejer", "personale"), "stier": ("/loyalitet",),
         "menu": [("Kunder", "/loyalitet"), ("Gavekort", "/loyalitet/gavekort"),
-                 ("QR-kode", "/loyalitet/qr"), ("Udbakke", "/loyalitet/udbakke")],
+                 ("Kundeaftener", "/loyalitet/kundeaftener"), ("QR-kode", "/loyalitet/qr"),
+                 ("Udbakke", "/loyalitet/udbakke")],
     },
     {
         "noegle": "webshop", "navn": "Webshop",

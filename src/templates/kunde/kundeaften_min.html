@@ -1,0 +1,6 @@
+{% extends "kunde_base.html" %}{% block titel %}Din tilmelding - Liv & Stiil{% endblock %}
+{% block indhold %}<div class="kort"><h1>Hej {{ rk[0].navn.split(' ')[0] }}</h1><p>Din tilmelding ({{ rk[0].antal }} pers.):</p>
+<table>{% for r in rk %}<tr><td><b>{{ r.titel }}</b><br>{{ dato(r.start) }}</td>
+<td>{% if r.afmeldt %}<span class="maerke">afmeldt</span>{% else %}<form method="post" action="/k/kundeaften/{{ token }}/afmeld/{{ r.id }}" onsubmit="return confirm('Afmeld {{ r.titel }}?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer">Afmeld</button></form>{% endif %}</td></tr>{% endfor %}</table>
+<p class="lille">Dine oplysninger slettes 30 dage efter aftenen. Spørgsmål? Skriv til <a href="mailto:anette@livogstiil.dk">anette@livogstiil.dk</a></p>
+<p><a href="/k/kundeaften">Se alle kundeaftener</a></p></div>{% endblock %}
