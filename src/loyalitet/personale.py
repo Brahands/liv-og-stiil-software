@@ -201,4 +201,4 @@ def qr_png(request: Request):
 
 @router.get("/udbakke")
 def udbakke(request: Request):
-    return vis(request, "loyalitet/udbakke.html", beskeder=klub(request).udbakke(), test=request.app.state.ind.testtilstand)
+    return vis(request, "loyalitet/udbakke.html", rækker=klub(request).udbakke(), test=request.app.state.ind.testtilstand)

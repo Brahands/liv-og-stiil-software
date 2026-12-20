@@ -54,7 +54,9 @@ class Afsender:
                 json={"sender": self.ind.sms_afsender, "message": tekst, "recipient": int(mobil)},
                 timeout=15,
             )
-            r.raise_for_status()
+            if r.status_code >= 400:
+                # GatewayAPI forklarer fejlen i svaret (fx konto ikke verificeret eller afsendernavn afvist)
+                raise RuntimeError(f"GatewayAPI svarede {r.status_code}: {r.text[:400]}")
             self._gem("sms", mobil, None, tekst, "sendt")
             return True
         except Exception as e:  # noqa: BLE001
