@@ -112,7 +112,7 @@ class Afsender:
                 json={"message": besked, "saveToSentItems": True},
                 timeout=30,
             )
-            if r.status_code == 401:
+            if r.status_code in (401, 403):  # fx ny tilladelse i Entra: hent en frisk adgangsbillet næste gang
                 self._graph_token = None
             r.raise_for_status()
             self._graph_token = token
