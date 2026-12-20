@@ -64,6 +64,12 @@ class Afsender:
             self._gem("sms", mobil, None, tekst, "fejl", str(e)[:500])
             return False
 
+    @property
+    def mail_klar(self) -> bool:
+        """Kan mail komme ud til kunden? Ikke før Microsoft 365 (Graph) er sat op i .env.
+        I testtilstand lander mail i udbakken, så der tæller den som klar."""
+        return self.ind.testtilstand or bool(self.ind.graph_client_id)
+
     # ---------- MAIL ----------
     def _hent_graph_token(self) -> str:
         r = httpx.post(

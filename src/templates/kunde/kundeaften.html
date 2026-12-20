@@ -1,7 +1,8 @@
 {% extends "kunde_base.html" %}{% block titel %}Kundeaften - Liv & Stiil{% endblock %}
 {% block indhold %}<div class="kort"><h1>Tilmeld dig kundeaften</h1>
-{% if aftener %}<p>Vælg de aftener, du vil med til.</p>
-<form method="post" action="/k/kundeaften"><input type="hidden" name="csrf" value="{{ csrf }}">
+{% if aftener %}<p>{% if aftener|length > 1 %}Vælg de aftener, du vil med til.{% else %}Skriv dig op herunder.{% endif %}</p>
+{% if kun_medlemmer %}<div class="besked advarsel">Denne aften er kun for medlemmer af kundeklubben. Skriv det mobilnummer, du er medlem med. Er du ikke medlem? <a href="/k/tilmeld">Meld dig ind her</a> først.</div>{% endif %}
+<form method="post" action="{{ handling }}"><input type="hidden" name="csrf" value="{{ csrf }}">
 {% for a in aftener %}{% set fuld = a.max_pladser and a.tilmeldte >= a.max_pladser %}
 <label class="valg"><input type="checkbox" name="aften" value="{{ a.id }}" {% if a.id in valgte %}checked{% endif %} {% if fuld %}disabled{% endif %}>
 <span><b>{{ a.titel }}</b><br>{{ dato(a.start) }}{% if a.beskrivelse %}<br><span class="lille">{{ a.beskrivelse }}</span>{% endif %}{% if fuld %}<br><span class="maerke">Udsolgt</span>{% elif a.max_pladser %}<br><span class="lille">{{ a.max_pladser - a.tilmeldte }} pladser tilbage</span>{% endif %}</span></label>
@@ -11,6 +12,6 @@
 <label>E-mail (valgfri, så får du bekræftelsen på mail)</label><input name="email" type="email" value="{{ f.get('email','') }}" autocomplete="email">
 <label>Hvor mange kommer I?</label><select name="antal" style="max-width:8rem">{% for i in range(1, max_antal+1) %}<option value="{{ i }}" {% if f.get('antal')|string == i|string %}selected{% endif %}>{{ i }}</option>{% endfor %}</select>
 <label class="valg"><input type="checkbox" name="samtykke" value="ja" required> <span>I må gemme mine oplysninger til kundeaftenen. De slettes 30 dage efter aftenen. <a href="/k/privatliv" target="_blank">Læs mere</a>.</span></label>
-<label class="valg"><input type="checkbox" name="klub" value="ja"> <span>Meld mig også ind i kundeklubben (1 klip pr. 350 kr, 10 klip = gavekort på 350 kr). Du bekræfter selv bagefter.</span></label>
+{% if not kun_medlemmer %}<label class="valg"><input type="checkbox" name="klub" value="ja"> <span>Meld mig også ind i kundeklubben (1 klip pr. 350 kr, 10 klip = gavekort på 350 kr). Du bekræfter selv bagefter.</span></label>{% endif %}
 <p><button class="stor">Tilmeld</button></p></form>
 {% else %}<p>Der er ingen kommende kundeaftener lige nu. Kig forbi igen snart.</p>{% endif %}</div>{% endblock %}

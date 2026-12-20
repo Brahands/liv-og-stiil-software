@@ -314,7 +314,7 @@ class Klub:
             kode = f"{secrets.randbelow(1_000_000):06d}"
             c.execute("INSERT INTO koder (mobil, formaal, kode_hash, udloeber, oprettet) VALUES (?,?,?,?,?)",
                       (mobil, formaal, self._hash_kode(mobil, kode), iso(nu() + timedelta(minutes=10)), nu_iso()))
-        if email:
+        if email and self.afsender.mail_klar:
             self.afsender.mail(email, f"Din kode til Liv & Stiil kundeklub: {kode}", (
                 f"<p>Din kode til Liv &amp; Stiils kundeklub er</p><p style='font-size:28px;letter-spacing:4px'><b>{kode}</b></p>"
                 "<p>Koden gælder i 10 minutter. Har du ikke bedt om den, kan du se bort fra mailen.</p>"))
@@ -554,11 +554,11 @@ class Klub:
         """Personalet har oprettet kunden. Kunden skal selv bekræfte og vælge samtykker.
         kanal: 'sms' eller 'mail' (mail kræver en e-mailadresse)."""
         link = self._link('/k/' + m['side_token'] + '/bekraeft')
-        if kanal == "mail" and m["email"]:
+        if kanal == "mail" and m["email"] and self.afsender.mail_klar:
             self.afsender.mail(m["email"], "Bekræft dit medlemskab af Liv & Stiils kundeklub", (
                 f"<p>Hej {fornavn(m['navn'])}</p><p>Du er skrevet op til Liv &amp; Stiils kundeklub i butikken. "
                 "Med medlemskabet får du 1 klip for hver 350 kr, og 10 klip giver et gavekort på 350 kr.</p>"
-                f"<p><a href='{link}' style='display:inline-block;background:#12425D;color:#fff;padding:12px 20px;"
+                f"<p><a href='{link}' style='display:inline-block;background:#1E1D1C;color:#F6F2EC;padding:12px 20px;"
                 "border-radius:8px;text-decoration:none'>Bekræft og vælg hvad du vil modtage</a></p>"
                 "<p style='font-size:12px;color:#666'>Var det ikke dig, så se bort fra mailen. "
                 "Ubekræftede oplysninger slettes automatisk efter 30 dage.</p>"))

@@ -50,7 +50,7 @@ async def tilmeld(request: Request):
     k = klub(request)
     data = {"navn": str(f.get("navn", "")).strip(), "mobil": str(f.get("mobil", "")),
             "email": str(f.get("email", "")).strip(), "samtykker": valgte_samtykker(f),
-            "kanal": "mail" if f.get("kode_via") == "mail" else "sms"}
+            "kanal": "mail" if f.get("kode_via") == "mail" and k.afsender.mail_klar else "sms"}
     try:
         if len(data["navn"]) < 2:
             raise KlubFejl("Skriv dit navn.")
@@ -134,7 +134,8 @@ async def login(request: Request):
             mobil = m["mobil"] if m else "ukendt"
             if m:
                 k.send_kode(mobil, "login", m["email"])
-            request.session["login_via"] = indtastet
+            # Indtil mail er sat op, kommer koden på sms
+            request.session["login_via"] = indtastet if k.afsender.mail_klar or not m else vis_mobil(mobil)
         else:
             mobil = normaliser_mobil(indtastet)
             if k.hent_via_mobil(mobil):

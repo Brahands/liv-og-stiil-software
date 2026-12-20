@@ -247,3 +247,58 @@ def test_mine_oplysninger_er_laesbare(ind):
     with TestClient(app) as c:
         r = c.get(f"/k/{k.hent(mid)['side_token']}/oplysninger")
         assert "Det har vi gemt om dig" in r.text and "Helle Jensen" in r.text and "450 kr" in r.text
+
+
+def test_kundeaften_kun_medlemmer_eget_link_ret_og_slet(ind):
+    from src.app import lav_app
+    app = lav_app(ind)
+    app.state.brugere.opret("anette", "Anette", "personale", "hemmeligt-kodeord")
+    klub = app.state.klub
+    medlem = aktivt_medlem(klub, "Helle Jensen", "20304050")
+    with TestClient(app) as c:
+        def csrf(html):
+            return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+        r = c.get("/login")
+        r = c.post("/login", data={"csrf": csrf(r.text), "brugernavn": "anette", "kodeord": "hemmeligt-kodeord",
+                                   "videre": "/loyalitet/kundeaftener"})
+        r = c.post("/loyalitet/kundeaftener", data={"csrf": csrf(r.text), "titel": "VIP-aften", "start": "2099-05-01T18:00",
+                                                     "maalgruppe": "medlemmer"})
+        assert "kun medlemmer" in r.text
+        a = app.state.kundeaftener.kommende()[0]
+        assert c.get(f"/loyalitet/kundeaftener/{a['id']}/qr.png").content[:4] == b"\x89PNG"
+        assert c.get(f"/loyalitet/kundeaftener/{a['id']}/billede.png").content[:4] == b"\x89PNG"
+        assert c.get("/loyalitet/kundeaftener/del/qr.png").status_code == 200
+
+        k = TestClient(app)
+        assert "VIP-aften" not in k.get("/k/kundeaften").text  # ikke på den fælles side
+        side = k.get(f"/k/kundeaften/aften/{a['link_token']}").text
+        assert "VIP-aften" in side and "kun for medlemmer" in side
+        r = k.post(f"/k/kundeaften/aften/{a['link_token']}", data={"csrf": csrf(side), "navn": "Pia Holm", "mobil": "40506070",
+                                                                    "antal": "1", "aften": str(a["id"]), "samtykke": "ja"})
+        assert "kun for medlemmer" in r.text and app.state.kundeaftener.hent(a["id"])["tilmeldte"] == 0
+        r = k.post(f"/k/kundeaften/aften/{a['link_token']}", data={"csrf": csrf(side), "navn": "Helle Jensen", "mobil": "20304050",
+                                                                    "antal": "2", "aften": str(a["id"]), "samtykke": "ja"})
+        assert "Du er tilmeldt" in r.text
+        assert app.state.kundeaftener.deltagere(a["id"])[0]["medlem"] == 1
+
+        side = c.get(f"/loyalitet/kundeaftener/{a['id']}").text
+        r = c.post(f"/loyalitet/kundeaftener/{a['id']}/ret", data={"csrf": csrf(side), "titel": "VIP-aften med bobler",
+                                                                    "start": "2099-05-02T19:00", "maalgruppe": "medlemmer"})
+        assert "VIP-aften med bobler" in r.text and "2099-05-02T19:00" in r.text
+        r = c.post(f"/loyalitet/kundeaftener/{a['id']}/slet", data={"csrf": csrf(r.text), "giv_besked": "ja"})
+        assert "Sæt flueben" in r.text
+        r = c.post(f"/loyalitet/kundeaftener/{a['id']}/slet", data={"csrf": csrf(r.text), "giv_besked": "ja", "bekraeft": "ja"})
+        assert "1 tilmeldte har fået besked" in r.text
+        assert app.state.kundeaftener.hent(a["id"]) is None
+        assert any("aflyse" in b["tekst"] for b in klub.udbakke())
+    assert medlem
+
+
+def test_mail_ikke_sat_op_giver_sms(ind):
+    ind.testtilstand = False
+    ind.gatewayapi_token = ""  # sms lander i udbakken, intet sendes
+    klub = Klub(ind)
+    assert not klub.afsender.mail_klar
+    mid = klub.opret_medlem("Helle Jensen", "20304050", "helle@example.com", status="afventer", oprettet_af="test")
+    klub.send_bekraeftelse(klub.hent(mid), "mail")
+    assert klub.udbakke()[0]["kanal"] == "sms"

@@ -51,7 +51,7 @@ async def opret(request: Request):
             return RedirectResponse(f"/loyalitet/kunde/{findes['id']}", 303)
         besked(request, str(e), "fejl")
         return RedirectResponse("/loyalitet", 303)
-    kanal = "mail" if f.get("bekraeft_via") == "mail" and str(f.get("email", "")).strip() else "sms"
+    kanal = "mail" if f.get("bekraeft_via") == "mail" and str(f.get("email", "")).strip() and k.afsender.mail_klar else "sms"
     k.send_bekraeftelse(k.hent(mid), kanal)
     besked(request, f"Kunden er oprettet og har fået en {'mail' if kanal == 'mail' else 'sms'}, så de selv kan bekræfte. "
                     "Du kan godt give klip med det samme.")
@@ -114,7 +114,7 @@ async def rediger(request: Request, medlem_id: int):
 async def send_bekraeftelse(request: Request, medlem_id: int):
     f = await request.form()
     m = hent_medlem(request, medlem_id)
-    kanal = "mail" if f.get("kanal") == "mail" and m["email"] else "sms"
+    kanal = "mail" if f.get("kanal") == "mail" and m["email"] and klub(request).afsender.mail_klar else "sms"
     klub(request).send_bekraeftelse(m, kanal)
     besked(request, f"Bekræftelsen er sendt igen på {'mail' if kanal == 'mail' else 'sms'}.")
     return RedirectResponse(f"/loyalitet/kunde/{medlem_id}", 303)

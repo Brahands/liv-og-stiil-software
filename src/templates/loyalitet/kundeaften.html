@@ -1,9 +1,25 @@
 {% extends "base.html" %}{% block titel %}{{ a.titel }}{% endblock %}
-{% block indhold %}<div class="kort"><h1>{{ a.titel }}</h1><p>{{ dato(a.start) }}{% if a.beskrivelse %}<br>{{ a.beskrivelse }}{% endif %}</p>
+{% block indhold %}<div class="kort"><h1>{{ a.titel }}</h1><p>{% if a.maalgruppe == 'medlemmer' %}<span class="maerke">kun medlemmer</span><br>{% endif %}{{ dato(a.start) }}{% if a.beskrivelse %}<br>{{ a.beskrivelse }}{% endif %}</p>
 <div class="stort-tal">{{ a.tilmeldte }}{% if a.max_pladser %} / {{ a.max_pladser }}{% endif %} tilmeldte</div>
 <form method="post" action="/loyalitet/kundeaftener/{{ a.id }}/aktiv" style="margin-top:.6rem"><input type="hidden" name="csrf" value="{{ csrf }}">
 {% if a.aktiv %}<button class="sekundaer" name="aktiv" value="0">Luk for tilmelding</button>{% else %}<button name="aktiv" value="1">Åbn for tilmelding</button>{% endif %}
-<a class="knap sekundaer" href="/loyalitet/kundeaftener/{{ a.id }}/deltagere.csv">Hent deltagerliste (Excel/CSV)</a></form></div>
-<div class="kort"><h2>Deltagere</h2>{% if deltagere %}<table><tr><th>Navn</th><th>Mobil</th><th>E-mail</th><th>Antal</th><th></th></tr>
-{% for t in deltagere %}<tr {% if t.afmeldt %}style="opacity:.5"{% endif %}><td>{{ t.navn }}</td><td>{{ vis_mobil(t.mobil) }}</td><td class="lille">{{ t.email or '' }}</td><td>{{ t.antal }}</td><td>{% if t.afmeldt %}<span class="maerke">afmeldt</span>{% endif %}</td></tr>{% endfor %}</table>
+<a class="knap sekundaer" href="/loyalitet/kundeaftener/{{ a.id }}/deltagere.csv">Hent deltagerliste (Excel/CSV)</a></form>
+<details style="margin-top:1rem"><summary>Ret aftenen</summary><form method="post" action="/loyalitet/kundeaftener/{{ a.id }}/ret"><input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="gitter"><div><label>Titel</label><input name="titel" value="{{ a.titel }}" required></div>
+<div><label>Dato og tid</label><input name="start" type="datetime-local" value="{{ start_lokal }}" required></div>
+<div><label>Max antal pladser (valgfri)</label><input name="max_pladser" inputmode="numeric" value="{{ a.max_pladser or '' }}"></div>
+<div><label>Hvem må tilmelde sig?</label><select name="maalgruppe">{% for k, t in maalgrupper.items() %}<option value="{{ k }}" {% if a.maalgruppe == k %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></div></div>
+<label>Kort beskrivelse (valgfri)</label><textarea name="beskrivelse" rows="2">{{ a.beskrivelse or '' }}</textarea>
+<p><button>Gem ændringer</button></p>{% if a.tilmeldte %}<p class="lille">De {{ a.tilmeldte }} tilmeldte får ikke automatisk besked om ændringer.</p>{% endif %}</form></details>
+<details style="margin-top:.6rem"><summary>Slet aftenen</summary><form method="post" action="/loyalitet/kundeaftener/{{ a.id }}/slet"><input type="hidden" name="csrf" value="{{ csrf }}">
+<p>Aftenen og alle tilmeldinger slettes. Det kan ikke fortrydes.</p>
+{% if a.tilmeldte and kommende %}<label class="valg"><input type="checkbox" name="giv_besked" value="ja" checked> <span>Send besked til de {{ a.tilmeldte }} tilmeldte om, at aftenen er aflyst</span></label>{% endif %}
+<label class="valg"><input type="checkbox" name="bekraeft" value="ja"> <span>Ja, slet aftenen</span></label>
+<p><button class="fare">Slet kundeaften</button></p></form></details></div>
+<div class="kort"><h2>Del denne aften</h2><p>Eget link og QR-kode, der kun viser denne aften{% if a.maalgruppe == 'medlemmer' %} (kun medlemmer kan tilmelde sig){% endif %}:</p>
+<p><input value="{{ url }}" readonly onclick="this.select()"></p>
+<div class="gitter"><div style="text-align:center"><img src="/loyalitet/kundeaftener/{{ a.id }}/qr.png" alt="QR" style="width:180px"><p><a class="knap sekundaer" href="/loyalitet/kundeaftener/{{ a.id }}/qr.png" download="kundeaften-{{ a.id }}-qr.png">Hent QR-kode</a></p></div>
+<div style="text-align:center"><img src="/loyalitet/kundeaftener/{{ a.id }}/billede.png" alt="Billede til opslag" style="width:180px;border:1px solid var(--linje)"><p><a class="knap sekundaer" href="/loyalitet/kundeaftener/{{ a.id }}/billede.png" download="kundeaften-{{ a.id }}.png">Hent billede til opslag</a></p></div></div></div>
+<div class="kort"><h2>Deltagere</h2>{% if deltagere %}<table><tr><th>Navn</th><th>Mobil</th><th>E-mail</th><th>Antal</th><th>Medlem</th><th></th></tr>
+{% for t in deltagere %}<tr {% if t.afmeldt %}style="opacity:.5"{% endif %}><td>{{ t.navn }}</td><td>{{ vis_mobil(t.mobil) }}</td><td class="lille">{{ t.email or '' }}</td><td>{{ t.antal }}</td><td>{% if t.medlem %}<span class="maerke aktiv">ja</span>{% else %}nej{% endif %}</td><td>{% if t.afmeldt %}<span class="maerke">afmeldt</span>{% endif %}</td></tr>{% endfor %}</table>
 {% else %}<p>Ingen tilmeldte endnu.</p>{% endif %}<p class="lille">Deltagerlisten slettes automatisk 30 dage efter aftenen.</p></div>{% endblock %}

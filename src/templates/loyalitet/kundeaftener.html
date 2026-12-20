@@ -1,16 +1,17 @@
 {% extends "base.html" %}{% block titel %}Kundeaftener{% endblock %}
 {% block indhold %}<div class="kort"><h1>Kundeaftener</h1>
 {% if aftener %}<table><tr><th>Aften</th><th>Tilmeldte</th><th>Status</th></tr>
-{% for a in aftener %}<tr><td><a href="/loyalitet/kundeaftener/{{ a.id }}"><b>{{ a.titel }}</b></a><br>{{ dato(a.start) }}</td><td>{{ a.tilmeldte }}{% if a.max_pladser %} / {{ a.max_pladser }}{% endif %}</td>
+{% for a in aftener %}<tr><td><a href="/loyalitet/kundeaftener/{{ a.id }}"><b>{{ a.titel }}</b></a><br>{{ dato(a.start) }}</td><td>{{ a.tilmeldte }}{% if a.max_pladser %} / {{ a.max_pladser }}{% endif %}{% if a.maalgruppe == 'medlemmer' %}<br><span class="maerke">kun medlemmer</span>{% endif %}</td>
 <td>{% if a.start < nu %}<span class="maerke">overstået</span>{% elif a.aktiv %}<span class="maerke aktiv">åben</span>{% else %}<span class="maerke">lukket</span>{% endif %}</td></tr>{% endfor %}</table>
 {% else %}<p>Ingen kundeaftener endnu.</p>{% endif %}</div>
 <div class="kort"><h2>Ny kundeaften</h2><form method="post" action="/loyalitet/kundeaftener"><input type="hidden" name="csrf" value="{{ csrf }}">
 <div class="gitter"><div><label>Titel</label><input name="titel" placeholder="Fx Forårsnyheder" required></div>
 <div><label>Dato og tid</label><input name="start" type="datetime-local" required></div>
-<div><label>Max antal pladser (valgfri)</label><input name="max_pladser" inputmode="numeric"></div></div>
+<div><label>Max antal pladser (valgfri)</label><input name="max_pladser" inputmode="numeric"></div>
+<div><label>Hvem må tilmelde sig?</label><select name="maalgruppe">{% for k, t in maalgrupper.items() %}<option value="{{ k }}">{{ t }}</option>{% endfor %}</select></div></div>
 <label>Kort beskrivelse (valgfri)</label><textarea name="beskrivelse" rows="2" placeholder="Fx Bobler, nyheder og 20 % på aftenen"></textarea>
 <p><button>Opret kundeaften</button></p></form></div>
-<div class="kort"><h2>Del tilmeldingen</h2><p>Link til Facebook, Instagram-bio, stories og nyhedsbrev:</p>
+<div class="kort"><h2>Del alle aftener på én gang</h2><p>Denne side viser alle åbne aftener for alle kunder. Aftener kun for medlemmer vises ikke her; de har deres eget link og QR-kode inde på aftenen. Link til Facebook, Instagram-bio, stories og nyhedsbrev:</p>
 <p><input value="{{ url }}" readonly onclick="this.select()"></p>
 <div class="gitter"><div style="text-align:center"><img src="/loyalitet/kundeaftener/del/qr.png" alt="QR" style="width:180px"><p><a class="knap sekundaer" href="/loyalitet/kundeaftener/del/qr.png" download="kundeaften-qr.png">Hent QR-kode</a></p></div>
 <div style="text-align:center"><img src="/loyalitet/kundeaftener/del/billede.png" alt="Billede til opslag" style="width:180px;border:1px solid var(--linje)"><p><a class="knap sekundaer" href="/loyalitet/kundeaftener/del/billede.png" download="kundeaften.png">Hent billede til opslag</a></p></div></div>
