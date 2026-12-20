@@ -348,3 +348,13 @@ def test_kundeportal_kodeord_profil_mobil_og_aftener(ind):
         assert klub.hent(mid)["mobil"] == "4520304050"
         r = c.post(f"/k/{m['side_token']}/mobil/kode", data={"csrf": csrf(r.text), "kode": kode})
         assert klub.hent(mid)["mobil"] == "4560708090" and "60 70 80 90" in r.text
+
+
+def test_kvittering_paa_mail_i_stedet_for_sms(klub):
+    mid = klub.opret_medlem("Helle Jensen", "20304050", "helle@example.com", status="afventer", oprettet_af="test")
+    klub.aktiver(mid, {"medlem": True, "mail_status": True, "sms_status": True}, "test")
+    res = klub.registrer_koeb(mid, 75000, "Anette", bon_nr="4711")
+    assert res["besked"] == "mail"
+    sendt = klub.udbakke()
+    assert [b["kanal"] for b in sendt] == ["mail"]
+    assert "750 kr" in sendt[0]["tekst"] and "bon 4711" in sendt[0]["tekst"] and "2 af 10" in sendt[0]["tekst"]

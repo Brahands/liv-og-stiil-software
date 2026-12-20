@@ -3,7 +3,7 @@
 <form method="post" action="/k/{{ m.side_token }}/bekraeft"><input type="hidden" name="csrf" value="{{ csrf }}">
 <label class="valg"><input type="checkbox" name="medlem" value="ja" required> <span>Jeg vil være medlem og accepterer, at mine køb registreres, så jeg kan få klip og gavekort. <a href="/k/privatliv" target="_blank">Sådan passer vi på dine data</a>.</span></label>
 <label class="valg"><input type="checkbox" name="sms_status" value="ja"> <span>Send mig en sms om mine klip og når jeg har et gavekort.</span></label>
-<label class="valg"><input type="checkbox" name="mail_status" value="ja"> <span>Send mig en e-mail om mine klip og når jeg har et gavekort.</span></label>
+<label class="valg"><input type="checkbox" name="mail_status" value="ja" checked> <span>Send mig en e-mail med mine klip efter hvert køb, og når jeg har et gavekort.</span></label>
 <label class="valg"><input type="checkbox" name="sms_nyheder" value="ja"> <span>Send mig nyheder og tilbud på sms.</span></label>
 <label class="valg"><input type="checkbox" name="mail_nyheder" value="ja"> <span>Send mig nyheder og tilbud på mail.</span></label>
 <p><button class="stor">Bekræft</button></p></form>

@@ -443,8 +443,8 @@ class Klub:
             nye_kort = self._udsted_gavekort_hvis_nok(c, m, bruger)
             status = self._status(c, medlem_id)
         self._aendret(medlem_id)
-        self._besked_efter_koeb(m, antal, status, nye_kort)
-        return {"klip": antal, "status": status, "nye_gavekort": nye_kort}
+        kanal = self._besked_efter_koeb(m, antal, status, nye_kort, beloeb_oere, bon_nr)
+        return {"klip": antal, "status": status, "nye_gavekort": nye_kort, "besked": kanal or "ingen"}
 
     def _udsted_gavekort_hvis_nok(self, c, m, bruger: str) -> list:
         nye = []
@@ -560,10 +560,14 @@ class Klub:
 
     # ------------------------------------------------------------------ beskeder
     def _maa_sende_sms(self, m) -> bool:
+        """Sms om klip kun, hvis kunden selv har valgt sms (sms koster penge; mail er standard)."""
         return m["status"] == "aktiv" and self.samtykker(m["id"]).get("sms_status", False)
 
+    def _mail_virker(self, m) -> bool:
+        return bool(m["email"]) and self.afsender.mail_klar
+
     def _maa_sende_mail(self, m) -> bool:
-        return m["status"] == "aktiv" and bool(m["email"]) and self.samtykker(m["id"]).get("mail_status", False)
+        return m["status"] == "aktiv" and self._mail_virker(m) and self.samtykker(m["id"]).get("mail_status", False)
 
     def _mail_fod(self, m) -> str:
         return ("<p style='font-size:12px;color:#666'>Du får denne mail, fordi du er medlem af Liv &amp; Stiils kundeklub. "
@@ -572,37 +576,44 @@ class Klub:
     def _afmeld_tekst(self, m) -> str:
         return f"Spørgsmål: {self.ind.mail_svar_til}. Afmeld: {self._link('/k/' + m['side_token'] + '/afmeld')}"
 
-    def _besked_efter_koeb(self, m, antal: int, status: Status, nye_kort: list) -> None:
+    def _besked_efter_koeb(self, m, antal: int, status: Status, nye_kort: list, beloeb_oere: int = 0,
+                           bon_nr: str | None = None) -> str | None:
         if m["status"] != "aktiv":
-            return
+            return None
         for g in nye_kort:
             self.send_gavekort(g, m)
         if nye_kort:
-            return
+            return "gavekort"
         if self._maa_sende_mail(m):
-            self.afsender.mail(m["email"], f"Du har nu {status.klip} klip hos Liv & Stiil", (
-                f"<p>Hej {fornavn(m['navn'])}</p><p>Tak for dit køb hos Liv &amp; Stiil. "
-                + (f"Du fik {antal} klip og har nu <b>{status.klip}</b>. " if antal else f"Du har <b>{status.klip}</b> klip. ")
-                + f"Du mangler {status.mangler} til et gavekort på 350 kr.</p>"
-                f"<p><a href='{self._link('/k/' + m['side_token'])}'>Se dine klip</a></p>" + self._mail_fod(m)))
+            kr = f"{beloeb_oere / 100:,.0f}".replace(",", ".")
+            self.afsender.mail(m["email"], f"Tak for dit køb: du har nu {status.klip} klip hos Liv & Stiil", (
+                f"<p>Hej {fornavn(m['navn'])}</p><p>Tak for dit køb hos Liv &amp; Stiil. Vi har registreret et køb på "
+                f"<b>{kr} kr</b>{f' (bon {bon_nr})' if bon_nr else ''}.</p><p>"
+                + (f"Du fik {antal} klip og har nu <b>{status.klip} af {KLIP_TIL_GAVEKORT}</b>. " if antal
+                   else f"Købet gav ingen klip denne gang (1 klip pr. hele 350 kr). Du har <b>{status.klip} af {KLIP_TIL_GAVEKORT}</b>. ")
+                + f"Du mangler {status.mangler} klip til et gavekort på 350 kr.</p>"
+                f"<p><a href='{self._link('/k/' + m['side_token'])}'>Se dine klip og køb</a></p>" + self._mail_fod(m)))
+            return "mail"  # mail er nok; ingen sms oveni
         if not self._maa_sende_sms(m):
-            return
+            return None
         self.afsender.sms(m["mobil"], (
             f"Hej {fornavn(m['navn'])}. Tak for dit køb hos Liv & Stiil. "
             + (f"Du fik {antal} klip og har nu {status.klip}. " if antal else f"Du har {status.klip} klip. ")
             + f"Du mangler {status.mangler} til et gavekort på 350 kr. "
             f"Se dine klip: {self._link('/k/' + m['side_token'])} {self._afmeld_tekst(m)}"))
+        return "sms"
 
     def send_gavekort(self, g, m=None) -> None:
         m = m or (self.hent(g["medlem_id"]) if g["medlem_id"] else None)
         if not m or m["status"] != "aktiv":
             return
         link = self._link(f"/g/{g['token']}")
-        if self._maa_sende_sms(m):
+        # Gavekortet er selve fordelen ved klubben, så kunden får det altid: på sms, hvis mail ikke kan bruges
+        if self._maa_sende_sms(m) or not self._mail_virker(m):
             self.afsender.sms(m["mobil"], (
                 f"Hej {fornavn(m['navn'])}. Du har samlet 10 klip, og her er dit gavekort på 350 kr fra Liv & Stiil: "
                 f"{link} Vis det i butikken. {self._afmeld_tekst(m)}"))
-        if m["email"] and (self._maa_sende_mail(m) or not self._maa_sende_sms(m)):
+        if self._mail_virker(m) and (self._maa_sende_mail(m) or not self._maa_sende_sms(m)):
             from .gavekort_pdf import lav_pdf
             from ..db import dansk_tid
             html = (

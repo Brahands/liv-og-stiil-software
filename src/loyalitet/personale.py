@@ -82,6 +82,9 @@ async def koeb(request: Request, medlem_id: int):
     tekst = f"{res['klip']} klip givet. Kunden har nu {s.klip} klip og mangler {s.mangler}."
     for g in res["nye_gavekort"]:
         tekst += f" Nyt gavekort {g['kode']} er udstedt og sendt til kunden."
+    if not res["nye_gavekort"]:
+        tekst += {"mail": " Kunden har fået en mail om købet.", "sms": " Kunden har fået en sms om købet.",
+                  "ingen": " Kunden har ikke valgt beskeder (eller mail er ikke sat op endnu), så der er ikke sendt noget."}[res["besked"]]
     besked(request, tekst)
     return RedirectResponse(f"/loyalitet/kunde/{medlem_id}", 303)
 
