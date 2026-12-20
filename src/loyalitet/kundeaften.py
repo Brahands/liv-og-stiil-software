@@ -14,12 +14,12 @@ from datetime import datetime, timedelta
 import qrcode
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
 from ..db import DK, iso, nu, nu_iso
 from ..liv_og_stiil.brugere import kraev_rolle
 from ..web import besked, tjek_csrf, vis
-from .gavekort_pdf import LOGO
+from . import brand
 from .klub import Klub, KlubFejl, fornavn, normaliser_mobil, vis_mobil
 
 SKEMA = """
@@ -164,41 +164,42 @@ class Kundeaftener:
 
 
 def qr_png(url: str, box: int = 14) -> bytes:
-    img = qrcode.make(url, box_size=box, border=2)
+    q = qrcode.QRCode(box_size=box, border=2)
+    q.add_data(url)
+    q.make(fit=True)
+    img = q.make_image(fill_color="#1E1D1C", back_color="#FFFFFF").get_image()
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
 
 
-def _font(stoerrelse: int, fed=False):
-    navne = (["georgiab.ttf", "timesbd.ttf", "DejaVuSerif-Bold.ttf"] if fed else ["georgia.ttf", "times.ttf", "DejaVuSerif.ttf"])
-    for n in navne:
-        try:
-            return ImageFont.truetype(n, stoerrelse)
-        except OSError:
-            continue
-    return ImageFont.load_default(stoerrelse)
-
-
 def delebillede(url: str, aftener) -> bytes:
-    """Kvadratisk billede (1080x1080) til Instagram og Facebook."""
-    navy, sand = (18, 66, 93), (244, 239, 232)
-    img = Image.new("RGB", (1080, 1080), sand)
+    """Kvadratisk billede (1080x1080) til Instagram og Facebook i brandguidens design."""
+    r = brand.RGB
+    img = Image.new("RGB", (1080, 1080), r["offwhite"])
     d = ImageDraw.Draw(img)
-    d.rectangle((30, 30, 1050, 1050), outline=navy, width=4)
-    logo = Image.open(LOGO).convert("RGBA")
-    logo.thumbnail((520, 300))
-    img.paste(logo, ((1080 - logo.width) // 2, 70), logo)
-    y = 90 + logo.height
-    d.text((540, y), "Kom til kundeaften", fill=navy, font=_font(70, True), anchor="mt")
-    y += 100
-    for a in list(aftener)[:4]:
-        d.text((540, y), f"{a['titel']} · {dansk_dato_tid(a['start'])}", fill=navy, font=_font(34), anchor="mt")
-        y += 50
-    q = Image.open(io.BytesIO(qr_png(url, 10))).convert("RGB")
-    q = q.resize((300, 300))
-    img.paste(q, ((1080 - 300) // 2, 1080 - 300 - 120))
-    d.text((540, 1080 - 95), "Scan og tilmeld dig · link i bio", fill=navy, font=_font(30), anchor="mt")
+    d.rectangle((40, 40, 1040, 1040), outline=r["greige"], width=2)
+    logo = Image.open(brand.LOGO_SORT).convert("RGBA")
+    logo.thumbnail((460, 200))
+    img.paste(logo, ((1080 - logo.width) // 2, 95), logo)
+    y = 120 + logo.height
+
+    def caps(tekst, y, str_, farve):
+        f = brand.pil_font("Jost-Regular.ttf", str_)
+        tekst = " ".join(tekst.upper())
+        d.text((540, y), tekst, fill=farve, font=f, anchor="mt")
+
+    caps("Kundeaften", y, 22, r["daempet"])
+    d.text((540, y + 45), "Kom og vær med", fill=r["sort"], font=brand.pil_font("CormorantGaramond-Medium.ttf", 76), anchor="mt")
+    y += 140
+    for a in list(aftener)[:3]:
+        d.text((540, y), a["titel"], fill=r["sort"], font=brand.pil_font("CormorantGaramond-Medium.ttf", 40), anchor="mt")
+        d.text((540, y + 46), dansk_dato_tid(a["start"]), fill=r["daempet"], font=brand.pil_font("Jost-Light.ttf", 28), anchor="mt")
+        y += 86
+    d.rectangle((540 - 170, 1080 - 400, 540 + 170, 1080 - 60), fill=r["sandbeige"])
+    q = Image.open(io.BytesIO(qr_png(url, 10))).convert("RGB").resize((250, 250))
+    img.paste(q, (540 - 125, 1080 - 380))
+    caps("Scan og tilmeld dig", 1080 - 115, 20, r["sort"])
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()

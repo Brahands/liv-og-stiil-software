@@ -1,59 +1,56 @@
-"""Gavekortet som PDF (A6 på tværs) med logo, kundens navn, beløb og unikt nummer."""
+"""Gavekortet som PDF (A6 på tværs) i brandguidens design: logo, kundens navn, beløb og unikt nummer."""
 import io
-from pathlib import Path
 
-from reportlab.lib.colors import HexColor
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
 
 from ..db import dansk_tid
+from .brand import (DAEMPET, GREIGE, LOGO_FORHOLD, LOGO_SORT, OFFWHITE, ROED, SANDBEIGE, SORT, caps,
+                    registrer_skrifter)
 
-NAVY = HexColor("#12425D")
-SAND = HexColor("#F4EFE8")
-LOGO = Path(__file__).resolve().parent.parent / "static" / "logo.png"
 BREDDE, HOEJDE = 148 * mm, 105 * mm
 
 
 def lav_pdf(g) -> bytes:
+    registrer_skrifter()
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=(BREDDE, HOEJDE))
     c.setTitle(f"Gavekort {g['kode']} - Liv & Stiil")
 
-    c.setFillColor(SAND)
+    c.setFillColor(OFFWHITE)
     c.rect(0, 0, BREDDE, HOEJDE, stroke=0, fill=1)
-    c.setStrokeColor(NAVY)
-    c.setLineWidth(1.2)
-    c.roundRect(5 * mm, 5 * mm, BREDDE - 10 * mm, HOEJDE - 10 * mm, 4 * mm, stroke=1, fill=0)
-    c.setLineWidth(0.4)
-    c.roundRect(7 * mm, 7 * mm, BREDDE - 14 * mm, HOEJDE - 14 * mm, 3 * mm, stroke=1, fill=0)
+    # Sandbeige bånd i bunden med nummer og gyldighed
+    c.setFillColor(SANDBEIGE)
+    c.rect(0, 0, BREDDE, 22 * mm, stroke=0, fill=1)
+    c.setStrokeColor(GREIGE)
+    c.setLineWidth(0.5)
+    c.rect(6 * mm, 6 * mm, BREDDE - 12 * mm, HOEJDE - 12 * mm, stroke=1, fill=0)
 
-    # Logo (hvid baggrund i et afrundet felt)
-    lb, lh = 56 * mm, 56 * mm * 740 / 1400
-    c.setFillColor(HexColor("#FFFFFF"))
-    c.roundRect((BREDDE - lb) / 2 - 2 * mm, HOEJDE - 12 * mm - lh, lb + 4 * mm, lh + 3 * mm, 2 * mm, stroke=0, fill=1)
-    c.drawImage(str(LOGO), (BREDDE - lb) / 2, HOEJDE - 11 * mm - lh, lb, lh, mask="auto")
+    lb = 40 * mm
+    lh = lb * LOGO_FORHOLD
+    c.drawImage(str(LOGO_SORT), (BREDDE - lb) / 2, HOEJDE - 13 * mm - lh, lb, lh, mask="auto")
 
-    c.setFillColor(NAVY)
-    y = HOEJDE - 16 * mm - lh
-    c.setFont("Times-Italic", 11)
-    c.drawCentredString(BREDDE / 2, y, f"Hej {g['navn']}, her er dit gavekort fra Liv & Stiil")
-    c.drawCentredString(BREDDE / 2, y - 5 * mm, "via din klippekortordning")
+    y = HOEJDE - 19 * mm - lh
+    caps(c, "Gavekort", BREDDE / 2, y, 7.5, 2.6, DAEMPET)
+    c.setFillColor(SORT)
+    c.setFont("Serif-Kursiv", 12)
+    c.drawCentredString(BREDDE / 2, y - 8 * mm, f"Hej {g['navn']}, her er dit gavekort fra Liv & Stiil")
+    c.drawCentredString(BREDDE / 2, y - 13 * mm, "via din klippekortordning")
+    c.setFont("Serif-Medium", 34)
+    c.drawCentredString(BREDDE / 2, y - 27 * mm, f"{g['beloeb_oere'] // 100} kr.")
 
-    c.setFont("Times-Bold", 30)
-    c.drawCentredString(BREDDE / 2, y - 18 * mm, f"{g['beloeb_oere'] // 100} kr")
-
-    c.setFont("Helvetica-Bold", 13)
-    c.drawCentredString(BREDDE / 2, y - 27 * mm, g["kode"])
-    c.setFont("Helvetica", 8)
-    c.drawCentredString(BREDDE / 2, 11 * mm,
-                        f"Gyldigt til {dansk_tid(g['udloeber'], True)}. Kan bruges én gang i butikken. Vis kortet ved kassen.")
+    c.setFillColor(SORT)
+    c.setFont("Jost", 12)
+    c.drawCentredString(BREDDE / 2, 13.5 * mm, g["kode"])
+    caps(c, f"Gyldigt til {dansk_tid(g['udloeber'], True)} · Bruges én gang · Vis kortet ved kassen",
+         BREDDE / 2, 9 * mm, 5.5, 1.2, DAEMPET, "Jost-Light")
 
     if g["status"] != "aktiv":
         c.saveState()
         c.translate(BREDDE / 2, HOEJDE / 2)
-        c.rotate(18)
-        c.setFillColor(HexColor("#B00020"))
-        c.setFont("Helvetica-Bold", 34)
+        c.rotate(15)
+        c.setFillColor(ROED)
+        c.setFont("Jost", 30)
         c.drawCentredString(0, 0, "BRUGT" if g["status"] == "indloest" else "ANNULLERET")
         c.restoreState()
 

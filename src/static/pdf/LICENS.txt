@@ -1,0 +1,4 @@
+Cormorant Garamond (Christian Thalmann) og Jost (Owen Earl) er under SIL Open Font License 1.1.
+Hentet fra Fontsource (npm @fontsource-variable/cormorant-garamond og @fontsource-variable/jost), latin-udsnit.
+Skrifttyperne er valgt i Liv & Stiils brandguide.
+https://openfontlicense.org
