@@ -302,3 +302,49 @@ def test_mail_ikke_sat_op_giver_sms(ind):
     mid = klub.opret_medlem("Helle Jensen", "20304050", "helle@example.com", status="afventer", oprettet_af="test")
     klub.send_bekraeftelse(klub.hent(mid), "mail")
     assert klub.udbakke()[0]["kanal"] == "sms"
+
+
+def test_kundeportal_kodeord_profil_mobil_og_aftener(ind):
+    from src.app import lav_app
+    app = lav_app(ind)
+    klub = app.state.klub
+    mid = aktivt_medlem(klub, "Helle Jensen", "20304050", "helle@example.com")
+    klub.registrer_koeb(mid, 40000, "Anette", bon_nr="12345")
+    klub.registrer_koeb(mid, 36000, "Anette")
+    aid = app.state.kundeaftener.opret("Forårsaften", "2099-03-12T18:30", "", "")
+    vip = app.state.kundeaftener.opret("VIP", "2099-04-12T18:30", "", "", "medlemmer")
+    app.state.kundeaftener.tilmeld("Helle Jensen", "20304050", "", 2, [aid])
+    m = klub.hent(mid)
+    with TestClient(app) as c:
+        def csrf(html):
+            return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+        side = c.get(f"/k/{m['side_token']}").text
+        assert "Forårsaften" in side and "Butikken, bon 12345" in side and "tilført manuelt" in side
+        assert "VIP" in side  # medlemsaften vises med tilmeldingslink
+        # Kodeord
+        r = c.post(f"/k/{m['side_token']}/kodeord", data={"csrf": csrf(side), "kodeord": "hemmelig1", "kodeord2": "hemmelig2"})
+        assert "ikke ens" in r.text
+        r = c.post(f"/k/{m['side_token']}/kodeord", data={"csrf": csrf(r.text), "kodeord": "hemmelig1", "kodeord2": "hemmelig1"})
+        assert "kodeord er gemt" in r.text
+        ny = TestClient(app)
+        log = ny.get("/k/login").text
+        r = ny.post("/k/login/kodeord", data={"csrf": csrf(log), "login": "helle@example.com", "kodeord": "forkert!!"})
+        assert "Forkert" in r.text
+        r = ny.post("/k/login/kodeord", data={"csrf": csrf(log), "login": "20 30 40 50", "kodeord": "hemmelig1"})
+        assert "Hej Helle" in r.text
+        # Profil
+        r = c.post(f"/k/{m['side_token']}/profil", data={"csrf": csrf(side), "navn": "Helle B. Jensen", "email": "helle@example.com",
+                                                          "adresse": "Houmeden 1, 8900 Randers C"})
+        assert klub.hent(mid)["adresse"] == "Houmeden 1, 8900 Randers C" and klub.hent(mid)["navn"] == "Helle B. Jensen"
+        # Afmeld kundeaften
+        tid = app.state.kundeaftener.for_mobil("4520304050")[0]["id"]
+        c.post(f"/k/{m['side_token']}/kundeaften/{tid}/afmeld", data={"csrf": csrf(side)})
+        assert not app.state.kundeaftener.for_mobil("4520304050")
+        # Skift mobil med kode
+        r = c.post(f"/k/{m['side_token']}/mobil", data={"csrf": csrf(side), "mobil": "60708090"})
+        kode = re.search(r"\b(\d{6})\b", klub.udbakke()[0]["tekst"]).group(1)
+        assert klub.udbakke()[0]["modtager"] == "4560708090"
+        c.post(f"/k/{m['side_token']}/mobil/kode", data={"csrf": csrf(r.text), "kode": "000000" if kode != "000000" else "111111"})
+        assert klub.hent(mid)["mobil"] == "4520304050"
+        r = c.post(f"/k/{m['side_token']}/mobil/kode", data={"csrf": csrf(r.text), "kode": kode})
+        assert klub.hent(mid)["mobil"] == "4560708090" and "60 70 80 90" in r.text

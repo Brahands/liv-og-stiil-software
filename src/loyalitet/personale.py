@@ -73,7 +73,8 @@ async def koeb(request: Request, medlem_id: int):
     f = await request.form()
     hent_medlem(request, medlem_id)
     try:
-        res = klub(request).registrer_koeb(medlem_id, kr_til_oere(str(f.get("beloeb", ""))), navn(request))
+        res = klub(request).registrer_koeb(medlem_id, kr_til_oere(str(f.get("beloeb", ""))), navn(request),
+                                         bon_nr=str(f.get("bon_nr", "")))
     except KlubFejl as e:
         besked(request, str(e), "fejl")
         return RedirectResponse(f"/loyalitet/kunde/{medlem_id}", 303)

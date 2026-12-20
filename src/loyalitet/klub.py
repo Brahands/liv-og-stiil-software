@@ -164,6 +164,18 @@ class Klub:
         self.ind = ind
         self.db = db or Database(ind.data_dir / "loyalitet.db", SKEMA)
         self.afsender = Afsender(ind, self.db)
+        with self.db.forbindelse() as c:
+            kolonner = [r[1] for r in c.execute("PRAGMA table_info(medlemmer)")]
+            for kol in ("kodeord_hash", "adresse"):
+                if kol not in kolonner:
+                    c.execute(f"ALTER TABLE medlemmer ADD COLUMN {kol} TEXT")
+            # Hvor klippene kommer fra: 'manuel' (tastet i appen), 'butik' (med bonnummer) og senere 'webshop'
+            koeb_kol = [r[1] for r in c.execute("PRAGMA table_info(koeb)")]
+            if "kilde" not in koeb_kol:
+                c.execute("ALTER TABLE koeb ADD COLUMN kilde TEXT NOT NULL DEFAULT 'manuel'")
+            if "bon_nr" not in koeb_kol:
+                c.execute("ALTER TABLE koeb ADD COLUMN bon_nr TEXT")
+            c.execute("CREATE TABLE IF NOT EXISTS login_forsoeg (medlem_id INTEGER NOT NULL, tidspunkt TEXT NOT NULL)")
         self.lyttere: list = []  # fx Wallet-kortene, der skal opdateres, når klip og gavekort ændrer sig
 
     def _aendret(self, medlem_id, slettet: bool = False) -> None:
@@ -242,7 +254,8 @@ class Klub:
             self._haendelse(c, cur.lastrowid, f"Oprettet ({'af personale' if status == 'afventer' else 'selv via tilmelding'})", oprettet_af)
             return cur.lastrowid
 
-    def opdater_kontakt(self, medlem_id: int, navn: str, email: str | None, bruger: str) -> None:
+    def opdater_kontakt(self, medlem_id: int, navn: str, email: str | None, bruger: str, adresse: str | None = None) -> None:
+        """adresse=None lader adressen være, som den er."""
         email = (email or "").strip().lower() or None
         if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
             raise KlubFejl("E-mailadressen ser forkert ud.")
@@ -251,8 +264,54 @@ class Klub:
         with self.db.transaktion() as c:
             self._tjek_email_fri(c, email, medlem_id)
             c.execute("UPDATE medlemmer SET navn=?, email=? WHERE id=?", (navn.strip(), email, medlem_id))
-            self._haendelse(c, medlem_id, "Navn/e-mail rettet", bruger)
+            if adresse is not None:
+                c.execute("UPDATE medlemmer SET adresse=? WHERE id=?", (adresse.strip()[:200] or None, medlem_id))
+            self._haendelse(c, medlem_id, "Kontaktoplysninger rettet", bruger)
         self._aendret(medlem_id)
+
+    def skift_mobil(self, medlem_id: int, ny_mobil: str) -> None:
+        """Kalds først, når kunden har bekræftet det nye nummer med en kode."""
+        with self.db.transaktion() as c:
+            if c.execute("SELECT 1 FROM medlemmer WHERE mobil=? AND id<>?", (ny_mobil, medlem_id)).fetchone():
+                raise KlubFejl("Nummeret bruges allerede af et andet medlem.")
+            gammel = c.execute("SELECT mobil FROM medlemmer WHERE id=?", (medlem_id,)).fetchone()[0]
+            c.execute("UPDATE medlemmer SET mobil=? WHERE id=?", (ny_mobil, medlem_id))
+            if c.execute("SELECT 1 FROM sqlite_master WHERE name='aftentilmeldinger'").fetchone():
+                c.execute("UPDATE aftentilmeldinger SET mobil=? WHERE mobil=?", (ny_mobil, gammel))
+            self._haendelse(c, medlem_id, "Mobilnummer skiftet af kunden (bekræftet med kode)", "kunde")
+
+    # ------------------------------------------------------------------ kodeord til kundeportalen
+    def saet_kodeord(self, medlem_id: int, kodeord: str) -> None:
+        from ..liv_og_stiil.brugere import hash_kodeord
+        if len(kodeord or "") < 8:
+            raise KlubFejl("Kodeordet skal være mindst 8 tegn.")
+        with self.db.transaktion() as c:
+            c.execute("UPDATE medlemmer SET kodeord_hash=? WHERE id=?", (hash_kodeord(kodeord), medlem_id))
+            self._haendelse(c, medlem_id, "Kodeord oprettet/skiftet", "kunde")
+
+    def fjern_kodeord(self, medlem_id: int) -> None:
+        with self.db.forbindelse() as c:
+            c.execute("UPDATE medlemmer SET kodeord_hash=NULL WHERE id=?", (medlem_id,))
+
+    def log_ind_kodeord(self, indtastet: str, kodeord: str):
+        """Mobil eller e-mail + kodeord. Højst 5 forkerte forsøg pr. kvarter pr. kunde."""
+        from ..liv_og_stiil.brugere import tjek_kodeord
+        indtastet = (indtastet or "").strip()
+        try:
+            m = self.hent_via_email(indtastet) if "@" in indtastet else self.hent_via_mobil(normaliser_mobil(indtastet))
+        except KlubFejl:
+            m = None
+        if not m or not m["kodeord_hash"]:
+            return None
+        with self.db.forbindelse() as c:
+            c.execute("DELETE FROM login_forsoeg WHERE tidspunkt < ?", (iso(nu() - timedelta(minutes=15)),))
+            if c.execute("SELECT COUNT(*) FROM login_forsoeg WHERE medlem_id=?", (m["id"],)).fetchone()[0] >= 5:
+                raise KlubFejl("For mange forkerte forsøg. Vent et kvarter, eller få en kode i stedet.")
+            if tjek_kodeord(kodeord or "", m["kodeord_hash"]):
+                c.execute("DELETE FROM login_forsoeg WHERE medlem_id=?", (m["id"],))
+                return m
+            c.execute("INSERT INTO login_forsoeg (medlem_id, tidspunkt) VALUES (?,?)", (m["id"], nu_iso()))
+        return None
 
     def _tjek_email_fri(self, c, email: str | None, undtagen_id: int | None) -> None:
         """Samme e-mail må kun høre til ét medlem."""
@@ -362,15 +421,19 @@ class Klub:
             return c.execute("SELECT * FROM haendelser WHERE medlem_id=? ORDER BY id DESC LIMIT 100", (medlem_id,)).fetchall()
 
     # ------------------------------------------------------------------ køb og klip
-    def registrer_koeb(self, medlem_id: int, beloeb_oere: int, bruger: str) -> dict:
+    def registrer_koeb(self, medlem_id: int, beloeb_oere: int, bruger: str, bon_nr: str | None = None,
+                       kilde: str | None = None) -> dict:
+        """kilde: 'manuel' (uden bon), 'butik' (med bonnummer) eller 'webshop' (ordrenummer i bon_nr)."""
+        bon_nr = re.sub(r"[^0-9A-Za-z-]", "", bon_nr or "")[:30] or None
+        kilde = kilde or ("butik" if bon_nr else "manuel")
         nye_kort = []
         with self.db.transaktion() as c:
             m = c.execute("SELECT * FROM medlemmer WHERE id=?", (medlem_id,)).fetchone()
             if not m:
                 raise KlubFejl("Kunden findes ikke.")
             t = nu()
-            cur = c.execute("INSERT INTO koeb (medlem_id, beloeb_oere, tidspunkt, bruger) VALUES (?,?,?,?)",
-                            (medlem_id, beloeb_oere, iso(t), bruger))
+            cur = c.execute("INSERT INTO koeb (medlem_id, beloeb_oere, tidspunkt, bruger, kilde, bon_nr) VALUES (?,?,?,?,?,?)",
+                            (medlem_id, beloeb_oere, iso(t), bruger, kilde, bon_nr))
             antal = klip_for_beloeb(beloeb_oere)
             for _ in range(antal):
                 c.execute("INSERT INTO klip (medlem_id, koeb_id, optjent, udloeber) VALUES (?,?,?,?)",
@@ -580,10 +643,10 @@ class Klub:
         """Alle oplysninger om kunden (indsigtsret)."""
         with self.db.forbindelse() as c:
             data = {
-                "medlem": dict(c.execute("SELECT navn, mobil, email, status, oprettet, oprettet_af, bekraeftet, sidst_aktiv "
+                "medlem": dict(c.execute("SELECT navn, mobil, email, adresse, kodeord_hash IS NOT NULL AS har_kodeord, status, oprettet, oprettet_af, bekraeftet, sidst_aktiv "
                                          "FROM medlemmer WHERE id=?", (medlem_id,)).fetchone() or {}),
                 "samtykke": [dict(r) for r in c.execute("SELECT type, givet, kilde, vilkaar_version, tidspunkt FROM samtykke WHERE medlem_id=?", (medlem_id,))],
-                "koeb": [dict(r) for r in c.execute("SELECT beloeb_oere, retur_oere, tidspunkt FROM koeb WHERE medlem_id=?", (medlem_id,))],
+                "koeb": [dict(r) for r in c.execute("SELECT beloeb_oere, retur_oere, tidspunkt, kilde, bon_nr FROM koeb WHERE medlem_id=?", (medlem_id,))],
                 "gavekort": [dict(r) for r in c.execute("SELECT kode, beloeb_oere, udstedt, udloeber, status, indloest FROM gavekort WHERE medlem_id=?", (medlem_id,))],
                 "beskeder": [dict(r) for r in c.execute("SELECT kanal, emne, tekst, oprettet FROM udbakke WHERE modtager IN "
                                                         "(SELECT mobil FROM medlemmer WHERE id=? UNION SELECT email FROM medlemmer WHERE id=?)",

@@ -12,6 +12,7 @@ from fastapi.responses import RedirectResponse, Response
 
 from ..web import besked, tjek_csrf, vis
 from .gavekort_pdf import lav_pdf
+from .kundeaften import dansk_dato_tid
 from .klub import KLIP_TIL_GAVEKORT, SAMTYKKE_TYPER, KlubFejl, normaliser_mobil, vis_mobil
 
 router = APIRouter(dependencies=[Depends(tjek_csrf)])
@@ -149,6 +150,20 @@ async def login(request: Request):
     return RedirectResponse("/k/kode?formaal=login", 303)
 
 
+@router.post("/k/login/kodeord")
+async def login_kodeord(request: Request):
+    f = await request.form()
+    try:
+        m = klub(request).log_ind_kodeord(str(f.get("login", "")), str(f.get("kodeord", "")))
+    except KlubFejl as e:
+        besked(request, str(e), "fejl")
+        return RedirectResponse("/k/login", 303)
+    if not m:
+        besked(request, "Forkert mobilnummer/e-mail eller kodeord. Har du ikke lavet et kodeord endnu, så få en kode herunder.", "fejl")
+        return RedirectResponse("/k/login", 303)
+    return RedirectResponse(f"/k/{m['side_token']}", 303)
+
+
 @router.get("/k/kode")
 def kode_side(request: Request, formaal: str = "tilmeld"):
     if formaal == "tilmeld":
@@ -206,10 +221,108 @@ def min_side(request: Request, token: str):
     k = klub(request)
     if m["status"] == "afventer":
         return RedirectResponse(f"/k/{token}/bekraeft", 303)
+    ka = request.app.state.kundeaftener
+    mine = ka.for_mobil(m["mobil"])
+    mine_ids = {t["aften_id"] for t in mine}
+    medlemsaftener = [a for a in ka.kommende() if a["maalgruppe"] == "medlemmer" and a["id"] not in mine_ids]
     return vis(request, "kunde/min_side.html", m=m, status=k.status(m["id"]), samtykker=k.samtykker(m["id"]),
                typer=SAMTYKKE_TYPER, klip_til_gavekort=KLIP_TIL_GAVEKORT, mobil=vis_mobil(m["mobil"]),
                gavekort=k.gavekort_for(m["id"]), apple_klar=request.app.state.wallet.ops.apple_klar,
-               google_klar=request.app.state.wallet.ops.google_klar)
+               google_klar=request.app.state.wallet.ops.google_klar, mine_aftener=mine,
+               medlemsaftener=medlemsaftener, dato=dansk_dato_tid, koeb=k.koebsliste(m["id"])[:20])
+
+
+def _aktivt_medlem(request: Request, token: str):
+    m = medlem_via_token(request, token)
+    if m["status"] != "aktiv":
+        raise HTTPException(303, headers={"Location": f"/k/{token}/bekraeft"})
+    return m
+
+
+@router.post("/k/{token}/profil")
+async def profil(request: Request, token: str):
+    m = _aktivt_medlem(request, token)
+    f = await request.form()
+    try:
+        klub(request).opdater_kontakt(m["id"], str(f.get("navn", "")), str(f.get("email", "")), "kunde", str(f.get("adresse", "")))
+        besked(request, "Dine oplysninger er gemt.")
+    except KlubFejl as e:
+        besked(request, str(e), "fejl")
+    return RedirectResponse(f"/k/{token}#oplysninger", 303)
+
+
+@router.post("/k/{token}/mobil")
+async def ny_mobil(request: Request, token: str):
+    m = _aktivt_medlem(request, token)
+    f = await request.form()
+    k = klub(request)
+    try:
+        mobil = normaliser_mobil(str(f.get("mobil", "")))
+        if mobil == m["mobil"]:
+            raise KlubFejl("Det er det nummer, du allerede har.")
+        findes = k.hent_via_mobil(mobil)
+        if findes:
+            raise KlubFejl("Nummeret bruges allerede af et andet medlem. Kontakt butikken, så hjælper vi.")
+        k.send_kode(mobil, "skift_mobil")
+    except KlubFejl as e:
+        besked(request, str(e), "fejl")
+        return RedirectResponse(f"/k/{token}#oplysninger", 303)
+    request.session["ny_mobil"] = {"token": token, "mobil": mobil}
+    return RedirectResponse(f"/k/{token}/mobil", 303)
+
+
+@router.get("/k/{token}/mobil")
+def ny_mobil_kode_side(request: Request, token: str):
+    m = _aktivt_medlem(request, token)
+    data = request.session.get("ny_mobil") or {}
+    if data.get("token") != token:
+        return RedirectResponse(f"/k/{token}", 303)
+    return vis(request, "kunde/ny_mobil.html", m=m, mobil=vis_mobil(data["mobil"]))
+
+
+@router.post("/k/{token}/mobil/kode")
+async def ny_mobil_kode(request: Request, token: str):
+    m = _aktivt_medlem(request, token)
+    f = await request.form()
+    data = request.session.get("ny_mobil") or {}
+    k = klub(request)
+    if data.get("token") != token or not k.tjek_kode(data["mobil"], str(f.get("kode", "")), "skift_mobil"):
+        besked(request, "Koden er forkert eller udløbet.", "fejl")
+        return RedirectResponse(f"/k/{token}/mobil", 303)
+    try:
+        k.skift_mobil(m["id"], data["mobil"])
+        besked(request, f"Dit mobilnummer er nu {vis_mobil(data['mobil'])}.")
+    except KlubFejl as e:
+        besked(request, str(e), "fejl")
+    request.session.pop("ny_mobil", None)
+    return RedirectResponse(f"/k/{token}#oplysninger", 303)
+
+
+@router.post("/k/{token}/kodeord")
+async def kodeord(request: Request, token: str):
+    m = _aktivt_medlem(request, token)
+    f = await request.form()
+    k = klub(request)
+    try:
+        if f.get("fjern") == "ja":
+            k.fjern_kodeord(m["id"])
+            besked(request, "Kodeordet er fjernet. Du logger nu ind med en kode.")
+        else:
+            if str(f.get("kodeord", "")) != str(f.get("kodeord2", "")):
+                raise KlubFejl("De to kodeord er ikke ens.")
+            k.saet_kodeord(m["id"], str(f.get("kodeord", "")))
+            besked(request, "Dit kodeord er gemt. Næste gang kan du logge ind med mobilnummer eller e-mail og kodeord.")
+    except KlubFejl as e:
+        besked(request, str(e), "fejl")
+    return RedirectResponse(f"/k/{token}#kodeord", 303)
+
+
+@router.post("/k/{token}/kundeaften/{tid}/afmeld")
+def afmeld_aften(request: Request, token: str, tid: int):
+    m = _aktivt_medlem(request, token)
+    request.app.state.kundeaftener.afmeld_for_mobil(m["mobil"], tid)
+    besked(request, "Du er afmeldt kundeaftenen.")
+    return RedirectResponse(f"/k/{token}#kundeaftener", 303)
 
 
 @router.post("/k/{token}/samtykke")

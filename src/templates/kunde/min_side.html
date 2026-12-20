@@ -3,14 +3,37 @@
 <div class="stort-tal">{{ status.klip }} klip</div><p>Du mangler <b>{{ status.mangler }}</b> klip til et gavekort på 350 kr.</p>
 <div class="klip">{% for i in range(klip_til_gavekort) %}<span class="{% if i < status.klip %}fyldt{% endif %}">{{ i+1 }}</span>{% endfor %}</div>
 <p class="lille">Du får 1 klip for hver hele 350 kr i et køb. Klip gælder i 12 måneder.</p>
+{% if koeb %}<details><summary>Sådan har du fået dine klip</summary><table><tr><th>Dato</th><th>Køb</th><th>Klip</th><th>Hvor</th></tr>
+{% for k in koeb %}<tr><td>{{ k.tidspunkt|dato }}</td><td>{{ (k.beloeb_oere - k.retur_oere)|kr }}</td><td>{{ k.klip }}</td><td class="lille">{% if k.kilde == 'webshop' %}Webshop{% if k.bon_nr %}, ordre {{ k.bon_nr }}{% endif %}{% elif k.bon_nr %}Butikken, bon {{ k.bon_nr }}{% else %}Butikken, tilført manuelt{% endif %}</td></tr>{% endfor %}</table></details>{% endif %}
 {% if apple_klar or google_klar %}<div class="wallet-knapper">{% if apple_klar %}<a class="knap" href="/k/{{ m.side_token }}/wallet/apple.pkpass">Læg i Apple Wallet</a>{% endif %}
 {% if google_klar %}<a class="knap" href="/k/{{ m.side_token }}/wallet/google">Læg i Google Wallet</a>{% endif %}</div>
 <p class="lille">Så har du klippekortet på telefonen, og det opdaterer sig selv, når du får nye klip.</p>{% endif %}</div>
 {% if status.gavekort %}<div class="kort" style="border:2px solid var(--groen)"><h2>Dit gavekort</h2>{% for g in status.gavekort %}<p><a class="knap stor" href="/g/{{ g.token }}">Vis gavekort {{ g.kode }}</a></p>{% endfor %}</div>{% endif %}
+<div class="kort" id="kundeaftener"><h2>Dine kundeaftener</h2>
+{% if mine_aftener %}{% for t in mine_aftener %}<form method="post" action="/k/{{ m.side_token }}/kundeaften/{{ t.id }}/afmeld" class="valg" style="display:flex;justify-content:space-between;gap:1rem;align-items:center"><input type="hidden" name="csrf" value="{{ csrf }}">
+<span><b>{{ t.titel }}</b><br>{{ dato(t.start) }} · {{ t.antal }} pers.</span><button class="sekundaer">Afmeld</button></form>{% endfor %}
+{% else %}<p>Du er ikke tilmeldt nogen kundeaftener.</p>{% endif %}
+{% for a in medlemsaftener %}<p>Kun for medlemmer: <b>{{ a.titel }}</b>, {{ dato(a.start) }}. <a href="/k/kundeaften/aften/{{ a.link_token }}">Tilmeld dig</a></p>{% endfor %}
+<p><a class="knap sekundaer" href="/k/kundeaften">Se alle kundeaftener</a></p></div>
 <div class="kort"><h2>Hvad vil du modtage?</h2><form method="post" action="/k/{{ m.side_token }}/samtykke"><input type="hidden" name="csrf" value="{{ csrf }}">
 {% for t, tekst in typer.items() if t != 'medlem' %}<label class="valg"><input type="checkbox" name="{{ t }}" value="ja" {% if samtykker[t] %}checked{% endif %}> <span>{{ tekst }}</span></label>{% endfor %}
 <p><button>Gem mine valg</button></p></form></div>
-<div class="kort"><h2>Dine oplysninger</h2><p>{{ m.navn }}<br>{{ mobil }}{% if m.email %}<br>{{ m.email }}{% endif %}</p>
+<div class="kort" id="oplysninger"><h2>Dine oplysninger</h2>
+<form method="post" action="/k/{{ m.side_token }}/profil"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Navn</label><input name="navn" value="{{ m.navn }}" autocomplete="name" required>
+<label>E-mail</label><input name="email" type="email" value="{{ m.email or '' }}" autocomplete="email">
+<label>Adresse (valgfri)</label><input name="adresse" value="{{ m.adresse or '' }}" autocomplete="street-address" placeholder="Vej og nummer, postnr. og by">
+<p><button class="sekundaer">Gem oplysninger</button></p></form>
+<form method="post" action="/k/{{ m.side_token }}/mobil"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Mobilnummer: {{ mobil }}</label><div style="display:flex;gap:.6rem"><input name="mobil" inputmode="tel" placeholder="Nyt nummer" style="max-width:14rem"><button class="sekundaer">Skift nummer</button></div>
+<p class="lille">Du får en kode på sms til det nye nummer, som du skal bekræfte.</p></form>
+<div id="kodeord"><h3>Kodeord</h3>{% if m.kodeord_hash %}<p>Du har et kodeord. Du kan logge ind med mobilnummer eller e-mail og kodeord.</p>{% else %}<p>Lav et kodeord, så du nemt kan logge ind igen uden at vente på en kode.</p>{% endif %}
+<form method="post" action="/k/{{ m.side_token }}/kodeord"><input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="text" name="brugernavn" value="{{ m.email or mobil }}" autocomplete="username" hidden>
+<label>{% if m.kodeord_hash %}Nyt kodeord{% else %}Kodeord{% endif %} (mindst 8 tegn)</label><input name="kodeord" type="password" autocomplete="new-password" minlength="8" required>
+<label>Skriv det igen</label><input name="kodeord2" type="password" autocomplete="new-password" minlength="8" required>
+<p><button class="sekundaer">Gem kodeord</button></p></form>
+{% if m.kodeord_hash %}<form method="post" action="/k/{{ m.side_token }}/kodeord"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer" name="fjern" value="ja">Fjern kodeord</button></form>{% endif %}</div>
 <p><a class="knap sekundaer" href="/k/{{ m.side_token }}/oplysninger">Se alt, vi har gemt om dig</a> <a class="knap sekundaer" href="/k/privatliv">Sådan passer vi på dine data</a></p>
 <details><summary>Slet mig fra kundeklubben</summary><form method="post" action="/k/{{ m.side_token }}/slet"><input type="hidden" name="csrf" value="{{ csrf }}">
 <p>Dine oplysninger, klip og ubrugte gavekort bliver slettet. Det kan ikke fortrydes.</p>

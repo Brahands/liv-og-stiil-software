@@ -1,4 +1,11 @@
-{% extends "kunde_base.html" %}{% block titel %}Se dine klip{% endblock %}
-{% block indhold %}<div class="kort"><h1>Se dine klip</h1><form method="post" action="/k/login"><input type="hidden" name="csrf" value="{{ csrf }}">
-<label>Dit mobilnummer eller din e-mail</label><input name="mobil" autocomplete="username" required autofocus><p><button class="stor">Send mig en kode</button></p></form>
+{% extends "kunde_base.html" %}{% block titel %}Log ind - Liv & Stiil{% endblock %}
+{% block indhold %}<div class="kort"><h1>Log ind på din side</h1>
+<p>Se dine klip, gavekort og kundeaftener, og ret dine oplysninger.</p>
+<h2>Med kodeord</h2><form method="post" action="/k/login/kodeord"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Mobilnummer eller e-mail</label><input name="login" autocomplete="username" required>
+<label>Kodeord</label><input name="kodeord" type="password" autocomplete="current-password" required>
+<p><button class="stor">Log ind</button></p></form></div>
+<div class="kort"><h2>Med en kode</h2><p>Har du ikke et kodeord, eller har du glemt det? Få en engangskode. Når du er logget ind, kan du lave et kodeord på din side.</p>
+<form method="post" action="/k/login"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Mobilnummer eller e-mail</label><input name="mobil" autocomplete="username" required><p><button class="sekundaer">Send mig en kode</button></p></form>
 <p class="lille">Ikke medlem endnu? <a href="/k/tilmeld">Bliv medlem</a></p></div>{% endblock %}

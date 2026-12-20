@@ -5,11 +5,13 @@
 <tr><td>Navn</td><td>{{ d.medlem.navn }}</td></tr>
 <tr><td>Mobil</td><td>{{ mobil }}</td></tr>
 <tr><td>E-mail</td><td>{{ d.medlem.email or 'Ikke oplyst' }}</td></tr>
+<tr><td>Adresse</td><td>{{ d.medlem.adresse or 'Ikke oplyst' }}</td></tr>
+<tr><td>Kodeord</td><td>{{ 'Ja (gemt krypteret, så ingen kan læse det)' if d.medlem.har_kodeord else 'Nej, du logger ind med en kode' }}</td></tr>
 <tr><td>Medlem siden</td><td>{{ d.medlem.oprettet|dato }}</td></tr>
 <tr><td>Bekræftet</td><td>{{ d.medlem.bekraeftet|tid if d.medlem.bekraeftet else 'Ikke bekræftet endnu' }}</td></tr>
 <tr><td>Sidst aktiv</td><td>{{ d.medlem.sidst_aktiv|dato }}</td></tr></table>
-<h3>Dine køb</h3>{% if d.koeb %}<table><tr><th>Dato</th><th>Beløb</th><th>Returneret</th></tr>
-{% for k in d.koeb|reverse %}<tr><td>{{ k.tidspunkt|dato }}</td><td>{{ k.beloeb_oere|kr }}</td><td>{{ k.retur_oere|kr if k.retur_oere else '' }}</td></tr>{% endfor %}</table>{% else %}<p>Ingen køb registreret.</p>{% endif %}
+<h3>Dine køb</h3>{% if d.koeb %}<table><tr><th>Dato</th><th>Beløb</th><th>Returneret</th><th>Bon</th></tr>
+{% for k in d.koeb|reverse %}<tr><td>{{ k.tidspunkt|dato }}</td><td>{{ k.beloeb_oere|kr }}</td><td>{{ k.retur_oere|kr if k.retur_oere else '' }}</td><td class="lille">{{ k.bon_nr or ('webshop' if k.kilde == 'webshop' else 'manuelt') }}</td></tr>{% endfor %}</table>{% else %}<p>Ingen køb registreret.</p>{% endif %}
 <h3>Dine gavekort</h3>{% if d.gavekort %}<table><tr><th>Nummer</th><th>Udstedt</th><th>Status</th></tr>
 {% for g in d.gavekort|reverse %}<tr><td>{{ g.kode }}</td><td>{{ g.udstedt|dato }}</td><td>{{ {'aktiv':'Kan bruges til ' ~ (g.udloeber|dato),'indloest':'Brugt ' ~ (g.indloest|dato),'annulleret':'Annulleret'}[g.status] }}</td></tr>{% endfor %}</table>{% else %}<p>Ingen gavekort endnu.</p>{% endif %}
 <h3>Dine valg om beskeder</h3><table><tr><th>Hvornår</th><th>Hvad</th><th>Valg</th><th>Hvordan</th></tr>

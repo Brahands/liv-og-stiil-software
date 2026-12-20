@@ -5,7 +5,7 @@
 <div class="stort-tal">{{ status.klip }} klip</div><p>Mangler <b>{{ status.mangler }}</b> klip til et gavekort på 350 kr.{% if status.naeste_udloeb %} <span class="lille">Første klip udløber {{ status.naeste_udloeb|dato }}.</span>{% endif %}</p>
 <div class="klip">{% for i in range(klip_til_gavekort) %}<span class="{% if i < status.klip %}fyldt{% endif %}">{{ i+1 }}</span>{% endfor %}</div>
 <form class="linje" method="post" action="/loyalitet/kunde/{{ m.id }}/koeb"><input type="hidden" name="csrf" value="{{ csrf }}">
-<input name="beloeb" inputmode="decimal" placeholder="Købsbeløb i kr, fx 450" required autofocus><button class="stor">Giv klip</button></form>
+<input name="beloeb" inputmode="decimal" placeholder="Købsbeløb i kr, fx 450" required autofocus><input name="bon_nr" inputmode="numeric" placeholder="Bonnr. (valgfri)" style="max-width:10rem"><button class="stor">Giv klip</button></form>
 <p class="lille">1 klip pr. hele 350 kr i købet. Resten føres ikke videre.</p></div>
 
 {% if status.gavekort %}<div class="kort" style="border:2px solid var(--groen)"><h2>Aktivt gavekort</h2>
@@ -13,7 +13,7 @@
 <div><form method="post" action="/loyalitet/gavekort/{{ g.id }}/indloes" onsubmit="return confirm('Indløs gavekort {{ g.kode }} på 350 kr?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="stor">Indløs gavekort</button></form></div></div>{% endfor %}</div>{% endif %}
 
 <div class="kort"><h2>Køb</h2>{% if koeb %}<table><tr><th>Dato</th><th>Beløb</th><th>Retur</th><th>Klip</th><th>Retur af varer</th></tr>
-{% for k in koeb %}<tr><td>{{ k.tidspunkt|tid }}<br><span class="lille">{{ k.bruger }}</span></td><td>{{ k.beloeb_oere|kr }}</td><td>{% if k.retur_oere %}{{ k.retur_oere|kr }}{% endif %}</td><td>{{ k.klip }}</td>
+{% for k in koeb %}<tr><td>{{ k.tidspunkt|tid }}<br><span class="lille">{{ k.bruger }}{% if k.bon_nr %} · bon {{ k.bon_nr }}{% endif %}</span></td><td>{{ k.beloeb_oere|kr }}</td><td>{% if k.retur_oere %}{{ k.retur_oere|kr }}{% endif %}</td><td>{{ k.klip }}</td>
 <td>{% if k.retur_oere < k.beloeb_oere %}<form class="linje" method="post" action="/loyalitet/koeb/{{ k.id }}/retur"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="medlem_id" value="{{ m.id }}"><input name="beloeb" inputmode="decimal" placeholder="kr" style="max-width:7rem"><button class="sekundaer">Retur</button></form>{% endif %}</td></tr>{% endfor %}</table>
 {% else %}<p>Ingen køb endnu.</p>{% endif %}</div>
 

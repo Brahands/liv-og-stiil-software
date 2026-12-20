@@ -188,6 +188,16 @@ class Kundeaftener:
             return c.execute("SELECT t.*, a.titel, a.start, a.beskrivelse FROM aftentilmeldinger t JOIN kundeaftener a ON a.id=t.aften_id "
                              "WHERE t.gruppe_token=? ORDER BY a.start", (token,)).fetchall()
 
+    def for_mobil(self, mobil: str):
+        """Kundens egne kommende tilmeldinger (til kundens side)."""
+        with self.db.forbindelse() as c:
+            return c.execute("SELECT t.*, a.titel, a.start FROM aftentilmeldinger t JOIN kundeaftener a ON a.id=t.aften_id "
+                             "WHERE t.mobil=? AND t.afmeldt IS NULL AND a.start > ? ORDER BY a.start", (mobil, nu_iso())).fetchall()
+
+    def afmeld_for_mobil(self, mobil: str, tilm_id: int) -> None:
+        with self.db.forbindelse() as c:
+            c.execute("UPDATE aftentilmeldinger SET afmeldt=? WHERE id=? AND mobil=? AND afmeldt IS NULL", (nu_iso(), tilm_id, mobil))
+
     def afmeld(self, token: str, tilm_id: int) -> None:
         with self.db.forbindelse() as c:
             c.execute("UPDATE aftentilmeldinger SET afmeldt=? WHERE id=? AND gruppe_token=? AND afmeldt IS NULL", (nu_iso(), tilm_id, token))
