@@ -261,6 +261,13 @@ def afmeld(request: Request, token: str):
     return RedirectResponse(f"/k/{token}", 303)
 
 
+@router.get("/k/{token}/oplysninger")
+def mine_oplysninger(request: Request, token: str):
+    m = medlem_via_token(request, token)
+    return vis(request, "kunde/oplysninger.html", m=m, d=klub(request).oplysninger(m["id"]), typer=SAMTYKKE_TYPER,
+               mobil=vis_mobil(m["mobil"]))
+
+
 @router.get("/k/{token}/data")
 def mine_data(request: Request, token: str):
     m = medlem_via_token(request, token)

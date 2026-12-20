@@ -236,3 +236,14 @@ def test_ingen_dubletter_profil_opdateres(ind):
     assert m["status"] == "aktiv" and m["navn"] == "Brian Rasmussen" and m["email"] == "brian@example.com"
     with k.db.forbindelse() as con:
         assert con.execute("SELECT COUNT(*) FROM medlemmer WHERE mobil='4540457277'").fetchone()[0] == 1
+
+
+def test_mine_oplysninger_er_laesbare(ind):
+    from src.app import lav_app
+    app = lav_app(ind)
+    k = app.state.klub
+    mid = aktivt_medlem(k)
+    k.registrer_koeb(mid, 45000, "test")
+    with TestClient(app) as c:
+        r = c.get(f"/k/{k.hent(mid)['side_token']}/oplysninger")
+        assert "Det har vi gemt om dig" in r.text and "Helle Jensen" in r.text and "450 kr" in r.text

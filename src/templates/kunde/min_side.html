@@ -8,7 +8,7 @@
 {% for t, tekst in typer.items() if t != 'medlem' %}<label class="valg"><input type="checkbox" name="{{ t }}" value="ja" {% if samtykker[t] %}checked{% endif %}> <span>{{ tekst }}</span></label>{% endfor %}
 <p><button>Gem mine valg</button></p></form></div>
 <div class="kort"><h2>Dine oplysninger</h2><p>{{ m.navn }}<br>{{ mobil }}{% if m.email %}<br>{{ m.email }}{% endif %}</p>
-<p><a class="knap sekundaer" href="/k/{{ m.side_token }}/data">Hent alle mine oplysninger</a> <a class="knap sekundaer" href="/k/privatliv">Sådan passer vi på dine data</a></p>
+<p><a class="knap sekundaer" href="/k/{{ m.side_token }}/oplysninger">Se alt, vi har gemt om dig</a> <a class="knap sekundaer" href="/k/privatliv">Sådan passer vi på dine data</a></p>
 <details><summary>Slet mig fra kundeklubben</summary><form method="post" action="/k/{{ m.side_token }}/slet"><input type="hidden" name="csrf" value="{{ csrf }}">
 <p>Dine oplysninger, klip og ubrugte gavekort bliver slettet. Det kan ikke fortrydes.</p>
 <label class="valg"><input type="checkbox" name="bekraeft" value="ja"> <span>Ja, slet mig</span></label><button class="fare">Slet mig</button></form></details>

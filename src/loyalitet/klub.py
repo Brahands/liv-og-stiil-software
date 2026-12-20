@@ -557,6 +557,10 @@ class Klub:
 
     # ------------------------------------------------------------------ GDPR
     def eksport(self, medlem_id: int) -> str:
+        """Alle oplysninger om kunden som fil (dataportabilitet)."""
+        return json.dumps(self.oplysninger(medlem_id), ensure_ascii=False, indent=2)
+
+    def oplysninger(self, medlem_id: int) -> dict:
         """Alle oplysninger om kunden (indsigtsret)."""
         with self.db.forbindelse() as c:
             data = {
@@ -569,7 +573,7 @@ class Klub:
                                                         "(SELECT mobil FROM medlemmer WHERE id=? UNION SELECT email FROM medlemmer WHERE id=?)",
                                                         (medlem_id, medlem_id))],
             }
-        return json.dumps(data, ensure_ascii=False, indent=2)
+        return data
 
     def slet_medlem(self, medlem_id: int, kilde: str) -> None:
         """Sletter kunden. Gavekort beholdes anonymt, fordi de skal kunne dokumenteres i regnskabet."""

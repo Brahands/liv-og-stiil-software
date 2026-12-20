@@ -1,0 +1,21 @@
+{% extends "kunde_base.html" %}{% block titel %}Det har vi gemt om dig - Liv & Stiil{% endblock %}
+{% block indhold %}<div class="kort"><h1>Det har vi gemt om dig</h1>
+<p>Her er alle de oplysninger, Liv & Stiils kundeklub har om dig.</p>
+<h3>Dig</h3><table>
+<tr><td>Navn</td><td>{{ d.medlem.navn }}</td></tr>
+<tr><td>Mobil</td><td>{{ mobil }}</td></tr>
+<tr><td>E-mail</td><td>{{ d.medlem.email or 'Ikke oplyst' }}</td></tr>
+<tr><td>Medlem siden</td><td>{{ d.medlem.oprettet|dato }}</td></tr>
+<tr><td>Bekræftet</td><td>{{ d.medlem.bekraeftet|tid if d.medlem.bekraeftet else 'Ikke bekræftet endnu' }}</td></tr>
+<tr><td>Sidst aktiv</td><td>{{ d.medlem.sidst_aktiv|dato }}</td></tr></table>
+<h3>Dine køb</h3>{% if d.koeb %}<table><tr><th>Dato</th><th>Beløb</th><th>Returneret</th></tr>
+{% for k in d.koeb|reverse %}<tr><td>{{ k.tidspunkt|dato }}</td><td>{{ k.beloeb_oere|kr }}</td><td>{{ k.retur_oere|kr if k.retur_oere else '' }}</td></tr>{% endfor %}</table>{% else %}<p>Ingen køb registreret.</p>{% endif %}
+<h3>Dine gavekort</h3>{% if d.gavekort %}<table><tr><th>Nummer</th><th>Udstedt</th><th>Status</th></tr>
+{% for g in d.gavekort|reverse %}<tr><td>{{ g.kode }}</td><td>{{ g.udstedt|dato }}</td><td>{{ {'aktiv':'Kan bruges til ' ~ (g.udloeber|dato),'indloest':'Brugt ' ~ (g.indloest|dato),'annulleret':'Annulleret'}[g.status] }}</td></tr>{% endfor %}</table>{% else %}<p>Ingen gavekort endnu.</p>{% endif %}
+<h3>Dine valg om beskeder</h3><table><tr><th>Hvornår</th><th>Hvad</th><th>Valg</th><th>Hvordan</th></tr>
+{% for s in d.samtykke|reverse %}<tr><td>{{ s.tidspunkt|tid }}</td><td>{{ typer.get(s.type, s.type) }}</td><td>{{ 'Ja' if s.givet else 'Nej' }}</td><td class="lille">{{ s.kilde }}</td></tr>{% endfor %}</table>
+<h3>Beskeder vi har sendt dig</h3>{% if d.beskeder %}<table><tr><th>Hvornår</th><th>Sms/mail</th><th>Besked</th></tr>
+{% for b in d.beskeder|reverse %}<tr><td>{{ b.oprettet|tid }}</td><td>{{ b.kanal }}</td><td class="lille">{{ b.emne or (b.tekst|striptags)[:140] }}</td></tr>{% endfor %}</table>
+<p class="lille">Vi gemmer beskeder i 90 dage.</p>{% else %}<p>Ingen beskeder de seneste 90 dage.</p>{% endif %}
+<p class="ikke-print"><button onclick="window.print()">Udskriv eller gem som PDF</button> <a class="knap sekundaer" href="/k/{{ m.side_token }}">Tilbage til min side</a></p>
+<p class="lille ikke-print">Skal du flytte dine oplysninger til et andet system, kan du <a href="/k/{{ m.side_token }}/data">hente dem som datafil</a>.</p></div>{% endblock %}
