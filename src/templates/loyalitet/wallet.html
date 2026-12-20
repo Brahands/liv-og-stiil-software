@@ -1,0 +1,38 @@
+{% extends "base.html" %}{% block titel %}Wallet-klippekort{% endblock %}
+{% block indhold %}<div class="kort"><h1>Klippekort i Wallet</h1>
+<p>Når Apple og Google er sat op her, får kunderne knapper på deres egen side: "Læg i Apple Wallet" og "Læg i Google Wallet".
+Kortet viser klip og gavekort og opdaterer sig selv. Personalet kan scanne QR-koden på kortet for at åbne kunden.</p>
+<p class="lille">I brug nu: {{ tal.pas }} kort, {{ tal.iphones }} iPhones, {{ tal.google }} i Google Wallet.</p>
+{% if not https %}<div class="besked advarsel">Appen kører ikke på en https-adresse (BASE_URL i .env). Kortene virker, men opdaterer sig ikke af sig selv, før den gør.</div>{% endif %}
+</div>
+
+<div class="kort"><h2>Apple Wallet (iPhone)</h2>
+{% if apple_klar %}<div class="besked">Klar. Pass Type ID {{ apple.pass_type_id }}, Team ID {{ apple.team_id }}. Certifikatet udløber {{ apple.udloeber.strftime('%d-%m-%Y') }}. Lav et nyt i god tid før.</div>
+{% elif apple %}<div class="besked advarsel">Certifikatet er gemt, men Apples mellemcertifikat mangler. Upload det nederst.</div>{% endif %}
+<ol>
+<li><form method="post" action="/loyalitet/wallet/apple/anmodning" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer">Hent anmodningsfil</button></form>
+{% if har_noegle %}<span class="lille">(Du har hentet den før. Den samme fil kan bruges igen.)</span>{% endif %}</li>
+<li>Gå til <a href="https://developer.apple.com/account/resources/identifiers/list/passTypeId" target="_blank" rel="noopener">developer.apple.com &rarr; Identifiers &rarr; Pass Type IDs</a>, tryk <b>+</b>, vælg <b>Pass Type IDs</b>.
+Beskrivelse: <b>Liv &amp; Stiil kundeklub</b>. Identifier: <b>pass.dk.livogstiil.kundeklub</b>. Tryk Continue og Register.</li>
+<li>Gå til <a href="https://developer.apple.com/account/resources/certificates/add" target="_blank" rel="noopener">Certificates &rarr; +</a>, vælg <b>Pass Type ID Certificate</b>, vælg kundeklubben, upload anmodningsfilen fra trin 1, og tryk <b>Download</b>. Du får filen <b>pass.cer</b>.</li>
+<li><form method="post" action="/loyalitet/wallet/apple/certifikat" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}">
+Upload pass.cer her: <input type="file" name="certifikat" accept=".cer,.pem,.crt" style="width:auto"> <button>Gem certifikat</button></form></li>
+</ol>
+{% if apple and not har_wwdr %}<form method="post" action="/loyalitet/wallet/apple/wwdr" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}">
+<p class="lille">Mellemcertifikat: hent <a href="https://www.apple.com/certificateauthority/AppleWWDRCAG4.cer">AppleWWDRCAG4.cer</a> og upload det her:</p>
+<input type="file" name="wwdr" accept=".cer,.pem,.crt" style="width:auto"> <button>Gem</button></form>{% endif %}
+</div>
+
+<div class="kort"><h2>Google Wallet (Android)</h2>
+{% if google_klar %}<div class="besked">Klar. Udsteder-id {{ issuer }}, tjenestekonto {{ google_email }}.</div>{% endif %}
+<ol>
+<li>Gå til <a href="https://pay.google.com/business/console" target="_blank" rel="noopener">Google Pay &amp; Wallet Console</a>, vælg <b>Google Wallet API</b>, og kopiér <b>Issuer ID</b> (et langt tal).</li>
+<li>I <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">Google Cloud</a>: lav et projekt, slå <b>Google Wallet API</b> til, lav en <b>tjenestekonto</b>, og hent en <b>nøgle som JSON-fil</b>.</li>
+<li>I Wallet Console under <b>Brugere</b>: tilføj tjenestekontoens e-mail som <b>Udvikler</b>.</li>
+<li><form method="post" action="/loyalitet/wallet/google" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Issuer ID <input name="issuer" value="{{ issuer }}" inputmode="numeric" style="max-width:20rem"></label>
+<label>Nøglefil (JSON) <input type="file" name="noeglefil" accept=".json" style="width:auto"></label>
+<p><button>Gem</button></p></form></li>
+</ol>
+<p class="lille">Indtil Google har godkendt kortet, kan kun de testbrugere, du tilføjer i Wallet Console, gemme det.</p>
+</div>{% endblock %}

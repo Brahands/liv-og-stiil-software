@@ -23,7 +23,7 @@ OMRAADER = [
         "start": "/loyalitet", "roller": ("ejer", "personale"), "stier": ("/loyalitet",),
         "menu": [("Kunder", "/loyalitet"), ("Gavekort", "/loyalitet/gavekort"),
                  ("Kundeaftener", "/loyalitet/kundeaftener"), ("QR-kode", "/loyalitet/qr"),
-                 ("Udbakke", "/loyalitet/udbakke")],
+                 ("Udbakke", "/loyalitet/udbakke"), ("Wallet", "/loyalitet/wallet")],
     },
     {
         "noegle": "webshop", "navn": "Webshop",

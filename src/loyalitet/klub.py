@@ -164,6 +164,17 @@ class Klub:
         self.ind = ind
         self.db = db or Database(ind.data_dir / "loyalitet.db", SKEMA)
         self.afsender = Afsender(ind, self.db)
+        self.lyttere: list = []  # fx Wallet-kortene, der skal opdateres, når klip og gavekort ændrer sig
+
+    def _aendret(self, medlem_id, slettet: bool = False) -> None:
+        if not medlem_id:
+            return
+        for f in self.lyttere:
+            try:
+                f(medlem_id, slettet)
+            except Exception:  # noqa: BLE001  en fejl i Wallet må aldrig stoppe et køb
+                import logging
+                logging.getLogger("liv-og-stiil").exception("Lytter fejlede")
 
     # ------------------------------------------------------------------ hjælpere
     def _link(self, sti: str) -> str:
@@ -241,6 +252,7 @@ class Klub:
             self._tjek_email_fri(c, email, medlem_id)
             c.execute("UPDATE medlemmer SET navn=?, email=? WHERE id=?", (navn.strip(), email, medlem_id))
             self._haendelse(c, medlem_id, "Navn/e-mail rettet", bruger)
+        self._aendret(medlem_id)
 
     def _tjek_email_fri(self, c, email: str | None, undtagen_id: int | None) -> None:
         """Samme e-mail må kun høre til ét medlem."""
@@ -367,6 +379,7 @@ class Klub:
             self._haendelse(c, medlem_id, f"Køb {beloeb_oere / 100:.2f} kr gav {antal} klip", bruger)
             nye_kort = self._udsted_gavekort_hvis_nok(c, m, bruger)
             status = self._status(c, medlem_id)
+        self._aendret(medlem_id)
         self._besked_efter_koeb(m, antal, status, nye_kort)
         return {"klip": antal, "status": status, "nye_gavekort": nye_kort}
 
@@ -421,7 +434,8 @@ class Klub:
                     advarsel = (f"{rest} klip fra dette køb er allerede brugt på et gavekort, og kunden har ikke "
                                 "andre klip at trække fra. Overvej om gavekortet skal annulleres.")
             self._haendelse(c, k["medlem_id"], f"Retur {retur_oere / 100:.2f} kr på køb #{koeb_id}: {len(fjern)} klip fjernet", bruger)
-            return {"fjernet": len(fjern), "advarsel": advarsel}
+        self._aendret(k["medlem_id"])
+        return {"fjernet": len(fjern), "advarsel": advarsel}
 
     # ------------------------------------------------------------------ gavekort
     def gavekort_via_token(self, token: str):
@@ -463,6 +477,7 @@ class Klub:
                 self._haendelse(c, g["medlem_id"], f"Gavekort {g['kode']} indløst", bruger)
             m = c.execute("SELECT * FROM medlemmer WHERE id=?", (g["medlem_id"],)).fetchone() if g["medlem_id"] else None
             status = self._status(c, m["id"]) if m else None
+        self._aendret(g["medlem_id"])
         if m and self._maa_sende_sms(m):
             self.afsender.sms(m["mobil"], (
                 f"Hej {fornavn(m['navn'])}. Dit gavekort {g['kode']} på 350 kr er nu brugt hos Liv & Stiil. "
@@ -478,6 +493,7 @@ class Klub:
             c.execute("UPDATE gavekort SET status='annulleret', note=? WHERE id=?", (grund, gavekort_id))
             if g["medlem_id"]:
                 self._haendelse(c, g["medlem_id"], f"Gavekort {g['kode']} annulleret: {grund}", bruger)
+        self._aendret(g["medlem_id"])
 
     # ------------------------------------------------------------------ beskeder
     def _maa_sende_sms(self, m) -> bool:
@@ -589,6 +605,7 @@ class Klub:
             # Samtykkeloggen beholdes uden navn og nummer som dokumentation (medlem_id sættes til NULL)
             c.execute("INSERT INTO samtykke (medlem_id, type, givet, kilde, vilkaar_version, tidspunkt) VALUES (NULL,'medlem',0,?,?,?)",
                       (f"slettet: {kilde}", VILKAAR_VERSION, nu_iso()))
+        self._aendret(medlem_id, slettet=True)
 
     def ryd_op(self) -> int:
         """Sletter kunder uden aktivitet i SLET_INAKTIVE_EFTER_MAANEDER og ubekræftede kunder efter 30 dage."""

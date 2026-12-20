@@ -2,7 +2,10 @@
 {% block indhold %}<div class="kort"><h1>Hej {{ m.navn.split(' ')[0] }}</h1>
 <div class="stort-tal">{{ status.klip }} klip</div><p>Du mangler <b>{{ status.mangler }}</b> klip til et gavekort på 350 kr.</p>
 <div class="klip">{% for i in range(klip_til_gavekort) %}<span class="{% if i < status.klip %}fyldt{% endif %}">{{ i+1 }}</span>{% endfor %}</div>
-<p class="lille">Du får 1 klip for hver hele 350 kr i et køb. Klip gælder i 12 måneder.</p></div>
+<p class="lille">Du får 1 klip for hver hele 350 kr i et køb. Klip gælder i 12 måneder.</p>
+{% if apple_klar or google_klar %}<div class="wallet-knapper">{% if apple_klar %}<a class="knap" href="/k/{{ m.side_token }}/wallet/apple.pkpass">Læg i Apple Wallet</a>{% endif %}
+{% if google_klar %}<a class="knap" href="/k/{{ m.side_token }}/wallet/google">Læg i Google Wallet</a>{% endif %}</div>
+<p class="lille">Så har du klippekortet på telefonen, og det opdaterer sig selv, når du får nye klip.</p>{% endif %}</div>
 {% if status.gavekort %}<div class="kort" style="border:2px solid var(--groen)"><h2>Dit gavekort</h2>{% for g in status.gavekort %}<p><a class="knap stor" href="/g/{{ g.token }}">Vis gavekort {{ g.kode }}</a></p>{% endfor %}</div>{% endif %}
 <div class="kort"><h2>Hvad vil du modtage?</h2><form method="post" action="/k/{{ m.side_token }}/samtykke"><input type="hidden" name="csrf" value="{{ csrf }}">
 {% for t, tekst in typer.items() if t != 'medlem' %}<label class="valg"><input type="checkbox" name="{{ t }}" value="ja" {% if samtykker[t] %}checked{% endif %}> <span>{{ tekst }}</span></label>{% endfor %}

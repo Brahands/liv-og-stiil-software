@@ -207,7 +207,8 @@ def min_side(request: Request, token: str):
         return RedirectResponse(f"/k/{token}/bekraeft", 303)
     return vis(request, "kunde/min_side.html", m=m, status=k.status(m["id"]), samtykker=k.samtykker(m["id"]),
                typer=SAMTYKKE_TYPER, klip_til_gavekort=KLIP_TIL_GAVEKORT, mobil=vis_mobil(m["mobil"]),
-               gavekort=k.gavekort_for(m["id"]))
+               gavekort=k.gavekort_for(m["id"]), apple_klar=request.app.state.wallet.ops.apple_klar,
+               google_klar=request.app.state.wallet.ops.google_klar)
 
 
 @router.post("/k/{token}/samtykke")

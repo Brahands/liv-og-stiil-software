@@ -128,3 +128,4 @@ a.kasse:hover .kasse-pil{color:var(--sort);right:1.1rem}
   h1{font-size:2rem}
 }
 @media print{header,.ikke-print{display:none}body{background:#fff}.kort{box-shadow:none}}
+.wallet-knapper{display:flex;gap:.6rem;flex-wrap:wrap;margin:1rem 0 .3rem}

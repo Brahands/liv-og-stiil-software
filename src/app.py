@@ -15,7 +15,8 @@ from .finans import web as finans_web
 from .finans.el import ElAfregninger
 from .liv_og_stiil import brugere
 from .loyalitet import kunde, personale
-from .loyalitet import kundeaften
+from .loyalitet import kundeaften, wallet_web
+from .loyalitet.wallet import Wallet
 from .loyalitet.klub import Klub
 from .web import skabeloner
 
@@ -27,6 +28,7 @@ async def daglig_oprydning(app: FastAPI):
         try:
             antal = await asyncio.to_thread(app.state.klub.ryd_op)
             await asyncio.to_thread(app.state.kundeaftener.ryd_op)
+            await asyncio.to_thread(app.state.wallet.daglig)  # udløbne klip vises også i Wallet
             if antal:
                 log.info("GDPR-oprydning: %s inaktive kunder slettet", antal)
         except Exception:  # noqa: BLE001
@@ -48,6 +50,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.state.brugere = brugere.Brugere(Database(ind.data_dir / "fundament.db", brugere.SKEMA))
     app.state.klub = Klub(ind)
     app.state.kundeaftener = kundeaften.Kundeaftener(app.state.klub)
+    app.state.wallet = Wallet(app.state.klub)
     app.state.el = ElAfregninger(ind.data_dir)
 
     app.add_middleware(SessionMiddleware, secret_key=ind.secret_key, session_cookie="ls_session",
@@ -73,6 +76,10 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.include_router(brugere.router)
     app.include_router(personale.router)
     app.include_router(kundeaften.personale)
+    app.include_router(wallet_web.personale)
+    app.include_router(wallet_web.kunde)
+    app.include_router(wallet_web.apple)
+    app.include_router(wallet_web.billeder)
     app.include_router(kundeaften.offentlig)  # før kunde.router, så /k/kundeaften ikke opfattes som et token
     app.include_router(kunde.router)
     app.include_router(finans_web.router)
