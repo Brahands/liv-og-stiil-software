@@ -6,7 +6,7 @@
 @font-face{font-family:"Jost";src:url(/static/fonts/jost.woff2) format("woff2");font-weight:100 900;font-display:swap}
 :root{
   --sort:#1E1D1C;--offwhite:#F6F2EC;--champagne:#E8DCC4;
-  --sandbeige:#DCD0BF;--greige:#BBAE9B;--taupe:#A8998C;--kalkgraa:#BBB4A7;
+  --sandbeige:#DCD0BF;--greige:#BBAE9B;--taupe:#A8998C;--brun:#8A7A6B;--brun-hover:#74655A;--kalkgraa:#BBB4A7;
   --flade:#FFFFFF;--linje:#E7E0D5;--tekst:#1E1D1C;--daempet:#6E665D;--moerk:#1E1D1C;--moerk-hover:#3A3734;
   --navy:#12425D;--roed:#9E3B36;--groen:#5A6B4F;--gul:#8A6A1F;
   --skrift:"Jost",system-ui,-apple-system,"Segoe UI",sans-serif;--serif:"Cormorant Garamond",Georgia,serif;
@@ -98,19 +98,23 @@ tr.sum td{font-weight:500;border-top:2px solid var(--moerk)}
 .velkomst-hilsen{font-family:var(--serif);font-size:clamp(1.7rem,4.5vw,2.3rem);font-weight:400;color:var(--offwhite);margin:1.6rem 0 .3rem}
 .velkomst-top .caps{color:var(--champagne);margin:0}
 .velkomst main{max-width:1080px;padding-top:2.6rem}
-.kasser{display:grid;gap:1.1rem 1.3rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))}
-.kasse{position:relative;display:flex;gap:1.3rem;align-items:center;padding:1rem 3.2rem 1rem 1rem;background:var(--flade);border:1px solid var(--linje);border-radius:var(--runding);text-decoration:none;color:inherit;transition:border-color .15s,transform .15s}
+.velkomst-gitter{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:1.6rem;align-items:stretch}
+.velkomst-billede{position:relative;margin:0;border-radius:var(--runding);overflow:hidden;background:var(--sandbeige);min-height:420px}
+.velkomst-billede img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.kasser{display:grid;gap:.9rem;grid-template-columns:1fr;align-content:start}
+.kasse{position:relative;display:flex;gap:1.3rem;align-items:center;padding:1.05rem 3.2rem 1.05rem 1.4rem;background:var(--flade);border:1px solid var(--linje);border-radius:var(--runding);text-decoration:none;color:inherit;transition:border-color .15s,transform .15s}
 a.kasse:hover,a.kasse:focus-visible{border-color:var(--sort);transform:translateY(-2px)}
-.kasse-farve{flex:0 0 92px;height:92px;border-radius:8px}
-.kasse-farve.sandbeige{background:var(--sandbeige)}.kasse-farve.greige{background:var(--greige)}
-.kasse-farve.taupe{background:var(--taupe)}.kasse-farve.kalkgraa{background:var(--kalkgraa)}
 .kasse-indhold{display:flex;flex-direction:column;gap:.2rem}
 .kasse-navn{font-family:var(--serif);font-weight:500;font-size:1.65rem;line-height:1.1;color:var(--sort)}
 .kasse-tekst{color:var(--daempet);font-size:.95rem;line-height:1.45}
 .kasse-pil{position:absolute;right:1.3rem;top:50%;transform:translateY(-50%);font-size:1.2rem;color:var(--greige);transition:color .15s,right .15s}
 a.kasse:hover .kasse-pil{color:var(--sort);right:1.1rem}
-.kasse.kommer{background:transparent;border-style:dashed;border-color:var(--kalkgraa)}
-.kasse.kommer .kasse-farve{opacity:.4}
+a.kasse{background:var(--brun);border-color:var(--brun)}
+a.kasse .kasse-navn,a.kasse .kasse-tekst,a.kasse .kasse-pil{color:#fff}
+a.kasse .kasse-tekst{opacity:.88}
+a.kasse:hover,a.kasse:focus-visible{background:var(--brun-hover);border-color:var(--brun-hover)}
+a.kasse:hover .kasse-pil{color:#fff}
+.kasse.kommer{background:var(--flade);border-style:dashed;border-color:var(--kalkgraa)}
 .kasse.kommer .kasse-navn{color:var(--daempet)}
 .kasse.kommer .maerke{align-self:flex-start;margin-top:.35rem;background:transparent;border:1px solid var(--kalkgraa);color:var(--daempet)}
 .velkomst-ud{text-align:center;margin-top:2.4rem}
@@ -122,7 +126,8 @@ a.kasse:hover .kasse-pil{color:var(--sort);right:1.1rem}
   .top-menu{order:5;flex-basis:100%;gap:1.1rem;padding-left:0;overflow-x:auto;flex-wrap:nowrap}
   .top-bruger{margin-left:auto}
   .top-bruger .skift{display:none}
-  .kasse-farve{flex-basis:64px;height:64px}
+  .velkomst-gitter{grid-template-columns:1fr}
+  .velkomst-billede{min-height:240px}
   h1{font-size:2rem}
 }
 @media print{header,.ikke-print{display:none}body{background:#fff}.kort{box-shadow:none}}
