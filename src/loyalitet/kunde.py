@@ -49,14 +49,22 @@ async def tilmeld(request: Request):
     f = await request.form()
     k = klub(request)
     data = {"navn": str(f.get("navn", "")).strip(), "mobil": str(f.get("mobil", "")),
-            "email": str(f.get("email", "")).strip(), "samtykker": valgte_samtykker(f)}
+            "email": str(f.get("email", "")).strip(), "samtykker": valgte_samtykker(f),
+            "kanal": "mail" if f.get("kode_via") == "mail" else "sms"}
     try:
         if len(data["navn"]) < 2:
             raise KlubFejl("Skriv dit navn.")
         if not data["samtykker"]["medlem"]:
             raise KlubFejl("Sæt flueben ved medlemskab for at melde dig ind.")
         data["mobil"] = normaliser_mobil(data["mobil"])
-        k.send_kode(data["mobil"], "tilmeld")
+        if data["kanal"] == "mail":
+            if not data["email"]:
+                raise KlubFejl("Skriv din e-mail, hvis du vil have koden på mail.")
+            eksisterende = k.hent_via_mobil(data["mobil"])
+            # Et nummer, der allerede er medlem, kan kun bekræftes via medlemmets egen e-mail
+            if eksisterende and (eksisterende["email"] or "").lower() != data["email"].lower():
+                raise KlubFejl("Nummeret er allerede tilmeldt. Vælg at få koden på sms.")
+        k.send_kode(data["mobil"], "tilmeld", data["email"] if data["kanal"] == "mail" else None)
     except KlubFejl as e:
         besked(request, str(e), "fejl")
         return vis(request, "kunde/tilmeld.html", typer=SAMTYKKE_TYPER, f=f)
@@ -74,9 +82,18 @@ async def login(request: Request):
     f = await request.form()
     k = klub(request)
     try:
-        mobil = normaliser_mobil(str(f.get("mobil", "")))
-        if k.hent_via_mobil(mobil):
-            k.send_kode(mobil, "login")
+        indtastet = str(f.get("mobil", "")).strip()
+        if "@" in indtastet:
+            m = k.hent_via_email(indtastet)
+            mobil = m["mobil"] if m else "ukendt"
+            if m:
+                k.send_kode(mobil, "login", m["email"])
+            request.session["login_via"] = indtastet
+        else:
+            mobil = normaliser_mobil(indtastet)
+            if k.hent_via_mobil(mobil):
+                k.send_kode(mobil, "login")
+            request.session["login_via"] = vis_mobil(mobil)
     except KlubFejl as e:
         besked(request, str(e), "fejl")
         return RedirectResponse("/k/login", 303)
@@ -87,10 +104,16 @@ async def login(request: Request):
 
 @router.get("/k/kode")
 def kode_side(request: Request, formaal: str = "tilmeld"):
-    mobil = (request.session.get("tilmelding") or {}).get("mobil") if formaal == "tilmeld" else request.session.get("login_mobil")
-    if not mobil:
-        return RedirectResponse("/k/tilmeld", 303)
-    return vis(request, "kunde/kode.html", formaal=formaal, mobil=vis_mobil(mobil))
+    if formaal == "tilmeld":
+        t = request.session.get("tilmelding") or {}
+        if not t:
+            return RedirectResponse("/k/tilmeld", 303)
+        modtager = f"din e-mail {t['email']}" if t.get("kanal") == "mail" else f"{vis_mobil(t['mobil'])} på sms"
+    else:
+        if not request.session.get("login_mobil"):
+            return RedirectResponse("/k/login", 303)
+        modtager = request.session.get("login_via", "")
+    return vis(request, "kunde/kode.html", formaal=formaal, mobil=modtager)
 
 
 @router.post("/k/kode")
@@ -109,7 +132,7 @@ async def kode(request: Request):
                 mid = k.opret_medlem(data["navn"], data["mobil"], data["email"], status="afventer", oprettet_af="kunde: QR-tilmelding")
             else:
                 mid = m["id"]
-            k.aktiver(mid, data["samtykker"], "tilmelding (QR) med sms-kode")
+            k.aktiver(mid, data["samtykker"], f"tilmelding (QR) med {'mail' if data.get('kanal') == 'mail' else 'sms'}-kode")
         except KlubFejl as e:
             besked(request, str(e), "fejl")
             return RedirectResponse("/k/tilmeld", 303)

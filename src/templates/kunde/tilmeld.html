@@ -7,8 +7,12 @@
 <label>E-mail (valgfri)</label><input name="email" type="email" value="{{ f.get('email','') }}" autocomplete="email">
 <label class="valg"><input type="checkbox" name="medlem" value="ja" required> <span>Jeg vil være medlem af Liv & Stiils kundeklub og accepterer, at mine køb registreres, så jeg kan få klip og gavekort. <a href="/k/privatliv" target="_blank">Læs hvordan vi passer på dine oplysninger</a>.</span></label>
 <label class="valg"><input type="checkbox" name="sms_status" value="ja"> <span>Send mig en sms om mine klip og når jeg har et gavekort.</span></label>
+<label class="valg"><input type="checkbox" name="mail_status" value="ja"> <span>Send mig en e-mail om mine klip og når jeg har et gavekort.</span></label>
 <label class="valg"><input type="checkbox" name="sms_nyheder" value="ja"> <span>Send mig nyheder og tilbud på sms.</span></label>
 <label class="valg"><input type="checkbox" name="mail_nyheder" value="ja"> <span>Send mig nyheder og tilbud på mail.</span></label>
 <p class="lille">Du kan altid afmelde dig eller slette dig selv igen.</p>
+<label>Hvordan vil du bekræfte?</label>
+<label class="valg"><input type="radio" name="kode_via" value="sms" {% if f.get('kode_via','sms') != 'mail' %}checked{% endif %}> <span>Få en kode på sms</span></label>
+<label class="valg"><input type="radio" name="kode_via" value="mail" {% if f.get('kode_via') == 'mail' %}checked{% endif %}> <span>Få en kode på e-mail</span></label>
 <p><button class="stor">Send mig en kode</button></p></form>
 <p class="lille">Allerede medlem? <a href="/k/login">Se dine klip</a></p></div>{% endblock %}

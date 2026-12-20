@@ -44,8 +44,10 @@ async def opret(request: Request):
     except KlubFejl as e:
         besked(request, str(e), "fejl")
         return RedirectResponse("/loyalitet", 303)
-    k.send_bekraeftelse(k.hent(mid))
-    besked(request, "Kunden er oprettet og har fået en sms, så de selv kan bekræfte. Du kan godt give klip med det samme.")
+    kanal = "mail" if f.get("bekraeft_via") == "mail" and str(f.get("email", "")).strip() else "sms"
+    k.send_bekraeftelse(k.hent(mid), kanal)
+    besked(request, f"Kunden er oprettet og har fået en {'mail' if kanal == 'mail' else 'sms'}, så de selv kan bekræfte. "
+                    "Du kan godt give klip med det samme.")
     return RedirectResponse(f"/loyalitet/kunde/{mid}", 303)
 
 
@@ -102,9 +104,12 @@ async def rediger(request: Request, medlem_id: int):
 
 
 @router.post("/kunde/{medlem_id}/send-bekraeftelse")
-def send_bekraeftelse(request: Request, medlem_id: int):
-    klub(request).send_bekraeftelse(hent_medlem(request, medlem_id))
-    besked(request, "Bekræftelses-sms er sendt igen.")
+async def send_bekraeftelse(request: Request, medlem_id: int):
+    f = await request.form()
+    m = hent_medlem(request, medlem_id)
+    kanal = "mail" if f.get("kanal") == "mail" and m["email"] else "sms"
+    klub(request).send_bekraeftelse(m, kanal)
+    besked(request, f"Bekræftelsen er sendt igen på {'mail' if kanal == 'mail' else 'sms'}.")
     return RedirectResponse(f"/loyalitet/kunde/{medlem_id}", 303)
 
 
@@ -177,6 +182,13 @@ def send_igen(request: Request, gid: int):
 @router.get("/qr")
 def qr_side(request: Request):
     return vis(request, "loyalitet/qr.html", url=f"{request.app.state.ind.base_url}/k/tilmeld")
+
+
+@router.get("/plakat.pdf")
+def plakat(request: Request):
+    from .plakat_pdf import lav_plakat
+    return Response(lav_plakat(f"{request.app.state.ind.base_url}/k/tilmeld"), media_type="application/pdf",
+                    headers={"Content-Disposition": "inline; filename=liv-og-stiil-kundeklub-plakat.pdf"})
 
 
 @router.get("/qr.png")

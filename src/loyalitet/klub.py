@@ -29,6 +29,7 @@ VILKAAR_VERSION = "2026-12-13"
 SAMTYKKE_TYPER = {
     "medlem": "Medlem af kundeklubben (klip og gavekort)",
     "sms_status": "Sms om klip og gavekort",
+    "mail_status": "E-mail om klip og gavekort",
     "sms_nyheder": "Nyheder og tilbud på sms",
     "mail_nyheder": "Nyheder og tilbud på mail",
 }
@@ -192,6 +193,11 @@ class Klub:
         with self.db.forbindelse() as c:
             return c.execute("SELECT * FROM medlemmer WHERE mobil=?", (mobil,)).fetchone()
 
+    def hent_via_email(self, email: str):
+        with self.db.forbindelse() as c:
+            return c.execute("SELECT * FROM medlemmer WHERE email=? COLLATE NOCASE ORDER BY sidst_aktiv DESC LIMIT 1",
+                             ((email or "").strip(),)).fetchone()
+
     def soeg(self, q: str, graense: int = 50):
         q = (q or "").strip()
         with self.db.forbindelse() as c:
@@ -273,7 +279,8 @@ class Klub:
     def _hash_kode(self, mobil: str, kode: str) -> str:
         return hmac.new(self.ind.secret_key.encode(), f"{mobil}:{kode}".encode(), hashlib.sha256).hexdigest()
 
-    def send_kode(self, mobil: str, formaal: str) -> None:
+    def send_kode(self, mobil: str, formaal: str, email: str | None = None) -> None:
+        """Sender en engangskode på sms, eller på e-mail hvis email er givet."""
         with self.db.transaktion() as c:
             c.execute("DELETE FROM koder WHERE udloeber < ?", (nu_iso(),))
             antal = c.execute("SELECT COUNT(*) FROM koder WHERE mobil=? AND oprettet > ?",
@@ -283,7 +290,12 @@ class Klub:
             kode = f"{secrets.randbelow(1_000_000):06d}"
             c.execute("INSERT INTO koder (mobil, formaal, kode_hash, udloeber, oprettet) VALUES (?,?,?,?,?)",
                       (mobil, formaal, self._hash_kode(mobil, kode), iso(nu() + timedelta(minutes=10)), nu_iso()))
-        self.afsender.sms(mobil, f"Din kode til Liv & Stiil kundeklub er {kode}. Koden gælder i 10 minutter.")
+        if email:
+            self.afsender.mail(email, f"Din kode til Liv & Stiil kundeklub: {kode}", (
+                f"<p>Din kode til Liv &amp; Stiils kundeklub er</p><p style='font-size:28px;letter-spacing:4px'><b>{kode}</b></p>"
+                "<p>Koden gælder i 10 minutter. Har du ikke bedt om den, kan du se bort fra mailen.</p>"))
+        else:
+            self.afsender.sms(mobil, f"Din kode til Liv & Stiil kundeklub er {kode}. Koden gælder i 10 minutter.")
 
     def tjek_kode(self, mobil: str, kode: str, formaal: str) -> bool:
         kode = re.sub(r"\D", "", kode or "")
@@ -459,6 +471,13 @@ class Klub:
     def _maa_sende_sms(self, m) -> bool:
         return m["status"] == "aktiv" and self.samtykker(m["id"]).get("sms_status", False)
 
+    def _maa_sende_mail(self, m) -> bool:
+        return m["status"] == "aktiv" and bool(m["email"]) and self.samtykker(m["id"]).get("mail_status", False)
+
+    def _mail_fod(self, m) -> str:
+        return ("<p style='font-size:12px;color:#666'>Du får denne mail, fordi du er medlem af Liv &amp; Stiils kundeklub. "
+                f"<a href='{self._link('/k/' + m['side_token'])}'>Se dine oplysninger eller afmeld</a>.</p>")
+
     def _afmeld_tekst(self, m) -> str:
         return f"Spørgsmål: {self.ind.mail_svar_til}. Afmeld: {self._link('/k/' + m['side_token'] + '/afmeld')}"
 
@@ -467,7 +486,15 @@ class Klub:
             return
         for g in nye_kort:
             self.send_gavekort(g, m)
-        if nye_kort or not self._maa_sende_sms(m):
+        if nye_kort:
+            return
+        if self._maa_sende_mail(m):
+            self.afsender.mail(m["email"], f"Du har nu {status.klip} klip hos Liv & Stiil", (
+                f"<p>Hej {fornavn(m['navn'])}</p><p>Tak for dit køb hos Liv &amp; Stiil. "
+                + (f"Du fik {antal} klip og har nu <b>{status.klip}</b>. " if antal else f"Du har <b>{status.klip}</b> klip. ")
+                + f"Du mangler {status.mangler} til et gavekort på 350 kr.</p>"
+                f"<p><a href='{self._link('/k/' + m['side_token'])}'>Se dine klip</a></p>" + self._mail_fod(m)))
+        if not self._maa_sende_sms(m):
             return
         self.afsender.sms(m["mobil"], (
             f"Hej {fornavn(m['navn'])}. Tak for dit køb hos Liv & Stiil. "
@@ -484,21 +511,30 @@ class Klub:
             self.afsender.sms(m["mobil"], (
                 f"Hej {fornavn(m['navn'])}. Du har samlet 10 klip, og her er dit gavekort på 350 kr fra Liv & Stiil: "
                 f"{link} Vis det i butikken. {self._afmeld_tekst(m)}"))
-        if m["email"]:
+        if m["email"] and (self._maa_sende_mail(m) or not self._maa_sende_sms(m)):
             from .gavekort_pdf import lav_pdf
             from ..db import dansk_tid
             html = (
                 f"<p>Hej {m['navn']}</p><p>Her er dit gavekort fra Liv &amp; Stiil via din klippekortordning. "
                 f"Du har samlet 10 klip, og gavekortet er på <b>350 kr</b>.</p>"
                 f"<p><a href='{link}'>Se dit gavekort</a> og vis det i butikken. Det gælder til "
-                f"{dansk_tid(g['udloeber'], True)}.</p><p>Kærlig hilsen<br>Liv &amp; Stiil</p>"
-                f"<p style='font-size:12px;color:#666'>Du får denne mail, fordi du er medlem af Liv &amp; Stiils kundeklub. "
-                f"<a href='{self._link('/k/' + m['side_token'])}'>Se dine oplysninger eller afmeld</a>.</p>")
+                f"{dansk_tid(g['udloeber'], True)}.</p><p>Kærlig hilsen<br>Liv &amp; Stiil</p>" + self._mail_fod(m))
             self.afsender.mail(m["email"], "Dit gavekort fra Liv & Stiil", html,
                                (f"gavekort-{g['kode']}.pdf", lav_pdf(g)))
 
-    def send_bekraeftelse(self, m) -> None:
-        """Personalet har oprettet kunden. Kunden skal selv bekræfte og vælge samtykker."""
+    def send_bekraeftelse(self, m, kanal: str = "sms") -> None:
+        """Personalet har oprettet kunden. Kunden skal selv bekræfte og vælge samtykker.
+        kanal: 'sms' eller 'mail' (mail kræver en e-mailadresse)."""
+        link = self._link('/k/' + m['side_token'] + '/bekraeft')
+        if kanal == "mail" and m["email"]:
+            self.afsender.mail(m["email"], "Bekræft dit medlemskab af Liv & Stiils kundeklub", (
+                f"<p>Hej {fornavn(m['navn'])}</p><p>Du er skrevet op til Liv &amp; Stiils kundeklub i butikken. "
+                "Med medlemskabet får du 1 klip for hver 350 kr, og 10 klip giver et gavekort på 350 kr.</p>"
+                f"<p><a href='{link}' style='display:inline-block;background:#12425D;color:#fff;padding:12px 20px;"
+                "border-radius:8px;text-decoration:none'>Bekræft og vælg hvad du vil modtage</a></p>"
+                "<p style='font-size:12px;color:#666'>Var det ikke dig, så se bort fra mailen. "
+                "Ubekræftede oplysninger slettes automatisk efter 30 dage.</p>"))
+            return
         self.afsender.sms(m["mobil"], (
             f"Hej {fornavn(m['navn'])}. Du er skrevet op til Liv & Stiils kundeklub. Bekræft og vælg, hvad du vil "
             f"modtage: {self._link('/k/' + m['side_token'] + '/bekraeft')} Var det ikke dig, så ignorer beskeden."))

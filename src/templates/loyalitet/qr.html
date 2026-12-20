@@ -2,4 +2,5 @@
 {% block indhold %}<div class="kort" style="text-align:center"><h1>Bliv medlem af kundeklubben</h1>
 <p style="font-size:1.2rem">Scan koden med din telefon. Få 1 klip for hver 350 kr, du handler for.<br>10 klip giver et gavekort på 350 kr.</p>
 <img src="/loyalitet/qr.png" alt="QR-kode" style="width:320px;max-width:80%"><p class="lille">{{ url }}</p>
-<p class="ikke-print"><button onclick="window.print()">Udskriv</button></p></div>{% endblock %}
+<p class="ikke-print"><a class="knap stor" href="/loyalitet/plakat.pdf" target="_blank">Hent A4-plakat (PDF)</a> <button class="sekundaer" onclick="window.print()">Udskriv denne side</button></p>
+<p class="lille ikke-print">QR-koden peger på adressen i BASE_URL i .env. Hent plakaten igen, når appen er flyttet til sin rigtige adresse.</p></div>{% endblock %}

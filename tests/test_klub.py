@@ -141,3 +141,40 @@ def test_hele_flowet_i_browseren(ind):
         assert "BRUGT" in c.get(f"/g/{token}").text
         # Uden login: ingen adgang
         assert "Log ind" in TestClient(app).get(f"/loyalitet/kunde/{mid}").text
+
+
+def test_bekraeftelse_og_status_paa_mail(klub):
+    mid = klub.opret_medlem("Mette Mail", "50607080", "mette@example.com", status="afventer", oprettet_af="test")
+    klub.send_bekraeftelse(klub.hent(mid), "mail")
+    b = klub.udbakke()[0]
+    assert b["kanal"] == "mail" and b["modtager"] == "mette@example.com" and "/bekraeft" in b["tekst"]
+    klub.aktiver(mid, {"medlem": True, "mail_status": True}, "test")
+    klub.registrer_koeb(mid, 40000, "test")
+    b = klub.udbakke()[0]
+    assert b["kanal"] == "mail" and "1 klip" in b["emne"]
+    assert not any(x["kanal"] == "sms" for x in klub.udbakke())
+
+
+def test_tilmelding_med_kode_paa_mail(ind):
+    from src.app import lav_app
+    app = lav_app(ind)
+    with TestClient(app) as c:
+        side = c.get("/k/tilmeld").text
+        t = re.search(r'name="csrf" value="([^"]+)"', side).group(1)
+        r = c.post("/k/tilmeld", data={"csrf": t, "navn": "Mail Test", "mobil": "22334455", "email": "mt@example.com",
+                                       "medlem": "ja", "mail_status": "ja", "kode_via": "mail"})
+        assert "mt@example.com" in r.text
+        b = app.state.klub.udbakke()[0]
+        assert b["kanal"] == "mail"
+        kode = re.search(r"<b>(\d{6})</b>", b["tekst"]).group(1)
+        r = c.post("/k/kode", data={"csrf": t, "formaal": "tilmeld", "kode": kode})
+        assert "Velkommen" in r.text
+        # Et nummer, der allerede er medlem, kan ikke overtages via en anden e-mail
+        r = c.post("/k/tilmeld", data={"csrf": t, "navn": "Fremmed Person", "mobil": "22334455", "email": "fremmed@example.com",
+                                       "medlem": "ja", "kode_via": "mail"})
+        assert "allerede tilmeldt" in r.text, re.findall(r"class=\"besked[^>]*>[^<]*", r.text)
+
+
+def test_plakat_pdf(ind):
+    from src.loyalitet.plakat_pdf import lav_plakat
+    assert lav_plakat("https://livogstiil.closio.cloud/k/tilmeld").startswith(b"%PDF")
