@@ -66,7 +66,9 @@ Opsætning på MSI'en (én gang):
 1. Kør `start.bat`, så Playwright bliver installeret. Luk appen igen.
 2. Dobbeltklik `ddd_opsaet.bat`. Log selv ind i DDD i Chrome-vinduet (vælg 180 dage), og luk vinduet.
 3. Dobbeltklik `ddd_test.bat`. Den bestiller gårsdagens finansrapport med synligt vindue.
-4. Start appen, åbn **DDD Retail** og tryk **Slå til**. Sæt evt. `ADVARSEL_MAIL` i `.env`.
+4. Skriv `DDD_BRUGER` og `DDD_KODE` i `.env` (DDD's brugerlogin, gerne en bruger kun til robotten),
+   så robotten selv kan logge ind, når DDD spørger efter bruger og password.
+5. Start appen, åbn **DDD Retail** og tryk **Slå til**. Sæt evt. `ADVARSEL_MAIL` i `.env`.
 
 Robotten kender aldrig adgangskoden. Beder DDD om login igen, viser siden en advarsel, og der sendes en mail.
 
