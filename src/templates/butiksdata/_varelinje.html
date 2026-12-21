@@ -12,8 +12,9 @@
 <span class="varemaerker"><span class="maerke {{ 'aktiv' if v.paa_lager }}">{{ v.antal }} på lager</span><span class="maerke {{ 'aktiv' if v.web == 'ja' else 'afventer' if v.web not in ('', 'nej') }}">DDD-flueben: {{ web_tekst[v.web]|lower }}</span>{% if v.sumo %}<span class="maerke {{ 'aktiv' if v.sumo == 'ja' }}">SUMOshop: {{ 'vises' if v.sumo == 'ja' else 'skjult' }}</span>{% endif %}</span>
 <span class="varepris"><b>{{ v.salg_oere|kr2 }} kr</b><span class="lille">kost {{ v.kost_oere|kr2 }}</span></span>
 </summary>
-<div class="varefamilie">{% if v.billeder|length > 1 %}<div class="farvebilleder">{% for b in v.billeder %}<img src="/butiksdata/produkter/billede/{{ b }}" alt="" loading="lazy">{% endfor %}</div>{% endif %}<div class="tabelboks"><table><tr><th>Farve og størrelse</th><th>EDB-nr.</th><th class="tal">Lager</th><th class="tal">Kost</th><th class="tal">Salg</th></tr>
-{% for x in v.variantliste %}<tr><td>{{ x.tekst }}</td><td>{{ x.edbnr }}</td><td class="tal">{{ x.antal }}</td><td class="tal">{{ x.kost_oere|kr2 }}</td><td class="tal">{{ x.salg_oere|kr2 }}</td></tr>{% endfor %}</table></div>
+<div class="varefamilie">{% if v.billeder|length > 1 %}<div class="farvebilleder">{% for b in v.billeder %}<img src="/butiksdata/produkter/billede/{{ b }}" alt="" loading="lazy">{% endfor %}</div>{% endif %}<div class="tabelboks"><table><tr><th>Farve og størrelse</th><th>EDB-nr.</th><th>EAN</th><th class="tal">Lager</th><th class="tal">Kost</th><th class="tal">Salg</th></tr>
+{% for x in v.variantliste %}<tr><td>{{ x.tekst }}</td><td>{{ x.edbnr }}</td><td>{{ x.ean }}{% if not x.laest_ean %} *{% endif %}</td><td class="tal">{{ x.antal }}</td><td class="tal">{{ x.kost_oere|kr2 }}</td><td class="tal">{{ x.salg_oere|kr2 }}</td></tr>{% endfor %}</table></div>
+{% if v.variantliste|selectattr('laest_ean', 'none')|list %}<p class="lille">* Beregnet ud fra EDB-nummeret og ikke læst i DDD endnu. Har varen leverandørens eget EAN, kan nummeret være et andet.</p>{% endif %}
 <p><a href="/butiksdata/produkter/{{ v.id }}">Åbn varen</a></p></div>
 </details></div>
 {% endmacro %}

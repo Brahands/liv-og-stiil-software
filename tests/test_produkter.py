@@ -74,3 +74,17 @@ def test_listen_har_hele_familien_med(tmp_path):
     p = Produkter(tmp_path)
     p.indlaes(Vareliste(date(2026, 12, 1), [vare("10", (1, "SORT/S", 0), (2, "SORT/M", 1)), vare("20", (5, "RØD", 0))]))
     assert [[x["tekst"] for x in v["variantliste"]] for v in p.liste()] == [["SORT/S", "SORT/M"], ["RØD"]]
+
+
+def test_ean(tmp_path):
+    from src.butiksdata.produkter import ddd_ean
+    assert ddd_ean(97263) == "2999000972630" and ddd_ean(97270) == "2999000972708"  # set i DDD på viada bluse
+    p = Produkter(tmp_path)
+    liste = Vareliste(date(2026, 12, 1), [vare("17003", (97263, "BLACK/XS", 0), (97264, "BLACK/S", 1))])
+    p.indlaes(liste)
+    assert p.saet_ean(1, [("Black/XS", "2999000972630"), ("BLACK/S", "5714015477195"), ("BLACK/XXL", "2999000972685")]) == 2
+    p.indlaes(liste)  # en ny vareliste sletter ikke de læste numre
+    assert [v["ean"] for v in p.hent(1)["variantliste"]] == ["2999000972630", "5714015477195"]
+    assert all(p.liste(soeg=s) for s in ("5714015477195", "2999000972630", "97264")) and not p.liste(soeg="5714015477196")
+    with pytest.raises(ValueError):
+        p.saet_ean(1, [("BLACK/XS", "2999000972647")])

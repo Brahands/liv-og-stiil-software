@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS variant (
     edbnr INTEGER PRIMARY KEY, produkt_id INTEGER NOT NULL REFERENCES produkt(id), nr INTEGER NOT NULL,
     tekst TEXT NOT NULL, kost_oere INTEGER NOT NULL, salg_oere INTEGER NOT NULL, antal INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS variant_produkt ON variant (produkt_id);
+CREATE TABLE IF NOT EXISTS variant_ean (edbnr INTEGER PRIMARY KEY, ean TEXT NOT NULL, tid TEXT NOT NULL);  -- læst i DDD
 CREATE TABLE IF NOT EXISTS sumo_vare (  -- varer i SUMOshop, typisk én pr. farve (se produktbilleder.py)
     id INTEGER PRIMARY KEY, titel TEXT NOT NULL, aktiv INTEGER NOT NULL, billede INTEGER NOT NULL DEFAULT 0, tjekket TEXT);
 CREATE TABLE IF NOT EXISTS sumo_variant (edbnr INTEGER PRIMARY KEY, sumo_id INTEGER NOT NULL);
@@ -39,6 +40,12 @@ CREATE TABLE IF NOT EXISTS indlaesning (
 STILLE_MAANEDER = 13    # Brians regel: ingen køb eller salg så længe, og intet på lager
 OPSLAG_GYLDIG_DAGE = 30  # derefter skal datoerne læses igen, før reglen må bruge dem
 WEB_TEKST = {"": "Ikke læst", "ja": "Ja", "delvis": "Delvist", "nej": "Nej", "fejl": "Kunne ikke læses"}
+
+
+def ddd_ean(edbnr: int) -> str:
+    """Det EAN, DDD selv giver en variant: 2999, EDB-nummeret med otte cifre og et kontrolciffer."""
+    t = f"2999{edbnr:08d}"
+    return t + str(-sum(int(c) * (3 if i % 2 else 1) for i, c in enumerate(t)) % 10)
 
 
 class Produkter:
@@ -88,10 +95,30 @@ class Produkter:
         with self.db.forbindelse() as c:
             c.execute("UPDATE produkt SET web=?, web_tid=? WHERE id=?", (status, nu_iso(), pid))
 
+    def saet_ean(self, pid: int, raekker: list[tuple[str, str]]) -> int:
+        """Gemmer EAN-numrene læst i DDD: (farve/størrelse, EAN). Rækker, der ikke er på varelisten, springes over
+        (DDD viser også størrelser, der aldrig har været handlet)."""
+        def n(t):
+            return " ".join(t.upper().split())
+        edb = {}
+        for v in self.hent(pid)["variantliste"]:
+            edb.setdefault(n(v["tekst"]), []).append(v["edbnr"])
+        gem = []
+        for tekst, ean in raekker:
+            numre = edb.get(n(tekst), [])
+            if len(numre) != 1 or not ean:
+                continue
+            if ean.startswith("2999") and ean != ddd_ean(numre[0]):
+                raise ValueError(f"EAN {ean} passer ikke til EDB-nr. {numre[0]}")
+            gem.append((numre[0], ean, nu_iso()))
+        with self.db.forbindelse() as c:
+            c.executemany("INSERT OR REPLACE INTO variant_ean VALUES (?,?,?)", gem)
+        return len(gem)
+
     def naeste_uden_web(self, levnr: int, antal: int) -> list[dict]:
         """De varer, hvis webshop-flueben aldrig er læst, eller er læst for længst siden. Dobbelte varer springes over."""
         varer = [v for v in self.liste(levnr) if v["ens"] == 1]
-        return sorted(varer, key=lambda v: v["web_tid"] or "")[:antal]
+        return sorted(varer, key=lambda v: (v["web_tid"] or "", not v["paa_lager"]))[:antal]
 
     def saet_opslag(self, pid: int, b) -> None:
         """Gemmer datoerne fra DDD's opslag (webshop_robot.Bevaegelser)."""
@@ -114,13 +141,16 @@ class Produkter:
              " AND d.dessin=p.dessin) AS ens "
              "FROM produkt p LEFT JOIN variant v ON v.produkt_id=p.id ")
 
-    _VARIANT = ("SELECT v.*, s.id AS sumo_id, s.aktiv AS sumo_aktiv, COALESCE(s.billede,0) AS har_billede FROM variant v "
-                "LEFT JOIN sumo_variant k ON k.edbnr=v.edbnr LEFT JOIN sumo_vare s ON s.id=k.sumo_id ")
+    _VARIANT = ("SELECT v.*, a.ean AS laest_ean, s.id AS sumo_id, s.aktiv AS sumo_aktiv, COALESCE(s.billede,0) AS har_billede FROM variant v "
+                "LEFT JOIN sumo_variant k ON k.edbnr=v.edbnr LEFT JOIN sumo_vare s ON s.id=k.sumo_id "
+                "LEFT JOIN variant_ean a ON a.edbnr=v.edbnr ")
 
     @staticmethod
     def _med_billeder(p: dict) -> dict:
         """billeder: SUMOshop-varer med billede, på lager og aktive først. sumo: '' (findes ikke), 'ja' eller 'nej' (vises)."""
         v = p["variantliste"]
+        for x in v:
+            x["ean"] = x["laest_ean"] or ddd_ean(x["edbnr"])
         p["billeder"] = list(dict.fromkeys(x["sumo_id"] for x in sorted(
             (x for x in v if x["har_billede"]), key=lambda x: (x["antal"] <= 0, not x["sumo_aktiv"]))))
         # Klar til oprydning: 0 på lager i både vareliste og opslag, og ingen køb eller salg i 13 måneder. En vare helt
@@ -146,9 +176,11 @@ class Produkter:
             hvor.append("p.levnr=?")
             arg.append(levnr)
         if soeg.strip():
-            hvor.append("(p.varenr LIKE ? OR p.dessin LIKE ? OR EXISTS (SELECT 1 FROM variant e WHERE e.produkt_id=p.id "
-                        "AND CAST(e.edbnr AS TEXT)=?))")
-            arg += [f"%{soeg.strip()}%"] * 2 + [soeg.strip()]
+            t = soeg.strip()
+            edb = int(t[4:12]) if len(t) == 13 and t.isdigit() and t.startswith("2999") else int(t) if t.isdigit() else -1
+            hvor.append("(p.varenr LIKE ? OR p.dessin LIKE ? OR EXISTS (SELECT 1 FROM variant e LEFT JOIN variant_ean a "
+                        "ON a.edbnr=e.edbnr WHERE e.produkt_id=p.id AND (e.edbnr=? OR a.ean=?)))")
+            arg += [f"%{t}%"] * 2 + [min(edb, 2**62), t]
         if web:  # 'ulaest' = fluebenene er ikke læst endnu
             hvor.append("p.web=?")
             arg.append("" if web == "ulaest" else web)

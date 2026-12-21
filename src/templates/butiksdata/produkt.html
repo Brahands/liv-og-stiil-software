@@ -5,12 +5,13 @@
 <p class="lille">Sidst på varelisten {{ p.sidst_set|dkdato }}.{% if p.sidst_paa_lager %} Sidst set på lager {{ p.sidst_paa_lager|dkdato }}.{% endif %}</p>
 <p><b>Webshop-flueben i DDD:</b> {{ web_tekst[p.web] }}{% if p.web_tid %} <span class="lille">(læst i DDD {{ p.web_tid|tid }})</span>{% endif %}</p>
 {% if p.sumo %}<p><b>I SUMOshop:</b> {{ 'Vises i webshoppen' if p.sumo == 'ja' else 'Findes, men er skjult for kunderne' }}</p>{% endif %}
-{% if p.ens == 1 %}<div style="display:flex;gap:.6rem;flex-wrap:wrap;margin-bottom:1rem"><form method="post" action="/butiksdata/produkter/{{ p.id }}/laes-status"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer" {{ 'disabled' if koerer }}>Læs status i DDD</button></form>
+{% if p.ens == 1 %}<div style="display:flex;gap:.6rem;flex-wrap:wrap;margin-bottom:1rem"><form method="post" action="/butiksdata/produkter/{{ p.id }}/laes-status"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer" {{ 'disabled' if koerer }}>Læs status og EAN i DDD</button></form>
 {% if p.web != 'nej' %}<form method="post" action="/butiksdata/webshop-oprydning/leverandoer/{{ p.levnr }}/proev"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="vare" value="{{ p.id }}"><button {{ 'disabled' if koerer }}>Fjern fra webshoppen ...</button></form>{% endif %}</div>
 {% if p.web != 'nej' %}<p class="lille">Der laves først en kopi, og du godkender på næste side.</p>{% endif %}{% endif %}
 {% if koerer %}<p class="lille">Robotten arbejder. <a href="">Opdatér siden</a></p>{% endif %}
 {% if p.opslag_tid %}<p class="lille">Købt hjem første gang {{ p.koeb_foerst|dkdato if p.koeb_foerst else 'aldrig' }}, senest {{ p.koeb_sidst|dkdato if p.koeb_sidst else 'aldrig' }}. Solgt første gang {{ p.salg_foerst|dkdato if p.salg_foerst else 'aldrig' }}, senest {{ p.salg_sidst|dkdato if p.salg_sidst else 'aldrig' }}. Læst i DDD {{ p.opslag_tid|tid }}.</p>{% endif %}
 {% if p.ens > 1 %}<p class="besked advarsel">DDD har {{ p.ens }} varer med samme varenr. og navn.</p>{% endif %}
-<div class="tabelboks"><table><tr><th>EDB-nr.</th><th>Farve og størrelse</th><th class="tal">Lager</th><th class="tal">Kost</th><th class="tal">Salg</th></tr>
-{% for v in p.variantliste %}<tr><td>{{ v.edbnr }}</td><td>{{ v.tekst }}</td><td class="tal">{{ v.antal }}</td><td class="tal">{{ v.kost_oere|kr2 }}</td><td class="tal">{{ v.salg_oere|kr2 }}</td></tr>{% endfor %}</table></div></div>
+<div class="tabelboks"><table><tr><th>EDB-nr.</th><th>EAN</th><th>Farve og størrelse</th><th class="tal">Lager</th><th class="tal">Kost</th><th class="tal">Salg</th></tr>
+{% for v in p.variantliste %}<tr><td>{{ v.edbnr }}</td><td>{{ v.ean }}{% if not v.laest_ean %} *{% endif %}</td><td>{{ v.tekst }}</td><td class="tal">{{ v.antal }}</td><td class="tal">{{ v.kost_oere|kr2 }}</td><td class="tal">{{ v.salg_oere|kr2 }}</td></tr>{% endfor %}</table></div>
+{% if p.variantliste|selectattr('laest_ean', 'none')|list %}<p class="lille">* Beregnet ud fra EDB-nummeret og ikke læst i DDD endnu. Har varen leverandørens eget EAN, kan nummeret være et andet.</p>{% endif %}</div>
 {% endblock %}

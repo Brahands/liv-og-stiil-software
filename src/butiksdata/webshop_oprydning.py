@@ -105,20 +105,26 @@ class WebshopOprydning:
 
     def _laes_status(self, varer: list[dict]) -> None:
         pid = {KatalogVare(v["levnr"], v["vgr"], v["varenr"], v["dessin"]): v["id"] for v in varer}
-        self.status_besked = f"Læser webshop-status for {len(pid)} varer."
+        self.status_besked = f"Læser webshop-status og EAN for {len(pid)} varer."
         taeller = {"laest": 0, "fejl": 0}
 
         def modtag(vare, f):
             self.produkter.saet_web(pid[vare], f.status)
             taeller["laest"] += 1
 
+        def modtag_ean(vare, raekker):
+            try:
+                self.produkter.saet_ean(pid[vare], raekker)
+            except ValueError as e:
+                log.warning("EAN: %s: %s", vare.navn, e)
+
         def fejl(vare, besked):
             log.warning("Webshop-status: %s", besked)
             self.produkter.saet_web(pid[vare], "fejl")
             taeller["fejl"] += 1
         try:
-            self.robot.laes_flueben(list(pid), modtag, fejl)
-            self.status_besked = f"Webshop-status er læst for {taeller['laest']} varer." + (
+            self.robot.laes_flueben(list(pid), modtag, fejl, modtag_ean)
+            self.status_besked = f"Webshop-status og EAN er læst for {taeller['laest']} varer." + (
                 f" {taeller['fejl']} kunne ikke læses." if taeller["fejl"] else "")
         except Exception as e:  # noqa: BLE001
             self.status_besked = f"Læsningen stoppede efter {taeller['laest']} varer: {self._fejltekst(e)}"
@@ -203,7 +209,8 @@ class WebshopOprydning:
 
         def modtag(vare: KatalogVare, f: Flueben) -> None:
             i_ddd = sorted("/".join(x for x in v[:2] if x).upper() for v in f.varianter)
-            if f.varianter and i_ddd != sorted(t.upper() for t in ventet[vare]):
+            # DDD viser også størrelser, der aldrig har været handlet. De står ikke på varelisten.
+            if f.varianter and not {t.upper() for t in ventet[vare]} <= set(i_ddd):
                 raise OprydningFejl(f"{vare.navn}: farver og størrelser i DDD passer ikke med varelisten i appen. "
                                     "Indlæs en ny vareliste, og prøv igen.")
             with self.db.forbindelse() as c:

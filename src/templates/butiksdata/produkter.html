@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% from "butiksdata/_varelinje.html" import varelinje %}{% block titel %}Produkter · DDD Retail{% endblock %}
 {% block indhold %}
 <div class="kort"><h1>Produkter</h1>
-<form method="get" class="gitter"><div><label for="soeg">Varenr., navn eller EDB-nr.</label><input id="soeg" name="soeg" value="{{ soeg }}"></div>
+<form method="get" class="gitter"><div><label for="soeg">Varenr., navn, EDB-nr. eller EAN</label><input id="soeg" name="soeg" value="{{ soeg }}"></div>
 <div><label for="lev">Leverandør</label><select id="lev" name="lev"><option value="">Alle</option>{% for l in leverandoerer %}<option value="{{ l.levnr }}" {{ 'selected' if lev == l.levnr|string }}>{{ navne.get(l.levnr, 'Leverandør ' ~ l.levnr) }}</option>{% endfor %}</select></div>
 <div><label for="lager">Lager</label><select id="lager" name="lager"><option value="">Alle varer</option><option value="ja" {{ 'selected' if lager == 'ja' }}>På lager</option><option value="nej" {{ 'selected' if lager == 'nej' }}>Helt udsolgt</option></select></div>
 <div><label for="web">Webshop-flueben i DDD</label><select id="web" name="web"><option value="">Alle</option>{% for k, t in web_tekst.items() %}<option value="{{ k or 'ulaest' }}" {{ 'selected' if web == (k or 'ulaest') }}>{{ t }}</option>{% endfor %}</select></div>

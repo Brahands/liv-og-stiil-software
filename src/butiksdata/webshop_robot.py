@@ -16,6 +16,9 @@ Sider i DDD (set 21-12-2026 sammen med Brian):
                                     med Lev. varenr., Dessin, Kampagne og Lagerantal, og en boks med Køb Første/Seneste
                                     og Salg Første/Seneste (dd/mm/åååå)
 
+  Pil Var. under Katalogvarer       Left viser varen, Right en række pr. farve/størrelse med feltet EAN nummer (EANNO_<n>).
+                                    Her læses kun: robotten går altid væk via menuen og aldrig med OK
+
 Robotten trykker aldrig på "Slet" og aldrig på OK i "Ret Katalogvare". Den bruger heller ikke "Alle":
 hvert flueben sættes for sig, så varen kan føres præcis tilbage til det, den var.
 """
@@ -337,21 +340,41 @@ class WebshopRobot(VareRobot):
         finally:
             self._luk(kat)
 
+    def _laes_ean(self, page, vare: KatalogVare) -> list[tuple[str, str]]:
+        """EAN pr. variant som (farve/størrelse, EAN), læst på Katalogvarer -> Var. Ændrer intet."""
+        self._aabn_katalog(page)
+        self._aabn_vare(page, vare, kolonne=5)
+        f = self._find_ramme_med(page, "input[name^='EANNO_']")
+        v = self._vent(page, "Left", "table").evaluate("""() => Object.fromEntries([...document.querySelectorAll('tr')]
+            .filter(tr => tr.cells.length == 2).map(tr => [...tr.cells].map(c => c.textContent.trim())))""")
+        paa_siden = (_ord(v.get("Lev. varenr.", "")),
+                     "/".join(x for x in (_ord(v.get("Dessin", "")), _ord(v.get("Kampagne", ""))) if x))
+        if paa_siden != (_ord(vare.varenr), _ord(vare.dessin)):
+            raise RobotFejl(f"{vare.navn}: DDD åbnede varianterne på en anden vare ({' '.join(paa_siden)}).")
+        ud = [("/".join(x for x in (r["farve"], r["stoerrelse"]) if x), r["ean"]) for r in self._ean_raekker(f)]
+        self._aabn_katalog(page)
+        return ud
+
     # ---------- det, tjenesten bruger ----------
     def laes_flueben(self, varer: list[KatalogVare], modtag: Callable[[KatalogVare, Flueben], None],
-                     fejl: Callable[[KatalogVare, str], None] | None = None) -> None:
-        """Læser fluebenene på varerne og ændrer intet. Med fejl() fortsætter den efter en vare, der ikke kan læses."""
+                     fejl: Callable[[KatalogVare, str], None] | None = None,
+                     modtag_ean: Callable[[KatalogVare, list], None] | None = None) -> None:
+        """Læser fluebenene på varerne og ændrer intet. Med fejl() fortsætter den efter en vare, der ikke kan læses.
+        Med modtag_ean() læses EAN-numrene også."""
         def arbejde(_robot, page):
             self._aabn_katalog(page)
             for v in varer:
                 try:
                     f = self._laes(page, v)
+                    ean = self._laes_ean(page, v) if modtag_ean and f.varianter else None
                 except RobotFejl as e:
                     if fejl is None:
                         raise
                     fejl(v, str(e))
                     continue
                 modtag(v, f)
+                if ean is not None:
+                    modtag_ean(v, ean)
 
         self.session([arbejde], lambda: True, 0)
 

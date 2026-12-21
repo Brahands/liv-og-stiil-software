@@ -27,7 +27,7 @@ class FalskRobot:
                     ["SORT", "37", False]]) for n in range(60)}
         self.fejl_ved = None
 
-    def laes_flueben(self, varer, modtag, fejl=None):
+    def laes_flueben(self, varer, modtag, fejl=None, modtag_ean=None):
         for v in varer:
             modtag(v, Flueben.fra_dict(self.ddd[v].som_dict()))
 
@@ -258,7 +258,7 @@ class FalskDdd:
             hits = [(i, v) for i, v in enumerate(self.varer) if v["vgr"] == int(g("VAREGRUPPENR")) and g("KATALOG1").lower()
                     in v["varenr"] and g("KATALOG2").lower() in v["dessin"].lower()]
             r = "".join(f"<tr><td>{v['varenr']}</td><td>{html.escape(v['dessin'])}</td><td>{v.get('kamp', '')}</td><td>ja</td><td><a href=/ret?i={i}>k</a></td><td>"
-                        + (f"<a href=/slet>v</a>" if v["var"] else "") + "</td></tr>" for i, v in hits[:15])
+                        + (f"<a href=/var2?i={i} onclick=\"parent.frames['Left'].location='/varhoved?i={i}'\">v</a>" if v["var"] else "") + "</td></tr>" for i, v in hits[:15])
             return ("<table><tr><td>Lev. varenr.</td><td>Dessin</td><td>Kampagne</td><td>Er vare i webshop</td><td>Kat.</td><td>Var.</td></tr>"
                     + r + "</table>" + ("Mere end 15 linjer er fundet." if len(hits) > 15 else ""))
         if sti in ("/slet", "/ok"):
@@ -266,6 +266,13 @@ class FalskDdd:
             return "slettet"
         v = self.varer[int(g("i") or 0)] if g("i") else None
         i = g("i")
+        if sti == "/varhoved":
+            return (f"<table><tr><td>Lev. varenr.</td><td>{v['varenr']}</td></tr><tr><td>Dessin</td><td>{html.escape(v['dessin'])}</td></tr>"
+                    f"<tr><td>Kampagne</td><td>{v.get('kamp', '')}</td></tr></table>")
+        if sti == "/var2":
+            return "<table>" + "".join(f"<tr><td>{f}</td><td><input value=0></td><td>{s}</td><td><input type=checkbox></td><td>"
+                                       f"<input name=EANNO_{n} value={5700000000000 + n}></td></tr>" for n, (f, s, _) in enumerate(v["var"])
+                                       ) + "</table><input type=button value=OK onclick=\"location='/ok'\">"
         if sti == "/ret":
             return (f"<input name=KATPARAM1 value='{v['varenr']}'><input name=KATPARAM2 value='{html.escape(v['dessin'])}'>"
                     f"<input name=KATPARAM3 value='{v.get('kamp', '')}'><input type=button value=Webshop onclick=\"window.open('/kat?i={i}','k','width=500,height=500')\">"
@@ -326,6 +333,9 @@ def test_robot_fjerner_og_foerer_praecis_tilbage(ddd, tmp_path):
     robot.laes_flueben([vare, uden], lambda v, f: kopi.__setitem__(v, f))
     assert sider.varer == original
     assert kopi[vare] == Flueben(True, "Lækker & varm", True, [["SORT", "38", True]])
+    ean = {}
+    robot.laes_flueben([vare, uden], lambda v, f: None, None, ean.__setitem__)
+    assert ean == {vare: [("SORT/38", "5700000000000")]} and sider.varer == original and not sider.slettet
     log = []
     robot.saet_flueben([(v, f, f.uden_webshop()) for v, f in kopi.items()], lambda v: log.append("foer"), lambda v: log.append("efter"))
     assert log == ["foer", "efter"] * 2
@@ -362,7 +372,7 @@ def test_dobbelt_vare_kan_ikke_vaelges(w):
 
 def test_varianter_skal_passe_med_varelisten(w):
     vare = KatalogVare(4, 219, "0", "sko 0")
-    w.robot.ddd[vare].varianter.append(["HVID", "36", True])
+    w.robot.ddd[vare].varianter.pop()
     kid = w.proev(4, "Bubetti", [next(v["id"] for v in w.varer(4) if v["varenr"] == "0")], "Brian")
     vent(w)
     assert w.koersel(kid)["status"] == "fejl" and "passer ikke med varelisten" in w.koersel(kid)["besked"]
