@@ -1,6 +1,7 @@
 """Liv og Stiil Software. Start: python -m src.app"""
 import asyncio
 import logging
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -128,6 +129,10 @@ def main():
     ind = hent_indstillinger()
     if ind.secret_key in ("skift-mig", "udvikling-ikke-hemmelig") and not ind.testtilstand:
         raise SystemExit("Sæt SECRET_KEY i .env, før appen kører uden testtilstand.")
+    ind.data_dir.mkdir(parents=True, exist_ok=True)
+    (ind.data_dir / "app.pid").write_text(str(os.getpid()))  # så Udgiv.bat kan stoppe netop denne app
+    if ind.er_test:
+        log.warning("TESTMILJØ på port %s: intet sendes til kunder, og robotten arbejder ikke i DDD.", ind.port)
     uvicorn.run(lav_app(ind), host="127.0.0.1", port=ind.port, proxy_headers=True, forwarded_allow_ips="127.0.0.1")
 
 

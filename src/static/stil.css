@@ -149,3 +149,4 @@ a.omraade-knap:hover,a.omraade-knap:focus-visible{background:#74655A;border-colo
 .billede-pladser{display:grid;gap:1.1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
 .billede-plads img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:var(--sandbeige);display:block;margin:.6rem 0}
 .billede-plads form{margin:.4rem 0 0}
+.testbaand{background:#b3261e;color:#fff;text-align:center;font-size:.78rem;letter-spacing:.14em;text-transform:uppercase;padding:.35rem .6rem;position:sticky;top:0;z-index:50}

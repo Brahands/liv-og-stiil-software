@@ -41,8 +41,9 @@ class LoginKraevet(RobotFejl):
 
 class DddRobot:
     def __init__(self, profil: Path, butik_id: str = "125001", synlig: bool = False,
-                 bruger: str = "", kode: str = ""):
+                 bruger: str = "", kode: str = "", tilladt: bool = True):
         self.profil = profil
+        self.tilladt = tilladt  # False i testmiljøet: DDD har ingen test, og DDD-brugeren låses ved to samtidige logins
         self.butik_id = butik_id
         self.synlig = synlig
         self.bruger = bruger    # DDD-bruger til brugerlogin (DDD_BRUGER i .env)
@@ -51,6 +52,10 @@ class DddRobot:
 
     # ---------- browser ----------
     def _browser(self, p):
+        if not self.tilladt:
+            raise RobotFejl("Dette er testmiljøet. Robotten arbejder ikke i DDD herfra, fordi DDD ikke har noget "
+                            "testmiljø, og fordi DDD-brugeren låses, hvis to robotter logger ind samtidig. "
+                            "Sæt DDD_I_TEST=1 i testens .env, hvis du med vilje vil prøve mod DDD.")
         self.profil.mkdir(parents=True, exist_ok=True)
         try:
             return p.chromium.launch_persistent_context(
