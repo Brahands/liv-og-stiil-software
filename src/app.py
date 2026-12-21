@@ -14,7 +14,10 @@ from .config import Indstillinger, hent_indstillinger
 from .db import Database
 from .butiksdata import web as butiksdata_web
 from .butiksdata.tjeneste import DddHentning
-from .butiksdata import varemodtagelse_web
+from .butiksdata import produkter_web, varemodtagelse_web, webshop_web
+from .butiksdata.produkter import Produkter
+from .butiksdata.webshop_oprydning import WebshopOprydning
+from .butiksdata.webshop_robot import WebshopRobot
 from .rapporter import web as rapporter_web
 from .finans import web as finans_web
 from .finans.el import ElAfregninger
@@ -86,6 +89,10 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.state.el = ElAfregninger(ind.data_dir)
     app.state.ddd = DddHentning(ind)
     app.state.varemodtagelse = varemodtagelse_web.VaremodtagelseTjeneste(ind)
+    app.state.produkter = Produkter(ind.data_dir)
+    app.state.webshop_oprydning = WebshopOprydning(ind.data_dir, WebshopRobot(
+        ind.ddd_chrome_profil, ind.ddd_butik_id, bruger=ind.ddd_bruger, kode=ind.ddd_kode,
+        tilladt=not ind.er_test or ind.ddd_i_test), app.state.produkter)
     billeder.registrer(app)
 
     app.add_middleware(SessionMiddleware, secret_key=ind.secret_key, session_cookie="ls_session",
@@ -120,6 +127,8 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.include_router(kunde.router)
     app.include_router(finans_web.router)
     app.include_router(varemodtagelse_web.router)  # før /butiksdata, så stierne ikke blandes
+    app.include_router(webshop_web.router)
+    app.include_router(produkter_web.router)
     app.include_router(butiksdata_web.router)
     app.include_router(rapporter_web.router)
     return app

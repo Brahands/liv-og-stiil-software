@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block titel %}Webshop-oprydning · DDD Retail{% endblock %}
+{% block indhold %}
+<div class="kort"><h1>Webshop-oprydning</h1>
+<p>Fjern webshop-fluebenene i DDD på varer, der ikke længere skal være på livogstiil.dk. Selve varen slettes ikke i DDD. Prøvekørslen ændrer intet, og der gemmes altid en kopi, så en kørsel kan fortrydes.</p>
+<p class="besked advarsel">En kørsel må lige nu højst have {{ loft }} {{ 'vare' if loft == 1 else 'varer' }}.{% if loft == 1 %} Grænsen hæves, når én vare er fjernet og ført tilbage, og du har set, at den er tilbage på hjemmesiden.{% endif %}</p>
+{% if koerer %}<p class="lille">Robotten arbejder. <a href="">Opdatér siden</a></p>{% endif %}
+{% if leverandoerer %}<table><tr><th>Leverandør</th><th class="tal">Varer</th><th class="tal">Helt udsolgt</th><th>Vareliste fra</th></tr>
+{% for l in leverandoerer %}<tr><td><a href="/butiksdata/webshop-oprydning/leverandoer/{{ l.levnr }}">{{ navne.get(l.levnr, 'Leverandør ' ~ l.levnr) }}</a></td><td class="tal">{{ l.varer }}</td><td class="tal">{{ l.varer - l.paa_lager }}</td><td>{{ l.sidst_set|dkdato }}</td></tr>{% endfor %}</table>
+{% else %}<p>Indlæs først en vareliste under <a href="/butiksdata/produkter">Produkter</a>.</p>{% endif %}</div>
+<div class="kort"><h2>Kørsler</h2>
+{% if koersler %}<table><tr><th>Kørsel</th><th>Leverandør</th><th class="tal">Varer</th><th>Status</th></tr>
+{% for k in koersler %}<tr><td><a href="/butiksdata/webshop-oprydning/koersel/{{ k.id }}">Nr. {{ k.id }}</a> <span class="lille">{{ k.oprettet|tid }}, {{ k.oprettet_af }}</span></td><td>{{ k.levnavn }}</td><td class="tal">{{ k.antal }}</td><td>{{ status_tekst[k.status] }}</td></tr>{% endfor %}</table>
+{% else %}<p class="lille">Ingen kørsler endnu.</p>{% endif %}</div>
+{% endblock %}

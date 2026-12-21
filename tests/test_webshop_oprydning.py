@@ -1,0 +1,367 @@
+"""Webshop-oprydning mod en efterligning af DDD's sider: frames, 15-varers grænsen og de to ekstra vinduer."""
+import html
+import json
+import os
+import re
+import threading
+import time
+from datetime import date
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+
+from src.butiksdata.produkter import Produkter
+from src.butiksdata.robot import RobotFejl
+from src.butiksdata.vareliste import ListeVare, ListeVariant, Vareliste
+from src.butiksdata.webshop_oprydning import OprydningFejl, WebshopOprydning
+from src.butiksdata.webshop_robot import Flueben, KatalogVare, WebshopRobot
+from src.config import hent_indstillinger
+
+
+# ---------- appens regler, uden browser ----------
+class FalskRobot:
+    def __init__(self):
+        self.ddd = {KatalogVare(4, 219, str(n), f"sko {n}"): Flueben(True, "tekst", False, [["SORT", "36", True],
+                    ["SORT", "37", False]]) for n in range(60)}
+        self.fejl_ved = None
+
+    def laes_flueben(self, varer, modtag, fejl=None):
+        for v in varer:
+            modtag(v, Flueben.fra_dict(self.ddd[v].som_dict()))
+
+    def saet_flueben(self, opgaver, foer, efter):
+        for v, forventet, maal in opgaver:
+            if forventet is not None and self.ddd[v] not in (forventet, maal):
+                raise RobotFejl("ændret siden kopien")
+            foer(v)
+            if v == self.fejl_ved:
+                self.ddd[v] = Flueben(True, "tekst", False, [["SORT", "36", False], ["SORT", "37", False]])
+                raise RobotFejl("DDD gemte ikke")
+            self.ddd[v] = Flueben.fra_dict(maal.som_dict())
+            efter(v)
+
+
+def vent(w):
+    for _ in range(200):
+        if not w.koerer:
+            return
+        time.sleep(0.02)
+    raise AssertionError("robotten blev ikke færdig")
+
+
+def katalog(p):
+    p.indlaes(Vareliste(date(2026, 12, 22), [ListeVare(4, 219, str(n), f"sko {n}", "ja", [
+        ListeVariant(1000 + 2 * n + i, f"SORT/{s}", 5000, 15000, 0) for i, s in enumerate(("36", "37"))]) for n in range(60)]))
+
+
+@pytest.fixture
+def w(tmp_path):
+    w = WebshopOprydning(tmp_path, FalskRobot(), Produkter(tmp_path))
+    katalog(w.produkter)
+    return w
+
+
+def koer(w, antal):
+    kid = w.proev(4, "Bubetti", [v["id"] for v in w.varer(4) if v["sidst"] != "fjernet"][:antal], "Brian")
+    vent(w)
+    assert w.koersel(kid)["status"] == "klar"
+    w.godkend(kid, antal, "Brian")
+    vent(w)
+    return kid
+
+
+def laas_op(w):
+    kid = koer(w, 1)
+    w.fortryd(kid, "Brian")
+    vent(w)
+    w.bekraeft_hjemmeside(kid)
+
+
+def test_proevekoersel_aendrer_intet_og_gemmer_kopi(w):
+    foer = {v: f.som_dict() for v, f in w.robot.ddd.items()}
+    kid = w.proev(4, "Bubetti", [w.varer(4)[0]["id"]], "Brian")
+    vent(w)
+    assert {v: f.som_dict() for v, f in w.robot.ddd.items()} == foer
+    kopi = json.loads(w.kopifil(kid).read_text(encoding="utf-8"))
+    assert kopi["varer"][0]["flueben"]["varianter"] == [["SORT", "36", True], ["SORT", "37", False]]
+
+
+def test_fjern_og_fortryd_er_praecis(w):
+    kid = koer(w, 1)
+    vare = w._som_vare(w.koersel(kid), w.koersel(kid)["varer"][0])
+    assert not w.robot.ddd[vare].i_webshop and w.robot.ddd[vare].fritekst == "tekst"
+    w.fortryd(kid, "Brian")
+    vent(w)
+    assert w.robot.ddd[vare] == Flueben(True, "tekst", False, [["SORT", "36", True], ["SORT", "37", False]])
+
+
+def test_loftet_haeves_kun_efter_bevis(w):
+    ids = [v["id"] for v in w.varer(4)]
+    with pytest.raises(OprydningFejl):
+        w.proev(4, "Bubetti", ids[:2], "Brian")
+    kid = koer(w, 1)
+    with pytest.raises(OprydningFejl):
+        w.bekraeft_hjemmeside(kid)
+    w.fortryd(kid, "Brian")
+    vent(w)
+    assert w.loft() == 1  # først når Brian har set varen på hjemmesiden
+    w.bekraeft_hjemmeside(kid)
+    assert w.loft() == 5
+    koer(w, 5)
+    assert w.loft() == 50
+    with pytest.raises(OprydningFejl):
+        w.proev(4, "Bubetti", ids, "Brian")  # alle 60 på én gang kan ikke lade sig gøre
+
+
+def test_ingen_kopi_ingen_koersel(w):
+    kid = w.proev(4, "Bubetti", [w.varer(4)[0]["id"]], "Brian")
+    vent(w)
+    with pytest.raises(OprydningFejl):
+        w.godkend(kid, 2, "Brian")  # forkert tal
+    w.kopifil(kid).write_text("{}", encoding="utf-8")
+    with pytest.raises(OprydningFejl):
+        w.godkend(kid, 1, "Brian")
+    w.kopifil(kid).unlink()
+    with pytest.raises(OprydningFejl):
+        w.godkend(kid, 1, "Brian")
+    assert all(f.i_webshop for f in w.robot.ddd.values()) and not w.koerer
+
+
+def test_stopper_ved_fejl_og_kan_foeres_tilbage(w):
+    laas_op(w)
+    oprindelig = {v: f.som_dict() for v, f in w.robot.ddd.items()}
+    valgte = w.varer(4)[:5]
+    w.robot.fejl_ved = KatalogVare(4, 219, valgte[2]["varenr"], valgte[2]["dessin"])
+    kid = w.proev(4, "Bubetti", [v["id"] for v in valgte], "Brian")
+    vent(w)
+    w.godkend(kid, 5, "Brian")
+    vent(w)
+    k = w.koersel(kid)
+    assert k["status"] == "stoppet"
+    assert [v["status"] for v in k["varer"]] == ["fjernet", "fjernet", "i_gang", "kopieret", "kopieret"]
+    w.robot.fejl_ved = None
+    w.fortryd(kid, "Brian")
+    vent(w)
+    assert {v: f.som_dict() for v, f in w.robot.ddd.items()} == oprindelig
+
+
+def test_genstart_midt_i_koersel(w, tmp_path):
+    kid = koer(w, 1)
+    with w.db.forbindelse() as c:
+        c.execute("UPDATE koersel SET status='koerer' WHERE id=?", (kid,))
+        c.execute("UPDATE koersel_vare SET status='i_gang' WHERE koersel_id=?", (kid,))
+    w2 = WebshopOprydning(tmp_path, w.robot, w.produkter)
+    assert w2.koersel(kid)["status"] == "stoppet"
+    w2.fortryd(kid, "Brian")
+    vent(w2)
+    assert all(f.i_webshop for f in w.robot.ddd.values())
+
+
+def test_siderne(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from src.app import lav_app
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TESTTILSTAND", "1")
+    monkeypatch.setenv("BASE_URL", "http://test")
+    app = lav_app(hent_indstillinger())
+    wo = app.state.webshop_oprydning
+    wo.robot = FalskRobot()
+    app.state.varemodtagelse.vm.gem_leverandoerer([(4, "Bubetti")])
+    katalog(app.state.produkter)
+    app.state.brugere.opret("ansat", "Ansat", "personale", "hemmeligt-kodeord")
+    app.state.brugere.opret("brian", "Brian", "ejer", "hemmeligt-kodeord")
+    sti = "/butiksdata/webshop-oprydning"
+
+    def csrf(r):
+        return re.search(r'name="csrf" value="([^"]+)"', r.text).group(1)
+
+    def log_ind(c, navn):
+        r = c.get("/login")
+        return c.post("/login", data={"csrf": csrf(r), "brugernavn": navn, "kodeord": "hemmeligt-kodeord", "videre": "/"})
+
+    with TestClient(app) as c:
+        log_ind(c, "ansat")
+        assert c.get(sti).status_code == 403
+    with TestClient(app) as c:
+        log_ind(c, "brian")
+        r = c.get(sti)
+        assert "højst have 1 vare" in r.text
+        assert "Bubetti" in r.text
+        r = c.get(sti + "/leverandoer/4")
+        assert "60 varer" in r.text
+        vid = re.search(r'name="vare" value="(\d+)"', r.text).group(1)
+        assert c.post(sti + "/leverandoer/4/proev", data={"vare": vid}).status_code == 400  # uden csrf
+        c.post(sti + "/leverandoer/4/proev", data={"csrf": csrf(r), "vare": vid})
+        vent(wo)
+        r = c.get(sti + "/koersel/1")
+        assert "Skriv 1 for at fjerne" in r.text and "SORT 37: nej" in r.text
+        c.post(sti + "/koersel/1/godkend", data={"csrf": csrf(r), "antal": "1"})
+        vent(wo)
+        r = c.get(sti + "/koersel/1")
+        assert "Fortryd kørsel" in r.text
+        assert c.get(sti + "/koersel/1/kopi").json()["leverandoer"] == "Bubetti"
+        c.post(sti + "/koersel/1/fortryd", data={"csrf": csrf(r)})
+        vent(wo)
+        c.post("/butiksdata/produkter/2/laes-status", data={"csrf": csrf(r)})
+        vent(wo)
+        assert "Delvist" in c.get("/butiksdata/produkter/2").text  # størrelse 37 har ikke flueben
+        assert "sko 1" in c.get("/butiksdata/produkter?web=delvis").text
+        assert "Ingen varer passer" in c.get("/butiksdata/produkter?web=nej").text
+        assert "Ja, varen er tilbage" in c.get(sti + "/koersel/1").text
+        assert c.get(sti + "/koersel/99").status_code == 404
+
+
+# ---------- robotten i en rigtig browser mod efterlignede DDD-sider ----------
+CHROMIUM = next((p for p in ("/opt/pw-browsers/chromium", os.environ.get("CHROMIUM", "")) if p and Path(p).exists()), None)
+
+
+class FalskDdd:
+    """Efterligner Katalogvarer, Ret Katalogvare og de to webshop-vinduer. gem=False: DDD gemmer ikke."""
+    def __init__(self):
+        self.gem, self.slettet = True, False
+        self.varer = [{"vgr": 219, "varenr": str(1000 + n), "dessin": f"sko {n}", "kat": True, "ff": False, "tekst": "",
+                       "var": [["COGNAC", "36", True], ["COGNAC", "37", n % 2 == 0]]} for n in range(20)]
+        self.varer += [{"vgr": 219, "varenr": "2047", "dessin": d, "kat": True, "ff": True, "tekst": "Lækker & varm",
+                        "var": [["SORT", "38", True]]} for d in ("støvle m/spænde", "2047 støvle")]
+        self.varer.append({"vgr": 7, "varenr": "0101", "dessin": "effekt sko creme", "kamp": "jul", "kat": True, "ff": False,
+                           "tekst": "", "var": []})
+
+    def side(self, sti, q):
+        g = lambda n: q.get(n, [""])[0]  # noqa: E731
+        if sti == "/":
+            return "<frameset cols='20%,40%,40%'><frame name=Menubar src=/menu><frame name=Left src=/tom><frame name=Right src=/tom></frameset>"
+        if sti == "/menu":
+            return "<a href=# onclick=\"parent.frames['Left'].location='/katalog'\">Katalogvarer</a><a>Finansrapport</a><a href=#>Logout</a>"
+        if sti == "/katalog":
+            felter = "".join(f"<input name={n}>" for n in ("LEVNR", "VAREGRUPPENR", "KATALOG1", "KATALOG2", "KATALOG3", "KATALOG4", "EANCODE"))
+            return ("<form name=katalogform action=/soeg target=Right>" + felter + "<select name=LEVVALG><option value=0><option value='4 '>Bubetti</select>"
+                    "<select name=VAREGRUPPEVALG><option value=0><option value=7>Div<option value=219>Dame Sko</select>"
+                    "<input type=button value=Søg onclick=\"this.form.submit()\"></form>")
+        if sti == "/soeg":
+            hits = [(i, v) for i, v in enumerate(self.varer) if v["vgr"] == int(g("VAREGRUPPENR")) and g("KATALOG1").lower()
+                    in v["varenr"] and g("KATALOG2").lower() in v["dessin"].lower()]
+            r = "".join(f"<tr><td>{v['varenr']}</td><td>{html.escape(v['dessin'])}</td><td>{v.get('kamp', '')}</td><td>ja</td><td><a href=/ret?i={i}>k</a></td><td>"
+                        + (f"<a href=/slet>v</a>" if v["var"] else "") + "</td></tr>" for i, v in hits[:15])
+            return ("<table><tr><td>Lev. varenr.</td><td>Dessin</td><td>Kampagne</td><td>Er vare i webshop</td><td>Kat.</td><td>Var.</td></tr>"
+                    + r + "</table>" + ("Mere end 15 linjer er fundet." if len(hits) > 15 else ""))
+        if sti in ("/slet", "/ok"):
+            self.slettet = True
+            return "slettet"
+        v = self.varer[int(g("i") or 0)] if g("i") else None
+        i = g("i")
+        if sti == "/ret":
+            return (f"<input name=KATPARAM1 value='{v['varenr']}'><input name=KATPARAM2 value='{html.escape(v['dessin'])}'>"
+                    f"<input name=KATPARAM3 value='{v.get('kamp', '')}'><input type=button value=Webshop onclick=\"window.open('/kat?i={i}','k','width=500,height=500')\">"
+                    "<input type=button value=Slet onclick=\"location='/slet'\"><input type=button value=OK onclick=\"location='/ok'\">")
+        if sti == "/kat":
+            c = lambda b: "checked" if b else ""  # noqa: E731
+            return (f"<form action=/gemkat><input type=hidden name=i value={i}><textarea name=t>{html.escape(v['tekst'])}</textarea><table>"
+                    f"<tr><td>Overfør til Webshop</td><td><input type=checkbox name=kat {c(v['kat'])}></td></tr>"
+                    f"<tr><td>Overfør fritekst</td><td><input type=checkbox name=ff {c(v['ff'])}></td></tr></table><input type=submit value=OK>"
+                    f"<input type=button value=Varianter onclick=\"window.open('/var?i={i}','v','width=500,height=500')\"></form>")
+        if sti == "/var":
+            r = "".join(f"<tr><td>{f}</td><td>{s}</td><td><input type=checkbox name=v{n} {'checked' if t else ''}></td></tr>"
+                        for n, (f, s, t) in enumerate(v["var"]))
+            return (f"<form action=/gemvar><input type=hidden name=i value={i}><table><tr><td>Farve</td><td>Størrelse</td><td>Til webshop</td></tr>{r}"
+                    "<tr><td></td><td>Alle:</td><td><input type=checkbox name=alle checked></td></tr></table><input type=submit value=OK></form>")
+        if sti == "/gemkat" and self.gem:
+            v.update(kat=bool(g("kat")), ff=bool(g("ff")), tekst=g("t"))
+        if sti == "/gemvar" and self.gem:
+            for n, x in enumerate(v["var"]):
+                x[2] = bool(g(f"v{n}"))
+        return "<script>window.close()</script>gemt" if sti.startswith("/gem") else "tom"
+
+
+@pytest.fixture
+def ddd(tmp_path, monkeypatch):
+    if not CHROMIUM:
+        pytest.skip("Ingen Chromium på denne maskine")
+    sider = FalskDdd()
+
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            u = urlparse(self.path)
+            krop = ("<!doctype html><meta charset=utf-8>" + sider.side(u.path, parse_qs(u.query))).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(krop)
+
+        def log_message(self, *a):
+            pass
+    s = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{s.server_port}/"
+    monkeypatch.setattr("src.butiksdata.robot.LOGIN", url)
+    robot = WebshopRobot(tmp_path / "chrome")
+    monkeypatch.setattr(robot, "_browser", lambda p: p.chromium.launch_persistent_context(
+        str(tmp_path / "chrome"), executable_path=CHROMIUM, headless=True, args=["--no-sandbox"], proxy=None))
+    yield sider, robot
+    s.shutdown()
+
+
+def test_robot_fjerner_og_foerer_praecis_tilbage(ddd, tmp_path):
+    sider, robot = ddd
+    original = json.loads(json.dumps(sider.varer))
+    vare = KatalogVare(4, 219, "2047", "2047 støvle")
+    uden = KatalogVare(4, 7, "0101", "effekt sko creme/jul")
+    kopi = {}
+    robot.laes_flueben([vare, uden], lambda v, f: kopi.__setitem__(v, f))
+    assert sider.varer == original
+    assert kopi[vare] == Flueben(True, "Lækker & varm", True, [["SORT", "38", True]])
+    log = []
+    robot.saet_flueben([(v, f, f.uden_webshop()) for v, f in kopi.items()], lambda v: log.append("foer"), lambda v: log.append("efter"))
+    assert log == ["foer", "efter"] * 2
+    aendret = [v for v, o in zip(sider.varer, original) if v != o]
+    assert [v["dessin"] for v in aendret] == ["2047 støvle", "effekt sko creme"]  # nabovaren med samme nr. er urørt
+    assert not any(v["kat"] or any(x[2] for x in v["var"]) for v in aendret) and aendret[0]["tekst"] == "Lækker & varm"
+    robot.saet_flueben([(v, f.uden_webshop(), f) for v, f in kopi.items()], lambda v: None, lambda v: None)
+    assert sider.varer == original and not sider.slettet
+
+
+def test_robot_stopper_naar_ddd_ikke_passer(ddd):
+    sider, robot = ddd
+    vare = KatalogVare(4, 219, "1001", "sko 1")
+    kopi = Flueben(True, "", False, [["COGNAC", "36", True], ["COGNAC", "37", False]])
+    sider.varer[1]["var"][1][2] = True  # nogen har rettet i DDD efter kopien
+    with pytest.raises(RobotFejl, match="ændret, siden kopien"):
+        robot.saet_flueben([(vare, kopi, kopi.uden_webshop())], lambda v: None, lambda v: None)
+    assert sider.varer[1]["kat"]
+    sider.varer[1]["var"][1][2] = False
+    sider.gem = False
+    with pytest.raises(RobotFejl, match="gemte ikke"):
+        robot.saet_flueben([(vare, kopi, kopi.uden_webshop())], lambda v: None, lambda v: None)
+    sider.varer.append(dict(sider.varer[1]))  # to ens varer: robotten kan ikke vide, hvilken det er
+    with pytest.raises(RobotFejl, match="2 varer"):
+        robot.laes_flueben([vare], lambda v, f: None)
+
+
+def test_dobbelt_vare_kan_ikke_vaelges(w):
+    w.produkter.indlaes(Vareliste(date(2026, 12, 22), [ListeVare(4, 219, "7", "sko 7", "ja", [ListeVariant(9, "HVID", 1, 1, 0)])]))
+    vid = next(v["id"] for v in w.varer(4) if v["varenr"] == "7")
+    with pytest.raises(OprydningFejl, match="flere gange"):
+        w.proev(4, "Bubetti", [vid], "Brian")
+
+
+def test_varianter_skal_passe_med_varelisten(w):
+    vare = KatalogVare(4, 219, "0", "sko 0")
+    w.robot.ddd[vare].varianter.append(["HVID", "36", True])
+    kid = w.proev(4, "Bubetti", [next(v["id"] for v in w.varer(4) if v["varenr"] == "0")], "Brian")
+    vent(w)
+    assert w.koersel(kid)["status"] == "fejl" and "passer ikke med varelisten" in w.koersel(kid)["besked"]
+
+
+def test_webshop_status_foelger_med(w):
+    kid = koer(w, 1)
+    pid = w.koersel(kid)["varer"][0]["produkt_id"]
+    assert w.produkter.hent(pid)["web"] == "nej"
+    w.fortryd(kid, "Brian")
+    vent(w)
+    assert w.produkter.hent(pid)["web"] == "delvis"
+    foer = {v: f.som_dict() for v, f in w.robot.ddd.items()}
+    w.laes_status(w.produkter.naeste_uden_web(4, 10))
+    vent(w)
+    assert sum(v["web"] != "" for v in w.varer(4)) == 11 and "10 varer" in w.status_besked
+    assert {v: f.som_dict() for v, f in w.robot.ddd.items()} == foer

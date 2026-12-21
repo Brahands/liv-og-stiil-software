@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block titel %}Kørsel {{ k.id }} · Webshop-oprydning{% endblock %}
+{% block indhold %}
+{% set sti = '/butiksdata/webshop-oprydning/koersel/' ~ k.id %}
+<div class="kort"><h1>{{ k.levnavn }}, kørsel {{ k.id }}</h1>
+<p><b>{{ status_tekst[k.status] }}.</b> {{ k.besked }}</p>
+<p class="lille">Oprettet {{ k.oprettet|tid }} af {{ k.oprettet_af }}.{% if k.godkendt %} Godkendt {{ k.godkendt|tid }} af {{ k.godkendt_af }}.{% endif %}{% if k.fortrudt %} Fortrudt {{ k.fortrudt|tid }} af {{ k.fortrudt_af }}.{% endif %}</p>
+{% if k.status in ('laeser', 'koerer', 'fortryder') %}<p><a href="">Opdatér siden</a></p>{% endif %}
+{% if k.status == 'klar' %}<form method="post" action="{{ sti }}/godkend"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label for="antal">Skriv {{ k.varer|length }} for at fjerne {{ 'varen' if k.varer|length == 1 else 'varerne' }} nedenfor fra webshoppen</label><input name="antal" id="antal" inputmode="numeric" autocomplete="off" required style="max-width:8rem">
+<p><button class="fare" {{ 'disabled' if koerer }}>Fjern fra webshoppen</button></p></form>{% endif %}
+{% if kan_fortrydes %}<form method="post" action="{{ sti }}/fortryd"><input type="hidden" name="csrf" value="{{ csrf }}"><p>Fortryd sætter hvert flueben tilbage, som det stod i kopien.</p><button {{ 'disabled' if koerer }}>Fortryd kørsel</button></form>{% endif %}
+{% if k.status == 'fortrudt' and not k.hjemmeside_ok %}<form method="post" action="{{ sti }}/hjemmeside-ok"><input type="hidden" name="csrf" value="{{ csrf }}"><p>Se efter på livogstiil.dk, om varen er tilbage med tekst, billeder og kategori.</p><button>Ja, varen er tilbage på hjemmesiden</button></form>{% endif %}
+</div>
+<div class="kort"><h2>{{ 'Det bliver fjernet' if k.status == 'klar' else 'Varer' }}</h2>
+<div class="tabelboks"><table><tr><th>Vare</th><th>Flueben i kopien</th><th>Status</th></tr>
+{% for v in k.varer %}<tr><td>{{ v.varenr }}<br>{{ v.dessin }}{% if v.paa_lager %}<br><b>Er på lager</b>{% endif %}</td><td>{% if v.kopi %}Katalogvare: {{ 'ja' if v.kopi.kat else 'nej' }}<br><span class="lille">{% for f, s, til in v.kopi.varianter %}{{ f }} {{ s }}: {{ 'ja' if til else 'nej' }}{{ ', ' if not loop.last }}{% else %}Ingen varianter{% endfor %}</span>{% endif %}</td><td>{{ vare_tekst[v.status] }}</td></tr>{% endfor %}</table></div>
+{% if k.status not in ('laeser', 'fejl') %}<p><a href="{{ sti }}/kopi">Hent kopien som fil</a></p>{% endif %}</div>
+{% endblock %}
