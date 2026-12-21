@@ -13,6 +13,7 @@ from .config import Indstillinger, hent_indstillinger
 from .db import Database
 from .butiksdata import web as butiksdata_web
 from .butiksdata.tjeneste import DddHentning
+from .butiksdata import varemodtagelse_web
 from .finans import web as finans_web
 from .finans.el import ElAfregninger
 from .liv_og_stiil import billeder, brugere
@@ -69,6 +70,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.state.wallet = Wallet(app.state.klub)
     app.state.el = ElAfregninger(ind.data_dir)
     app.state.ddd = DddHentning(ind)
+    app.state.varemodtagelse = varemodtagelse_web.VaremodtagelseTjeneste(ind)
     billeder.registrer(app)
 
     app.add_middleware(SessionMiddleware, secret_key=ind.secret_key, session_cookie="ls_session",
@@ -102,6 +104,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.include_router(kundeaften.offentlig)  # før kunde.router, så /k/kundeaften ikke opfattes som et token
     app.include_router(kunde.router)
     app.include_router(finans_web.router)
+    app.include_router(varemodtagelse_web.router)  # før /butiksdata, så stierne ikke blandes
     app.include_router(butiksdata_web.router)
     return app
 

@@ -41,14 +41,16 @@ OMRAADER = [
         "noegle": "butiksdata", "navn": "DDD Retail",
         "tekst": "Kassesystemet: daglige salgstal, rapporter og varemodtagelse.",
         "start": "/butiksdata", "roller": ("ejer",), "stier": ("/butiksdata",),
-        "menu": [("Daglige salgstal", "/butiksdata/salg"), ("DDD-rapporter", "/butiksdata/rapporter")],
+        "menu": [("Daglige salgstal", "/butiksdata/salg"), ("DDD-rapporter", "/butiksdata/rapporter"),
+                 ("Varemodtagelse", "/butiksdata/varemodtagelse")],
         # Knapperne på områdets forside. href None = kommer senere.
         "undersider": [
             {"navn": "Daglige salgstal", "tekst": "Omsætning og bruttoavance dag for dag fra kassen.",
              "href": "/butiksdata/salg"},
             {"navn": "DDD-rapporter", "tekst": "Robotten, der henter rapporter fra DDD, og upload af PDF'er.",
              "href": "/butiksdata/rapporter"},
-            {"navn": "Varemodtagelse", "tekst": "Opret og modtag varer i DDD.", "href": None},
+            {"navn": "Varemodtagelse", "tekst": "Opret og modtag varer i DDD.",
+             "href": "/butiksdata/varemodtagelse"},
         ],
     },
     {

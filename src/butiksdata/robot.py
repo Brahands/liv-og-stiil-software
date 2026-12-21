@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
 import time
 from datetime import date, timedelta
 from pathlib import Path
@@ -25,6 +26,9 @@ log = logging.getLogger(__name__)
 
 PORTAL = "https://dddbackoffice.com/main_home.htm"
 LOGIN = "https://dddbackoffice.com/"  # main_home.htm er blank, hvis man ikke er logget ind
+
+# Robottens Chrome-profil kan kun være åben én gang: rapporter og varemodtagelse venter på hinanden.
+PROFIL_LAAS = threading.Lock()
 
 
 class RobotFejl(RuntimeError):
@@ -232,7 +236,7 @@ class DddRobot:
         eller tiden er gået. Siden skal være åben, for at SaClient kan levere de færdige rapporter."""
         from playwright.sync_api import sync_playwright
 
-        with sync_playwright() as p:
+        with PROFIL_LAAS, sync_playwright() as p:
             ctx = self._browser(p)
             try:
                 page = ctx.pages[0] if ctx.pages else ctx.new_page()

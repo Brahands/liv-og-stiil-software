@@ -10,7 +10,7 @@ Intern app for Liv & Stiil. Python, FastAPI, SQLite og server-HTML. Mobilvenlig.
 | `src/loyalitet/` | Kundeklub med klippekort og gavekort | Første version |
 | `src/integrationer/` | Sms (GatewayAPI) og mail (Microsoft 365) | Første version |
 | `src/finans/` | El-afregninger fra Verdo | Første version |
-| `src/butiksdata/` | Dagsrapporter fra DDD Retail, robot der henter dem | Første version |
+| `src/butiksdata/` | Dagsrapporter fra DDD Retail, varemodtagelse, robot der taster i DDD | Første version |
 
 Sociale medier og Webshop kommer som nye mapper under `src/`.
 Hvert område har sin egen databasefil i `data/` (fx `loyalitet.db`).
@@ -71,6 +71,29 @@ Opsætning på MSI'en (én gang):
 5. Start appen, åbn **DDD Retail** og tryk **Slå til**. Sæt evt. `ADVARSEL_MAIL` i `.env`.
 
 Robotten kender aldrig adgangskoden. Beder DDD om login igen, viser siden en advarsel, og der sendes en mail.
+
+## Butiksdata: varemodtagelse i DDD
+
+**Butiksdata → Varemodtagelse** (ejere og personale). Samme robot og Chrome-login som rapporterne.
+
+1. **Leverandører**: tryk *Hent ... fra DDD* og tilknyt de leverandører, I handler med. Kun de kan vælges.
+2. **Ny varemodtagelse**: leverandør, faktura-/følgeseddelnr., dato og maskinen, kladden ajourføres på
+   (standard *Back office Kontor*).
+3. Tilføj varer: lev. varenr., dessin, kost/salg, varegruppe og størrelsessortiment (kun brugt til nye varer),
+   farver som fri tekst og antal pr. farve/størrelse. Varegruppen huskes pr. leverandør og varetype.
+4. **Send til DDD**: robotten søger hver vare frem, opretter nye katalogvarer (flueben i Botex Randers webshop)
+   og skriver antal i kladden. Efter hver vare tjekker den kolonnen *Kladde* i DDD og stopper ved afvigelser.
+   Den ajourfører aldrig: det gør du selv i DDD. Ingen billeder (DDD kan ikke have dem).
+
+Nye farver (også på en vare, der findes) oprettes af robotten: DDD laver farven i alle sortimentets
+størrelser med EAN. Størrelser uden for sortimentet markeres og tastes manuelt. Sortimenterne i DDD hører
+til varegruppen; vælges et sortiment, der ikke findes for gruppen, stopper robotten med en besked.
+
+**Faktura som PDF**: på en modtagelse kan man vælge leverandørens faktura (også scannede/billed-PDF'er).
+Claude (Anthropic, `ANTHROPIC_API_KEY` i `.env`) læser varenr., navn, farver, antal pr. størrelse, kostpris og
+vejl. udsalgspris og lægger dem som linjer mærket "tjek". Mangler udsalgsprisen, bruges kost x 2,5 (DDD's
+faktor 250). Varegruppen tages fra det, appen har lært af jer, ellers AI'ens forslag (huskes ikke). Fragt og
+andet usikkert vises som advarsler. Intet sendes til DDD, før man trykker Send. PDF'en gemmes i `data/fakturaer`.
 
 ## GDPR
 
