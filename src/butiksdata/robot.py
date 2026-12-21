@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
 import time
 from datetime import date, timedelta
 from pathlib import Path
@@ -25,6 +26,9 @@ log = logging.getLogger(__name__)
 
 PORTAL = "https://dddbackoffice.com/main_home.htm"
 LOGIN = "https://dddbackoffice.com/"  # main_home.htm er blank, hvis man ikke er logget ind
+
+# Robottens Chrome-profil kan kun være åben én gang: rapporter og varemodtagelse venter på hinanden.
+PROFIL_LAAS = threading.Lock()
 
 
 class RobotFejl(RuntimeError):
@@ -145,12 +149,25 @@ class DddRobot:
     def _vaelg_menu(self, page, tekst: str, gruppe: str = "Udskrifter") -> None:
         """Klikker et menupunkt med rigtige museklik. (Et klik via JavaScript fik DDD til at kræve
         nyt master-login.) DDD's menu kan være klappet sammen: så åbnes menupanelet og gruppen først."""
-        menu = self._ramme(page, "Menubar", "a")
+        # Menu-rammen genindlæses efter login; vent op til 20 sekunder på, at menupunktet er der
+        slut = time.time() + 20
+        menu = links = None
+        while time.time() < slut:
+            menu = self._ramme(page, "Menubar", "a", sekunder=5)
+            if menu is not None:
+                try:
+                    links = menu.locator("a", has_text=tekst)
+                    if links.count() > 0:
+                        break
+                except Exception:  # noqa: BLE001  rammen blev skiftet ud undervejs
+                    pass
+            links = None
+            page.wait_for_timeout(1000)
         if menu is None:
             raise RobotFejl("DDD's menu kom ikke frem.")
-        links = menu.locator("a", has_text=tekst)
-        if links.count() == 0:
-            raise RobotFejl(f"Menupunktet '{tekst}' findes ikke i DDD-portalen. Har DDD ændret menuen?")
+        if links is None:
+            raise RobotFejl(f"Menupunktet '{tekst}' kom ikke frem i DDD-menuen inden for 20 sekunder. "
+                            f"Robotten prøver igen ved næste kørsel.")
         def menufanen():  # "MENU"-fanen; kun hvis panelet er lukket (ellers lukker klikket det)
             if self._foerste_synlige(menu.get_by_text(gruppe, exact=True)):
                 return menu.locator("a.findes-ikke")
@@ -219,7 +236,7 @@ class DddRobot:
         eller tiden er gået. Siden skal være åben, for at SaClient kan levere de færdige rapporter."""
         from playwright.sync_api import sync_playwright
 
-        with sync_playwright() as p:
+        with PROFIL_LAAS, sync_playwright() as p:
             ctx = self._browser(p)
             try:
                 page = ctx.pages[0] if ctx.pages else ctx.new_page()

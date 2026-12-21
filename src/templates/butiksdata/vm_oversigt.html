@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% block titel %}Varemodtagelse · Butiksdata{% endblock %}
+{% block indhold %}
+<div class="undermenu"><a href="/butiksdata/varemodtagelse" class="valgt">Modtagelser</a><a href="/butiksdata/varemodtagelse/indbakke">Faktura-indbakke</a><a href="/butiksdata/varemodtagelse/leverandoerer">Leverandører</a></div>
+<div class="kort"><h1>Ny varemodtagelse</h1>
+<p>Appen taster varerne ind i DDD's varemodtagelseskladde og opretter nye varer. Du ajourfører selv kladden i DDD på den valgte maskine.</p>
+{% if not leverandoerer %}<p class="besked advarsel">Der er ingen aktive leverandører endnu. Gå til <a href="/butiksdata/varemodtagelse/leverandoerer">Leverandører</a>, hent listen fra DDD, og vælg dem, I handler med.</p>{% endif %}
+<form method="post" action="/butiksdata/varemodtagelse/ny"><input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="gitter">
+<div><label>Leverandør</label><select name="levnr" required><option value="">Vælg ...</option>{% for l in leverandoerer %}<option value="{{ l.nr }}">{{ l.navn }}</option>{% endfor %}</select></div>
+<div><label>Faktura-/følgeseddelnr.</label><input name="fakturanr" required maxlength="30"></div>
+<div><label>Modtagelsesdato</label><input type="date" name="dato" value="{{ i_dag }}" required></div>
+<div><label>Ajourføres på maskine</label><select name="maskine">{% for mk in maskiner %}<option {{ 'selected' if mk.navn == standard_maskine }}>{{ mk.navn }}</option>{% else %}<option>{{ standard_maskine }}</option>{% endfor %}</select></div>
+</div><p><button>Opret modtagelse</button></p></form></div>
+
+<div class="kort"><h2>Modtagelser</h2>
+{% if modtagelser %}<div class="tabelboks"><table><tr><th>Oprettet</th><th>Leverandør</th><th>Faktura</th><th class="tal">Stk.</th><th>Status</th></tr>
+{% for m in modtagelser %}<tr><td><a href="/butiksdata/varemodtagelse/{{ m.id }}">{{ m.oprettet|tid }}</a><br><span class="lille">{{ m.oprettet_af }}</span></td><td>{{ m.levnavn or m.levnr }}</td><td>{{ m.fakturanr }}</td><td class="tal">{{ m.stk }}</td>
+<td><span class="maerke {{ 'aktiv' if m.status == 'i_ddd' else 'afventer' }}">{{ status_tekst[m.status] }}</span></td></tr>{% endfor %}</table></div>
+{% else %}<p class="lille">Ingen modtagelser endnu.</p>{% endif %}</div>
+{% endblock %}

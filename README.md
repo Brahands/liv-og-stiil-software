@@ -10,7 +10,7 @@ Intern app for Liv & Stiil. Python, FastAPI, SQLite og server-HTML. Mobilvenlig.
 | `src/loyalitet/` | Kundeklub med klippekort og gavekort | Første version |
 | `src/integrationer/` | Sms (GatewayAPI) og mail (Microsoft 365) | Første version |
 | `src/finans/` | El-afregninger fra Verdo | Første version |
-| `src/butiksdata/` | Dagsrapporter fra DDD Retail, robot der henter dem | Første version |
+| `src/butiksdata/` | Dagsrapporter fra DDD Retail, varemodtagelse, robot der taster i DDD | Første version |
 
 Sociale medier og Webshop kommer som nye mapper under `src/`.
 Hvert område har sin egen databasefil i `data/` (fx `loyalitet.db`).
@@ -72,6 +72,36 @@ Opsætning på MSI'en (én gang):
 
 Robotten kender aldrig adgangskoden. Beder DDD om login igen, viser siden en advarsel, og der sendes en mail.
 
+## Butiksdata: varemodtagelse i DDD
+
+**Butiksdata → Varemodtagelse** (ejere og personale). Samme robot og Chrome-login som rapporterne.
+
+1. **Leverandører**: tryk *Hent ... fra DDD* og tilknyt de leverandører, I handler med. Kun de kan vælges.
+2. **Ny varemodtagelse**: leverandør, faktura-/følgeseddelnr., dato og maskinen, kladden ajourføres på
+   (standard *Back office Kontor*).
+3. Tilføj varer: lev. varenr., dessin, kost/salg, varegruppe og størrelsessortiment (kun brugt til nye varer),
+   farver som fri tekst og antal pr. farve/størrelse. Varegruppen huskes pr. leverandør og varetype.
+4. **Send til DDD**: robotten søger hver vare frem, opretter nye katalogvarer (flueben i Botex Randers webshop)
+   og skriver antal i kladden. Efter hver vare tjekker den kolonnen *Kladde* i DDD og stopper ved afvigelser.
+   Den ajourfører aldrig: det gør du selv i DDD. Ingen billeder (DDD kan ikke have dem).
+
+Nye farver (også på en vare, der findes) oprettes af robotten: DDD laver farven i alle sortimentets
+størrelser med EAN. Størrelser uden for sortimentet markeres og tastes manuelt. Sortimenterne i DDD hører
+til varegruppen; vælges et sortiment, der ikke findes for gruppen, stopper robotten med en besked.
+
+**Faktura som PDF**: på en modtagelse kan man vælge leverandørens faktura (også scannede/billed-PDF'er).
+Claude (Anthropic, `ANTHROPIC_API_KEY` i `.env`) læser varenr., navn, farver, antal pr. størrelse, kostpris og
+vejl. udsalgspris og lægger dem som linjer mærket "tjek". Mangler udsalgsprisen, bruges kost x 2,5 (DDD's
+faktor 250). Varegruppen tages fra det, appen har lært af jer, ellers AI'ens forslag (huskes ikke). Fragt og
+andet usikkert vises som advarsler. Intet sendes til DDD, før man trykker Send. PDF'en gemmes i `data/fakturaer`.
+
+**Faktura-indbakke**: betalingssystemet videresender fakturaer og kreditnotaer til info@ (`FAKTURA_POSTKASSE`),
+og en regel i Outlook lægger dem i mappen `Faktura` (`FAKTURA_MAPPE`). Appen henter nye PDF'er hvert 10. minut,
+AI'en læser dem (faktura/kreditnota/andet, leverandør, varer), og de venter under *Faktura-indbakke*.
+**Indlæs** laver en varemodtagelse (kun fakturaer), **Slet** fjerner bilaget. Når alle PDF'er i en mail er behandlet,
+flyttes mailen til `Faktura/Behandlet`. Leverandøren huskes pr. afsenderadresse. Kræver applikationstilladelsen
+`Mail.ReadWrite` med admin-samtykke på app-registreringen (begræns den helst til info@ med en Exchange-politik).
+
 ## GDPR
 
 - Kunden giver selv samtykke: via QR-tilmelding med sms-kode, eller via et bekræftelseslink, når personalet opretter dem.
@@ -93,3 +123,8 @@ Robotten kender aldrig adgangskoden. Beder DDD om login igen, viser siden en adv
 ```
 .venv\Scripts\python -m pytest
 ```
+
+## Automatisk start på MSI'en
+
+`autostart_skjult.vbs` starter `autostart.bat` uden vindue. En genvej til den ligger i Windows' Startup-mappe, så appen starter, når man logger på. `autostart.bat` holder øje med port 8870 og starter appen igen 15 sekunder efter, at den er stoppet. Output skrives til `data\app.log`.
+For at slå det fra: slet genvejen "Liv og Stiil Software" i Startup-mappen (Win+R, `shell:startup`), og stop `cmd`/`python`-processerne for appen.

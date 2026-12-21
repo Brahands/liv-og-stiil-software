@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% block titel %}Bilag · Faktura-indbakke{% endblock %}
+{% block indhold %}
+<div class="undermenu"><a href="/butiksdata/varemodtagelse">Modtagelser</a><a href="/butiksdata/varemodtagelse/indbakke" class="valgt">Faktura-indbakke</a><a href="/butiksdata/varemodtagelse/leverandoerer">Leverandører</a></div>
+<div class="kort"><h1>{{ {'faktura': 'Faktura', 'kreditnota': 'Kreditnota', 'andet': 'Bilag'}.get(fk.dokumenttype, 'Bilag') }} {{ fk.fakturanr }} {{ fk.leverandoer }}</h1>
+<p><span class="maerke {{ 'aktiv' if fk.status == 'indlaest' else 'afventer' }}">{{ fstatus[fk.status] }}</span>
+Modtaget {{ fk.modtaget|tid }} fra {{ fk.afsender }}. Emne: {{ fk.emne }}</p>
+{% if fk.besked %}<p class="besked {{ 'fejl' if fk.status == 'fejl' else '' }}">{{ fk.besked }}</p>{% endif %}
+<p><a href="/butiksdata/varemodtagelse/indbakke/{{ fk.id }}/pdf" target="_blank" rel="noopener">Vis PDF ({{ fk.filnavn }})</a>
+{% if fk.modtagelse_id %} · <a href="/butiksdata/varemodtagelse/{{ fk.modtagelse_id }}">Gå til varemodtagelsen</a>{% endif %}</p>
+{% if data and data.advarsler %}<p><b>Tjek:</b></p><ul class="lille">{% for a in data.advarsler %}<li>{{ a }}</li>{% endfor %}</ul>{% endif %}
+{% if data and data.varer %}<div class="tabelboks"><table><tr><th>Lev. varenr.</th><th>Dessin</th><th>Farver og antal</th><th class="tal">Kost</th><th class="tal">Salg</th><th>Varegruppe</th></tr>
+{% for v in data.varer %}<tr><td>{{ v.levvarenr }}</td><td>{{ v.dessin }}</td><td class="lille">{% for a in v.antal %}{{ a[0] or '-' }} {{ a[1] }}: {{ a[2] }}{{ ', ' if not loop.last }}{% endfor %}</td>
+<td class="tal">{{ v.kost_oere|kr2 }}</td><td class="tal">{{ v.salg_oere|kr2 }}{% if v.salg_beregnet %}*{% endif %}</td><td>{{ vg_navn.get(v.varegruppe, '') }}</td></tr>{% endfor %}</table></div>{% endif %}
+</div>
+{% if fk.status in ('laest', 'ny', 'fejl') %}<div class="kort">
+{% if fk.status == 'laest' and fk.dokumenttype == 'faktura' %}<h2>Indlæs som varemodtagelse</h2>
+<form method="post" action="/butiksdata/varemodtagelse/indbakke/{{ fk.id }}/indlaes"><input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="gitter">
+<div><label>Leverandør i DDD</label><select name="levnr" required><option value="">Vælg ...</option>{% for l in leverandoerer %}<option value="{{ l.nr }}" {{ 'selected' if l.nr == fk.levnr }}>{{ l.navn }}</option>{% endfor %}</select></div>
+<div><label>Fakturanr.</label><input name="fakturanr" value="{{ fk.fakturanr }}" maxlength="30" required></div>
+<div><label>Modtagelsesdato</label><input type="date" name="dato" value="{{ fk.dato }}"></div>
+<div><label>Ajourføres på maskine</label><select name="maskine">{% for mk in maskiner %}<option {{ 'selected' if mk.navn == standard_maskine }}>{{ mk.navn }}</option>{% else %}<option>{{ standard_maskine }}</option>{% endfor %}</select></div>
+</div><p><button>Indlæs</button></p>
+<p class="lille">Leverandøren huskes for afsenderadressen, så næste faktura derfra får den sat af sig selv. Linjerne tjekkes på modtagelsen, før de sendes til DDD.</p></form>
+{% elif fk.dokumenttype in ('kreditnota', 'andet') %}<p>Det her er en {{ 'kreditnota' if fk.dokumenttype == 'kreditnota' else 'mail, der ikke er en faktura' }}. Den kan ikke indlæses som varemodtagelse. Slet den, når den er håndteret.</p>{% endif %}
+<div class="linje"><form method="post" action="/butiksdata/varemodtagelse/indbakke/{{ fk.id }}/slet" onsubmit="return confirm('Slet bilaget fra indbakken? Mailen flyttes til Behandlet.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer">Slet</button></form>
+<form method="post" action="/butiksdata/varemodtagelse/indbakke/{{ fk.id }}/laes"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer">Læs igen med AI</button></form></div>
+</div>{% elif fk.status == 'slettet' %}<div class="kort"><form method="post" action="/butiksdata/varemodtagelse/indbakke/{{ fk.id }}/fortryd"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer">Fortryd sletning</button></form></div>{% endif %}
+{% endblock %}

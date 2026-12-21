@@ -13,6 +13,7 @@ from .config import Indstillinger, hent_indstillinger
 from .db import Database
 from .butiksdata import web as butiksdata_web
 from .butiksdata.tjeneste import DddHentning
+from .butiksdata import varemodtagelse_web
 from .rapporter import web as rapporter_web
 from .finans import web as finans_web
 from .finans.el import ElAfregninger
@@ -52,12 +53,25 @@ async def ddd_hentning(app: FastAPI):
         await asyncio.sleep(600)
 
 
+async def faktura_indbakke(app: FastAPI):
+    """Hvert 10. minut: hent nye leverandørfakturaer fra postkassen (kun hvis Microsoft 365 er sat op)."""
+    t = app.state.varemodtagelse
+    while True:
+        if t.indbakke.postkasse.klar:
+            try:
+                await asyncio.to_thread(t.tjek_indbakke)
+            except Exception:  # noqa: BLE001
+                log.exception("Faktura-indbakken fejlede")
+        await asyncio.sleep(600)
+
+
 def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     ind = ind or hent_indstillinger()
 
     @asynccontextmanager
     async def livsforloeb(app: FastAPI):
-        opgaver = [asyncio.create_task(daglig_oprydning(app)), asyncio.create_task(ddd_hentning(app))]
+        opgaver = [asyncio.create_task(daglig_oprydning(app)), asyncio.create_task(ddd_hentning(app)),
+                   asyncio.create_task(faktura_indbakke(app))]
         yield
         for o in opgaver:
             o.cancel()
@@ -70,6 +84,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.state.wallet = Wallet(app.state.klub)
     app.state.el = ElAfregninger(ind.data_dir)
     app.state.ddd = DddHentning(ind)
+    app.state.varemodtagelse = varemodtagelse_web.VaremodtagelseTjeneste(ind)
     billeder.registrer(app)
 
     app.add_middleware(SessionMiddleware, secret_key=ind.secret_key, session_cookie="ls_session",
@@ -103,6 +118,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.include_router(kundeaften.offentlig)  # før kunde.router, så /k/kundeaften ikke opfattes som et token
     app.include_router(kunde.router)
     app.include_router(finans_web.router)
+    app.include_router(varemodtagelse_web.router)  # før /butiksdata, så stierne ikke blandes
     app.include_router(butiksdata_web.router)
     app.include_router(rapporter_web.router)
     return app
