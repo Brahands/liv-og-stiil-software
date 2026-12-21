@@ -254,14 +254,23 @@ async def stamdata(request: Request):
 
 # ---------- faktura-indbakke ----------
 @router.get("/indbakke")
-def indbakke(request: Request, alle: int = 0):
+def indbakke(request: Request, alle: int = 0, valgt: int = 0):
     t = tj(request)
     from .faktura_indbakke import STATUS_TEKST as FS
-    lev = {l["nr"]: l["navn"] for l in t.vm.leverandoerer()}
-    return vis(request, "butiksdata/vm_indbakke.html", fakturaer=t.indbakke.liste(bool(alle)), alle=alle, lev=lev,
+    alle_lev = t.vm.leverandoerer()
+    lev = {l["nr"]: l["navn"] for l in alle_lev}
+    fk = t.indbakke.hent(valgt) if valgt else None
+    fakturaer = t.indbakke.liste(bool(alle))
+    if fk and fk["id"] not in {f["id"] for f in fakturaer} and fk["status"] != "ukendt":
+        fakturaer.insert(0, fk)  # en behandlet faktura, der åbnes fra et link, vises stadig
+    return vis(request, "butiksdata/vm_indbakke.html", fakturaer=fakturaer, alle=alle, lev=lev,
                ukendte=t.indbakke.ukendte(), filter_aktiv=t.indbakke.filter_aktiv, antal_regler=len(t.indbakke.regler()),
                fstatus=FS, status=t.vm.indstilling("indbakke_status"), klar=t.indbakke.postkasse.klar,
-               postkasse=t.indbakke.postkasse.postkasse, mappe=t.indbakke.postkasse.mappe, har_ai=bool(t.ai_noegle))
+               postkasse=t.indbakke.postkasse.postkasse, mappe=t.indbakke.postkasse.mappe, har_ai=bool(t.ai_noegle),
+               fk=fk, data=t.indbakke.til_visning(fk) if fk else None,
+               leverandoerer=[l for l in alle_lev if l["aktiv"] or (fk and l["nr"] == fk["levnr"])],
+               varegrupper=t.vm.varegrupper(), sortimenter=t.vm.sortimenter(), maskiner=t.vm.maskiner(),
+               standard_maskine=STANDARD_MASKINE, standard_faktor=STANDARD_FAKTOR, min_ba=MIN_BRUTTOAVANCE)
 
 
 @router.get("/indbakke/opsaetning")
@@ -293,11 +302,11 @@ async def indbakke_godkend(request: Request, fid: int):
     t = tj(request)
     if not t.vm.leverandoer(levnr):
         besked(request, "Vælg en leverandør.", "fejl")
-        return _tilbage(f"{STI}/indbakke/{fid}")
+        return _vis(fid)
     t.vm.saet_aktiv(levnr, True)
     threading.Thread(target=t.indbakke.godkend_afsender, args=(fid, levnr), daemon=True).start()
     besked(request, "Afsenderen er godkendt for leverandøren, og bilaget læses nu. Opdatér siden om et minut.")
-    return _tilbage(f"{STI}/indbakke/{fid}")
+    return _vis(fid)
 
 
 @router.post("/indbakke/tjek")
@@ -310,16 +319,65 @@ def indbakke_tjek(request: Request):
 
 @router.get("/indbakke/{fid}")
 def indbakke_bilag(request: Request, fid: int):
+    return _tilbage(f"{STI}/indbakke?valgt={fid}#faktura")
+
+
+def _vis(fid: int):
+    return _tilbage(f"{STI}/indbakke?valgt={fid}#faktura")
+
+
+def _laes_rettelser(form) -> tuple[list[dict], str | None]:
+    """Formularen med varerne -> liste til FakturaIndbakke.gem_rettelser."""
+    from .varemodtagelse import oere
+    varer = []
+    try:
+        for i in range(int(form.get("antal_varer") or 0)):
+            p = f"v{i}_"
+            st = [x.strip() for x in str(form.get(p + "str") or "").split("|")]
+            antal = {}
+            for j in range(int(form.get(p + "nf") or 0)):
+                farve = str(form.get(f"{p}f{j}") or "").strip().upper()
+                for k, x in enumerate(st):
+                    v = str(form.get(f"{p}a{j}_{k}") or "").strip()
+                    if v:
+                        antal[(farve, x)] = antal.get((farve, x), 0) + int(v)
+            varer.append({"levvarenr": str(form.get(p + "levvarenr") or ""), "dessin": str(form.get(p + "dessin") or ""),
+                          "kost_oere": oere(form.get(p + "kost")), "salg_oere": oere(form.get(p + "salg")),
+                          "varegruppe": int(form.get(p + "varegruppe") or 0) or None,
+                          "sortiment": int(form.get(p + "sortiment") or 0) or None, "stoerrelser": st, "antal": antal})
+    except (ValueError, Fejl) as e:
+        return [], f"Et tal kunne ikke læses: {e}"
+    return varer, None
+
+
+@router.post("/indbakke/{fid}/gem")
+async def indbakke_gem(request: Request, fid: int):
+    import asyncio
+    form = await request.form()
     t = tj(request)
-    fk = t.indbakke.hent(fid)
-    if not fk:
-        besked(request, "Bilaget findes ikke.", "fejl")
-        return _tilbage(f"{STI}/indbakke")
-    from .faktura_indbakke import STATUS_TEKST as FS
-    data = json.loads(fk["data"]) if fk["data"] else None
-    return vis(request, "butiksdata/vm_bilag.html", fk=fk, data=data, fstatus=FS,
-               leverandoerer=t.vm.leverandoerer(), maskiner=t.vm.maskiner(), standard_maskine=STANDARD_MASKINE,
-               vg_navn={g["nr"]: g["navn"] for g in t.vm.varegrupper()})
+    varer, fejl = _laes_rettelser(form)
+    if fejl:
+        besked(request, fejl, "fejl")
+        return _vis(fid)
+    levnr = int(form.get("levnr") or 0) or None
+    try:
+        from .varemodtagelse import oere
+        t.indbakke.gem_rettelser(fid, levnr, str(form.get("fakturanr") or ""), str(form.get("dato") or ""),
+                                 oere(form.get("fragt")) / 100, varer)
+        if form.get("handling") != "indlaes":
+            besked(request, "Ændringerne er gemt.")
+            return _vis(fid)
+        if not levnr:
+            raise Fejl("Vælg leverandøren i DDD.")
+        mid = await asyncio.to_thread(
+            t.indbakke.indlaes, fid, levnr, str(form.get("fakturanr") or ""), str(form.get("dato") or ""),
+            str(form.get("maskine") or STANDARD_MASKINE), request.state.bruger["navn"])
+    except Fejl as e:
+        besked(request, str(e), "fejl")
+        return _vis(fid)
+    t.vm.saet_aktiv(levnr, True)
+    besked(request, "Fakturaen er indlæst som varemodtagelse. Tjek den, og tryk Send til DDD.")
+    return _tilbage(f"{STI}/{mid}")
 
 
 @router.get("/indbakke/{fid}/pdf")
@@ -344,7 +402,7 @@ async def indbakke_indlaes(request: Request, fid: int):
             request.state.bruger["navn"])
     except Fejl as e:
         besked(request, str(e), "fejl")
-        return _tilbage(f"{STI}/indbakke/{fid}")
+        return _vis(fid)
     t.vm.saet_aktiv(int(form.get("levnr") or 0), True)
     besked(request, "Fakturaen er indlæst som varemodtagelse. Tjek linjerne, og tryk Send til DDD.")
     return _tilbage(f"{STI}/{mid}")
@@ -364,14 +422,14 @@ async def indbakke_slet(request: Request, fid: int):
 def indbakke_fortryd(request: Request, fid: int):
     tj(request).indbakke.fortryd(fid)
     besked(request, "Bilaget er tilbage i indbakken.")
-    return _tilbage(f"{STI}/indbakke/{fid}")
+    return _vis(fid)
 
 
 @router.post("/indbakke/{fid}/laes")
 def indbakke_laes(request: Request, fid: int):
     threading.Thread(target=tj(request).indbakke.laes_igen, args=(fid,), daemon=True).start()
     besked(request, "Bilaget læses igen. Opdatér siden om et minut.")
-    return _tilbage(f"{STI}/indbakke/{fid}")
+    return _vis(fid)
 
 
 @router.get("/{mid}")

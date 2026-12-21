@@ -105,13 +105,16 @@ def laeg_i_modtagelse(vm: Varemodtagelser, mid: int, f: faktura_ai.Faktura) -> t
     linjer = stk = 0
     for v in f.varer:
         fs = vm.forslag(m["levnr"], v.dessin)
-        tjek = "Fra fakturaen: tjek antal og priser" + ("" if fs.get("varegruppe") else ", og varegruppen hvis varen er ny")
+        if v.valgt:  # rettet og gemt på fakturaen: personens valg gælder og huskes
+            vg, so, tjek = v.varegruppe, v.sortiment, "Fra fakturaen (gennemset)"
+        else:
+            vg, so = fs.get("varegruppe") or v.varegruppe, fs.get("sortiment") or v.sortiment
+            tjek = "Fra fakturaen: tjek antal og priser" + ("" if fs.get("varegruppe") else ", og varegruppen hvis varen er ny")
         try:
             linjer += vm.tilfoej_linjer(
                 mid, levvarenr=v.levvarenr, dessin=v.dessin, farver=[], stoerrelser=[], antal=v.antal,
                 kost=f"{v.kost_oere / 100:.2f}", salg=f"{v.salg_oere / 100:.2f}",
-                varegruppe=fs.get("varegruppe") or v.varegruppe, sortiment=fs.get("sortiment") or v.sortiment,
-                husk=False, besked=tjek)
+                varegruppe=vg, sortiment=so, husk=v.valgt, besked=tjek)
             stk += sum(v.antal.values())
         except Fejl as e:
             adv.append(f"{v.levvarenr} {v.dessin}: {e}")
@@ -287,6 +290,48 @@ class FakturaIndbakke:
                       (f.dokumenttype, f.leverandoer, levnr, f.fakturanr, dato_iso(f.dato),
                        sum(sum(v.antal.values()) for v in f.varer), json.dumps(faktura_ai.til_json(f), ensure_ascii=False),
                        fid))
+
+    def til_visning(self, fk: dict) -> dict | None:
+        """Fakturaens data til siden: hver vare med farver x størrelser og forslag til varegruppe."""
+        if not fk or not fk["data"]:
+            return None
+        d = json.loads(fk["data"])
+        for v in d["varer"]:
+            st = list(v.get("stoerrelser") or []) or list(dict.fromkeys(a[1] for a in v["antal"]))
+            for a in v["antal"]:
+                if a[1] not in st:
+                    st.append(a[1])
+            farver = list(dict.fromkeys(a[0] for a in v["antal"])) or [""]
+            ant = {(a[0], a[1]): a[2] for a in v["antal"]}
+            v["str_liste"], v["farve_liste"] = faktura_ai.sorter_stoerrelser(st), farver
+            st = v["str_liste"]
+            v["gitter"] = [[ant.get((f, x), 0) for x in st] for f in farver]
+            if not v.get("valgt") and fk["levnr"]:
+                fs = self.vm.forslag(fk["levnr"], v["dessin"])
+                v["varegruppe"] = fs.get("varegruppe") or v["varegruppe"]
+                v["sortiment"] = fs.get("sortiment") or v["sortiment"]
+        return d
+
+    def gem_rettelser(self, fid: int, levnr: int | None, fakturanr: str, dato: str, fragt: float,
+                      varer: list[dict]) -> None:
+        """Rettelser fra siden. varer: [{'levvarenr','dessin','kost_oere','salg_oere','varegruppe','sortiment',
+        'stoerrelser': [...], 'antal': {(farve, str): n}}] i samme rækkefølge som fakturaen."""
+        fk = self.hent(fid)
+        if not fk or not fk["data"] or fk["status"] not in ("laest",):
+            raise Fejl("Fakturaen kan ikke rettes.")
+        f = faktura_ai.fra_json(json.loads(fk["data"]))
+        nye = []
+        for v in varer:
+            antal = {k: n for k, n in v["antal"].items() if n > 0}
+            if not antal:
+                continue  # en vare uden antal fjernes
+            nye.append(faktura_ai.FakturaVare(v["levvarenr"].strip(), v["dessin"].strip(), v["kost_oere"], v["salg_oere"],
+                                              v["varegruppe"], v["sortiment"], antal, False, True, v["stoerrelser"]))
+        f.varer, f.fakturanr, f.dato, f.fragt = nye, fakturanr.strip() or f.fakturanr, dato or f.dato, fragt
+        with self.db.forbindelse() as c:
+            c.execute("UPDATE faktura SET data=?, levnr=?, fakturanr=?, dato=?, stk=? WHERE id=?",
+                      (json.dumps(faktura_ai.til_json(f), ensure_ascii=False), levnr, f.fakturanr, dato_iso(f.dato),
+                       sum(sum(v.antal.values()) for v in nye), fid))
 
     def laes_igen(self, fid: int) -> None:
         with self.db.forbindelse() as c:

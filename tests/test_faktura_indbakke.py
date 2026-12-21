@@ -144,10 +144,22 @@ def test_siderne(ind, monkeypatch):
         assert c.get(f"/butiksdata/varemodtagelse/indbakke/{fid}/pdf").content == PDF
         r = c.get(f"/butiksdata/varemodtagelse/indbakke/{fid}")
         assert "Indlæs som varemodtagelse" in r.text and "ny bluse" in r.text
-        r = c.post(f"/butiksdata/varemodtagelse/indbakke/{fid}/indlaes", data={
-            "csrf": csrf(r.text), "levnr": "67", "fakturanr": "20556686", "dato": "2026-12-03", "maskine": "Back office Kontor"})
+        assert 'name="v0_kost"' in r.text and "Leverandør i DDD" in r.text and 'class="klik aktiv"' in r.text
+        # ret: navn, varegruppe, salgspris og antal (M tilføjes), og gem
+        felter = {"csrf": csrf(r.text), "levnr": "67", "fakturanr": "20556686", "dato": "2026-12-03", "fragt": "59,00",
+                  "maskine": "Back office Kontor", "antal_varer": "1", "v0_dessin": "nova bluse", "v0_levvarenr": "777",
+                  "v0_varegruppe": "212", "v0_sortiment": "4", "v0_kost": "100,00", "v0_salg": "299,95",
+                  "v0_str": "S|M", "v0_nf": "1", "v0_f0": "black", "v0_a0_0": "2", "v0_a0_1": "3"}
+        r = c.post(f"/butiksdata/varemodtagelse/indbakke/{fid}/gem", data={**felter, "handling": "gem"})
+        assert "Ændringerne er gemt" in r.text and 'value="nova bluse"' in r.text and ib.hent(fid)["stk"] == 5
+        r = c.post(f"/butiksdata/varemodtagelse/indbakke/{fid}/gem", data={**felter, "csrf": csrf(r.text), "handling": "indlaes"})
         assert "Fakturaen er indlæst" in r.text and "b.young · 20556686" in r.text
         assert ib.hent(fid)["behandlet_af"] == "Ansat"
+        mid = ib.hent(fid)["modtagelse_id"]
+        linjer = vm.hent(mid)["linjer"]
+        assert [(l["dessin"], l["farve"], l["stoerrelse"], l["antal"], l["salg_oere"]) for l in linjer] == [
+            ("nova bluse", "BLACK", "S", 2, 29995), ("nova bluse", "BLACK", "M", 3, 29995)]
+        assert vm.forslag(67, "nova bluse")["varegruppe"] == 212  # valgt på fakturaen = huskes
         vm.saet_aktiv(67, True)
         r = c.get("/butiksdata/varemodtagelse/indbakke/opsaetning")
         assert "b.young" in r.text and "Continue" not in r.text  # kun aktive leverandører
