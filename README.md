@@ -89,6 +89,12 @@ Nye farver (også på en vare, der findes) oprettes af robotten: DDD laver farve
 størrelser med EAN. Størrelser uden for sortimentet markeres og tastes manuelt. Sortimenterne i DDD hører
 til varegruppen; vælges et sortiment, der ikke findes for gruppen, stopper robotten med en besked.
 
+**Faktura som PDF**: på en modtagelse kan man vælge leverandørens faktura (også scannede/billed-PDF'er).
+Claude (Anthropic, `ANTHROPIC_API_KEY` i `.env`) læser varenr., navn, farver, antal pr. størrelse, kostpris og
+vejl. udsalgspris og lægger dem som linjer mærket "tjek". Mangler udsalgsprisen, bruges kost x 2,5 (DDD's
+faktor 250). Varegruppen tages fra det, appen har lært af jer, ellers AI'ens forslag (huskes ikke). Fragt og
+andet usikkert vises som advarsler. Intet sendes til DDD, før man trykker Send. PDF'en gemmes i `data/fakturaer`.
+
 ## GDPR
 
 - Kunden giver selv samtykke: via QR-tilmelding med sms-kode, eller via et bekræftelseslink, når personalet opretter dem.

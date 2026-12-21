@@ -159,3 +159,76 @@ def test_find_ean_shopify():
     assert res == {"S": ("5714015477188", "https://shop.dk/products/jessie"),
                    "M": ("5714015477195", "https://shop.dk/products/jessie")}  # 2999 og ugyldige springes over
     assert find_ean("Continue Jessie stripe", "15407", "Lime", ["S"], ["shop.dk"], hent=sider.get) == {}
+
+
+def test_faktura_tilpas():
+    from src.butiksdata.faktura_ai import tilpas
+    svar = {"leverandoer": "Continue", "fakturanr": "39103", "dato": "01-12-2026", "valuta": "DKK", "fragt": 59,
+            "advarsler": [], "varer": [
+                {"varenr": "15407", "navn": "Jessie stripe skjorte", "kost": 220, "rrp": 599, "varegruppe_nr": 999,
+                 "sortiment_nr": 4, "farver": [{"farve": "Sand w Black stripe", "antal": [
+                     {"str": "s", "antal": 2}, {"str": "M", "antal": 3}, {"str": "XL", "antal": 0}]}]},
+                {"varenr": "200", "navn": "taske", "kost": 99.5, "rrp": 0, "varegruppe_nr": 212, "sortiment_nr": 0,
+                 "farver": [{"farve": "", "antal": [{"str": "", "antal": 1}]}]},
+                {"varenr": "300", "navn": "tom", "kost": 1, "rrp": 1, "varegruppe_nr": 0, "sortiment_nr": 0,
+                 "farver": []}]}
+    f = tilpas(svar, {212}, {4})
+    assert [v.levvarenr for v in f.varer] == ["15407", "200"]
+    j = f.varer[0]
+    assert j.dessin == "jessie stripe skjorte" and j.kost_oere == 22000 and j.salg_oere == 59900
+    assert j.varegruppe is None and j.sortiment == 4  # ukendt varegruppe droppes
+    assert j.antal == {("SAND W BLACK STRIPE", "S"): 2, ("SAND W BLACK STRIPE", "M"): 3}
+    t = f.varer[1]
+    assert t.salg_beregnet and t.salg_oere == 24900 and t.varegruppe == 212  # 99,50 x 2,5 = 248,75 -> 249
+    assert any("Fragt 59,00" in a for a in f.advarsler) and any("gange 2,5" in a for a in f.advarsler)
+    assert any("EUR" in a for a in tilpas({**svar, "valuta": "eur"}, set(), set()).advarsler)
+
+
+def test_faktura_upload(ind, monkeypatch):
+    from src.app import lav_app
+    from src.butiksdata import faktura_ai
+    from src.butiksdata.faktura_ai import tilpas
+    kald = {}
+
+    def falsk_laes(pdf, noegle, varegrupper, sortimenter):
+        kald["pdf"], kald["noegle"] = pdf, noegle
+        return tilpas({"leverandoer": "b.young", "fakturanr": "F10", "dato": "", "valuta": "DKK", "fragt": 0,
+                       "advarsler": ["Svært at læse antal i M"], "varer": [
+                           {"varenr": "777", "navn": "ny bluse", "kost": 100, "rrp": 299, "varegruppe_nr": 212,
+                            "sortiment_nr": 4, "farver": [{"farve": "black", "antal": [{"str": "S", "antal": 2}]}]}]},
+                      {212}, {4})
+    monkeypatch.setattr(faktura_ai, "laes", falsk_laes)
+    app = lav_app(ind)
+    t = app.state.varemodtagelse
+    t.ai_noegle = "sk-ant-test"
+    t.robot = FalskRobot()
+    t.opdater_stamdata()
+    t.vm.saet_aktiv(67, True)
+    mid = t.vm.ny(67, "F9", "2026-12-21", "test")
+    app.state.brugere.opret("ansat", "Ansat", "personale", "hemmeligt-kodeord")
+
+    def csrf(html):
+        return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+    with TestClient(app) as c:
+        r = c.get("/butiksdata/varemodtagelse")
+        r = c.post("/login", data={"csrf": csrf(r.text), "brugernavn": "ansat", "kodeord": "hemmeligt-kodeord",
+                                   "videre": f"/butiksdata/varemodtagelse/{mid}"})
+        assert "Læs fakturaen" in r.text
+        r = c.post(f"/butiksdata/varemodtagelse/{mid}/faktura", data={"csrf": csrf(r.text)},
+                   files={"pdf": ("ikke.txt", b"hej", "text/plain")})
+        assert "som PDF-fil" in r.text
+        r = c.post(f"/butiksdata/varemodtagelse/{mid}/faktura", data={"csrf": csrf(r.text)},
+                   files={"pdf": ("f10.pdf", b"%PDF-1.4 test", "application/pdf")})
+        for _ in range(50):
+            if not t.faktura_info(mid)["laeser"]:
+                break
+            time.sleep(0.05)
+        r = c.get(f"/butiksdata/varemodtagelse/{mid}")
+        assert kald == {"pdf": b"%PDF-1.4 test", "noegle": "sk-ant-test"}
+        assert "1 varer, 1 linjer, 2 stk." in r.text and "Svært at læse" in r.text
+        assert "PDF&#39;en er F10" in r.text or "PDF'en er F10" in r.text
+        assert "Fra fakturaen: tjek" in r.text
+    linje = t.vm.hent(mid)["linjer"][0]
+    assert (linje["levvarenr"], linje["farve"], linje["antal"], linje["varegruppe"]) == ("777", "BLACK", 2, 212)
+    assert t.vm.forslag(67, "ny bluse")["varegruppe"] is None  # AI-forslag huskes ikke
+    assert (ind.data_dir / "fakturaer" / f"{mid}.pdf").exists()

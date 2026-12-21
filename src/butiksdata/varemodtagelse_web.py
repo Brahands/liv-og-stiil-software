@@ -3,8 +3,10 @@ Robotten kører i baggrunden på MSI'en; siden viser status, mens den arbejder."
 from __future__ import annotations
 
 import logging
+import json
 import threading
 from datetime import date, datetime
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
@@ -29,6 +31,9 @@ class VaremodtagelseTjeneste:
         self.vm = vm or Varemodtagelser(ind.data_dir)
         self.robot = robot or VareRobot(ind.ddd_chrome_profil, ind.ddd_butik_id, bruger=ind.ddd_bruger, kode=ind.ddd_kode)
         self.arbejder = threading.Lock()
+        self.ai_noegle = ind.anthropic_noegle
+        self.faktura_mappe = Path(ind.data_dir) / "fakturaer"
+        self.laeser: set[int] = set()  # modtagelser, hvis faktura AI'en læser lige nu
 
     def _i_baggrund(self, fn) -> bool:
         if not self.arbejder.acquire(blocking=False):
@@ -91,6 +96,59 @@ class VaremodtagelseTjeneste:
             self.vm.saet_ean(mid, fundet)
         return (f"Fandt EAN til {len(fundet)} linje(r)." if fundet else "Fandt ingen EAN-numre.") + \
             (" Tjek kilden, før du sender." if fundet else "") if varer else "Alle linjer har allerede EAN."
+
+    # ---------- faktura (PDF) ----------
+    def faktura_info(self, mid: int) -> dict:
+        t = self.vm.indstilling(f"faktura_{mid}")
+        d = json.loads(t) if t else {}
+        d["laeser"] = mid in self.laeser
+        return d
+
+    def start_faktura(self, mid: int, pdf: bytes, filnavn: str) -> None:
+        if mid in self.laeser:
+            raise Fejl("Fakturaen bliver allerede læst.")
+        self.vm._kan_rettes(mid)
+        self.faktura_mappe.mkdir(parents=True, exist_ok=True)
+        (self.faktura_mappe / f"{mid}.pdf").write_bytes(pdf)
+        self.laeser.add(mid)
+        self.vm.gem_indstilling(f"faktura_{mid}", json.dumps({"fil": filnavn, "status": "Læser fakturaen ..."}))
+        threading.Thread(target=self.laes_faktura, args=(mid, pdf, filnavn), daemon=True).start()
+
+    def laes_faktura(self, mid: int, pdf: bytes, filnavn: str) -> None:
+        """Læser PDF'en med AI og lægger varerne som linjer, der skal tjekkes, før de sendes til DDD."""
+        from .faktura_ai import AiFejl, laes
+        info: dict = {"fil": filnavn}
+        try:
+            f = laes(pdf, self.ai_noegle, self.vm.varegrupper(), self.vm.sortimenter())
+            m = self.vm.hent(mid)
+            adv = list(f.advarsler)
+            if f.fakturanr and f.fakturanr.strip().lower() != (m["fakturanr"] or "").strip().lower():
+                adv.insert(0, f"Fakturanummeret på PDF'en er {f.fakturanr}, men modtagelsen hedder {m['fakturanr']}.")
+            linjer = stk = 0
+            for v in f.varer:
+                fs = self.vm.forslag(m["levnr"], v.dessin)
+                vg = fs.get("varegruppe") or v.varegruppe
+                so = fs.get("sortiment") or v.sortiment
+                tjek = "Fra fakturaen: tjek antal og priser" + ("" if fs.get("varegruppe") else
+                                                               ", og varegruppen hvis varen er ny")
+                try:
+                    linjer += self.vm.tilfoej_linjer(
+                        mid, levvarenr=v.levvarenr, dessin=v.dessin, farver=[], stoerrelser=[], antal=v.antal,
+                        kost=f"{v.kost_oere / 100:.2f}", salg=f"{v.salg_oere / 100:.2f}", varegruppe=vg,
+                        sortiment=so, husk=False, besked=tjek)
+                    stk += sum(v.antal.values())
+                except Fejl as e:
+                    adv.append(f"{v.levvarenr} {v.dessin}: {e}")
+            info.update(status=f"Læst: {len(f.varer)} varer, {linjer} linjer, {stk} stk. "
+                               f"({f.leverandoer} faktura {f.fakturanr} {f.dato}).", advarsler=adv)
+        except (AiFejl, Fejl) as e:
+            info.update(status=f"Fejl: {e}", fejl=True)
+        except Exception as e:  # noqa: BLE001
+            log.exception("Fakturalæsning %s fejlede", mid)
+            info.update(status=f"Uventet fejl: {e}", fejl=True)
+        finally:
+            self.vm.gem_indstilling(f"faktura_{mid}", json.dumps(info, ensure_ascii=False))
+            self.laeser.discard(mid)
 
     # ---------- send ----------
     def send(self, mid: int) -> None:
@@ -201,7 +259,7 @@ def modtagelse(request: Request, mid: int):
         return _tilbage()
     return vis(request, "butiksdata/vm_modtagelse.html", m=m, varer=saml_varer(m["linjer"]) if m["linjer"] else [],
                varegrupper=t.vm.varegrupper(), sortimenter=t.vm.sortimenter(), maskiner=t.vm.maskiner(),
-               status_tekst=STATUS_TEKST, koerer=t.koerer,
+               status_tekst=STATUS_TEKST, koerer=t.koerer, faktura=t.faktura_info(mid), har_ai=bool(t.ai_noegle),
                vg_navn={g["nr"]: g["navn"] for g in t.vm.varegrupper()},
                so_navn={s["nr"]: s["navn"] for s in t.vm.sortimenter()})
 
@@ -236,6 +294,24 @@ async def vare(request: Request, mid: int):
         besked(request, f"{n} linje(r) er lagt i modtagelsen.")
     except Fejl as e:
         besked(request, str(e), "fejl")
+    return _tilbage(f"{STI}/{mid}")
+
+
+@router.post("/{mid}/faktura")
+async def faktura(request: Request, mid: int):
+    form = await request.form()
+    fil = form.get("pdf")
+    data = await fil.read() if fil is not None and hasattr(fil, "read") else b""
+    if not data.startswith(b"%PDF"):
+        besked(request, "Vælg fakturaen som PDF-fil.", "fejl")
+    elif len(data) > 30 * 1024 * 1024:
+        besked(request, "PDF'en er for stor (over 30 MB).", "fejl")
+    else:
+        try:
+            tj(request).start_faktura(mid, data, getattr(fil, "filename", "") or "faktura.pdf")
+            besked(request, "Fakturaen læses nu. Det tager typisk et minut eller to.")
+        except Fejl as e:
+            besked(request, str(e), "fejl")
     return _tilbage(f"{STI}/{mid}")
 
 

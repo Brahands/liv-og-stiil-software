@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block titel %}Varemodtagelse {{ m.fakturanr }} · Butiksdata{% endblock %}
 {% block indhold %}{% set kan_rettes = m.status in ('kladde', 'fejl') %}
-{% if m.status == 'koerer' %}<meta http-equiv="refresh" content="5">{% endif %}
+{% if m.status == 'koerer' or faktura.laeser %}<meta http-equiv="refresh" content="5">{% endif %}
 <div class="undermenu"><a href="/butiksdata/varemodtagelse" class="valgt">Modtagelser</a><a href="/butiksdata/varemodtagelse/leverandoerer">Leverandører</a></div>
 <div class="kort"><h1>{{ m.levnavn or m.levnr }} · {{ m.fakturanr }}</h1>
 <p><span class="maerke {{ 'aktiv' if m.status == 'i_ddd' else 'afventer' }}">{{ status_tekst[m.status] }}</span> Modtagelsesdato {{ m.dato|dkdato }}.</p>
@@ -8,6 +8,15 @@
 <form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/maskine" class="linje"><input type="hidden" name="csrf" value="{{ csrf }}">
 <label style="margin:0;white-space:nowrap">Ajourføres på</label><select name="maskine" {{ 'disabled' if not kan_rettes }}>{% for mk in maskiner %}<option {{ 'selected' if mk.navn == m.maskine }}>{{ mk.navn }}</option>{% else %}<option>{{ m.maskine }}</option>{% endfor %}</select>
 {% if kan_rettes %}<button class="sekundaer">Gem</button>{% endif %}</form></div>
+
+{% if kan_rettes or faktura.status %}<div class="kort"><h2>Faktura (PDF)</h2>
+{% if faktura.status %}<p class="besked {{ 'fejl' if faktura.fejl else '' }}">{{ faktura.fil }}: {{ faktura.status }}</p>
+{% if faktura.advarsler %}<ul class="lille">{% for a in faktura.advarsler %}<li>{{ a }}</li>{% endfor %}</ul>{% endif %}{% endif %}
+{% if kan_rettes and not faktura.laeser %}{% if har_ai %}<form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/faktura" enctype="multipart/form-data" class="linje">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="file" name="pdf" accept="application/pdf,.pdf" required><button class="sekundaer">Læs fakturaen</button></form>
+<p class="lille">AI læser varenr., navn, farver, antal pr. størrelse, kostpris og vejl. udsalgspris og lægger dem som linjer herunder. Tjek dem, før du sender. Intet sendes til DDD, før du trykker Send.</p>
+{% else %}<p class="lille">Fakturalæsning kræver en AI-nøgle: skriv ANTHROPIC_API_KEY=sk-ant-... i .env på MSI'en og genstart appen.</p>{% endif %}{% endif %}
+</div>{% endif %}
 
 <div class="kort"><h2>Varer</h2>
 {% if m.linjer %}<div class="tabelboks"><table><tr><th>Lev. varenr.</th><th>Dessin</th><th>Farve</th><th>Str.</th><th class="tal">Antal</th><th class="tal">Kost</th><th class="tal">Salg</th><th>EAN</th><th>Varegruppe</th><th>Status</th><th></th></tr>

@@ -63,6 +63,7 @@ class Indstillinger:
     advarsel_mail: str
     ddd_bruger: str
     ddd_kode: str
+    anthropic_noegle: str = ""
 
 
 def hent_indstillinger() -> Indstillinger:
@@ -92,4 +93,5 @@ def hent_indstillinger() -> Indstillinger:
         advarsel_mail=e("ADVARSEL_MAIL", ""),
         ddd_bruger=e("DDD_BRUGER", ""),
         ddd_kode=e("DDD_KODE", ""),
+        anthropic_noegle=e("ANTHROPIC_API_KEY", ""),
     )

@@ -304,8 +304,9 @@ class Varemodtagelser:
 
     def tilfoej_linjer(self, mid: int, *, levvarenr: str, dessin: str, farver: list[str], stoerrelser: list[str],
                        antal: dict[tuple[str, str], int], kost: str, salg: str,
-                       varegruppe: int | None, sortiment: int | None) -> int:
-        """Én vare med et antal pr. (farve, størrelse). Tomme antal springes over."""
+                       varegruppe: int | None, sortiment: int | None, husk: bool = True, besked: str = "") -> int:
+        """Én vare med et antal pr. (farve, størrelse). Tomme antal springes over. husk=False for forslag fra
+        fakturalæsningen: kun det, en person selv har valgt, huskes som varegruppe for varetypen."""
         m = self._kan_rettes(mid)
         levvarenr, dessin = levvarenr.strip(), dessin.strip()
         if not levvarenr and not dessin:
@@ -319,9 +320,11 @@ class Varemodtagelser:
         with self.db.transaktion() as c:
             for f, st, a in raekker:
                 c.execute("INSERT INTO linje (modtagelse_id, levvarenr, dessin, farve, stoerrelse, antal, kost_oere, "
-                          "salg_oere, varegruppe, sortiment) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                          (mid, levvarenr, dessin, f.strip(), st.strip(), a, k, s, varegruppe, sortiment))
-        self.husk(m["levnr"], dessin, varegruppe, sortiment)
+                          "salg_oere, varegruppe, sortiment, status, besked) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                          (mid, levvarenr, dessin, f.strip(), st.strip(), a, k, s, varegruppe, sortiment,
+                           "tjek" if besked else "", besked))
+        if husk:
+            self.husk(m["levnr"], dessin, varegruppe, sortiment)
         return len(raekker)
 
     def slet_linje(self, mid: int, lid: int) -> None:
