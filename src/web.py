@@ -1,4 +1,5 @@
 """Fælles web-hjælpere: skabeloner, CSRF-beskyttelse og beskeder til brugeren."""
+import json
 import secrets
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from .db import dansk_tid
 
 skabeloner = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 skabeloner.env.filters["tid"] = dansk_tid
+skabeloner.env.filters["fromjson"] = lambda t: json.loads(t) if t else {}
 skabeloner.env.globals["aktuelt_omraade"] = omraader.aktuelt
 skabeloner.env.globals["menupunkt_valgt"] = omraader.menupunkt_valgt
 skabeloner.env.globals["tilbage"] = omraader.tilbage
