@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block titel %}{{ omraade.navn }} · Liv & Stiil{% endblock %}
+{% block indhold %}
+<h1 class="omraade-titel">{{ omraade.navn }}</h1>
+<div class="omraade-gitter">
+<figure class="omraade-billede"><img src="/static/{{ omraade.billede or 'velkomst.jpg' }}?v=1" alt=""></figure>
+<div class="omraade-knapper">
+{% for u in omraade.undersider %}
+{% if u.href %}<a class="omraade-knap" href="{{ u.href }}"><span class="omraade-knap-navn">{{ u.navn }}</span><span class="omraade-knap-tekst">{{ u.tekst }}</span><span class="omraade-knap-pil" aria-hidden="true">&rarr;</span></a>
+{% else %}<div class="omraade-knap kommer"><span class="omraade-knap-navn">{{ u.navn }}</span><span class="omraade-knap-tekst">{{ u.tekst }}</span><span class="maerke">Kommer snart</span></div>{% endif %}
+{% endfor %}
+</div></div>
+{% endblock %}

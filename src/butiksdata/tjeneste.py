@@ -113,7 +113,7 @@ class DddHentning:
             self.bd.gem_indstilling("advaret_dato", i_dag)
             self.afsender.mail(self.ind.advarsel_mail, "DDD-robotten kunne ikke hente rapporter",
                                f"<p>Robotten i Liv og Stiil Software kunne ikke hente DDD-rapporter i dag.</p>"
-                               f"<p><b>{besked}</b></p><p>Se siden Butiksdata i appen.</p>")
+                               f"<p><b>{besked}</b></p><p>Se siden DDD Retail i appen.</p>")
 
     # ---------- artikelrapporter ----------
     @staticmethod

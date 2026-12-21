@@ -12,7 +12,7 @@ Intern app for Liv & Stiil. Python, FastAPI, SQLite og server-HTML. Mobilvenlig.
 | `src/finans/` | El-afregninger fra Verdo | Første version |
 | `src/butiksdata/` | Dagsrapporter fra DDD Retail, varemodtagelse, robot der taster i DDD | Første version |
 
-Sociale medier, Webshop, Butiksdata og Finans kommer som nye mapper under `src/`.
+Sociale medier og Webshop kommer som nye mapper under `src/`.
 Hvert område har sin egen databasefil i `data/` (fx `loyalitet.db`).
 
 ## Kom i gang på Windows
@@ -44,7 +44,7 @@ Kundesider (offentlige, uden login):
 - `/k/<token>`: kundens egen side med klip, gavekort, valg af beskeder, download af data og slet mig
 - `/g/<token>`: gavekortet som side og PDF
 
-## Butiksdata: DDD-rapporter
+## DDD Retail: rapporter fra kassesystemet
 
 DDD Retail har ingen API for os. Rapporter bestilles i DDD-portalen (kun i Google Chrome), og DDD's
 program SaClient lægger PDF'en i `C:\SaClient\download`. Appen:
@@ -66,7 +66,7 @@ Opsætning på MSI'en (én gang):
 1. Kør `start.bat`, så Playwright bliver installeret. Luk appen igen.
 2. Dobbeltklik `ddd_opsaet.bat`. Log selv ind i DDD i Chrome-vinduet (vælg 180 dage), og luk vinduet.
 3. Dobbeltklik `ddd_test.bat`. Den bestiller gårsdagens finansrapport med synligt vindue.
-4. Start appen, åbn **Butiksdata** og tryk **Slå til**. Sæt evt. `ADVARSEL_MAIL` i `.env`.
+4. Start appen, åbn **DDD Retail** og tryk **Slå til**. Sæt evt. `ADVARSEL_MAIL` i `.env`.
 
 Robotten kender aldrig adgangskoden. Beder DDD om login igen, viser siden en advarsel, og der sendes en mail.
 
