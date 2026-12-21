@@ -7,37 +7,6 @@ Nye undersider tilføjes ved at udvide 'menu' her.
 
 OMRAADER = [
     {
-        "noegle": "liv-og-stiil", "navn": "Liv og Stiil",
-        "tekst": "Det fælles fundament: brugere, varer, kunder og indstillinger.",
-        "start": "/liv-og-stiil", "roller": ("ejer",), "stier": ("/liv-og-stiil", "/brugere", "/indstillinger"),
-        "menu": [("Brugere", "/brugere"), ("Billeder", "/indstillinger/billeder")],
-        "undersider": [
-            {"navn": "Brugere", "tekst": "Opret brugere, og bestem hvad de har adgang til.", "href": "/brugere"},
-            {"navn": "Billeder", "tekst": "Skift billederne på forsiden og på områdernes forsider.",
-             "href": "/indstillinger/billeder"},
-            {"navn": "Integrationer", "tekst": "API-adgange til e-conomic, SUMOshop, DDD, Meta og sms.",
-             "href": None},
-        ],
-    },
-    {
-        "noegle": "sociale-medier", "navn": "Sociale medier",
-        "tekst": "Opslag og stories til Instagram, Facebook, TikTok og Pinterest.",
-        "start": None, "roller": ("ejer", "personale"), "stier": ("/sociale-medier",), "menu": [],
-    },
-    {
-        "noegle": "loyalitet", "navn": "Loyalitet",
-        "tekst": "Kundeklubben: klippekort, gavekort, kundeaftener og beskeder til kunderne.",
-        "start": "/loyalitet", "roller": ("ejer", "personale"), "stier": ("/loyalitet",),
-        "menu": [("Kunder", "/loyalitet"), ("Gavekort", "/loyalitet/gavekort"),
-                 ("Kundeaftener", "/loyalitet/kundeaftener"), ("QR-kode", "/loyalitet/qr"),
-                 ("Udbakke", "/loyalitet/udbakke"), ("Wallet", "/loyalitet/wallet")],
-    },
-    {
-        "noegle": "webshop", "navn": "Webshop",
-        "tekst": "Varer og fokusgrupper på livogstiil.dk.",
-        "start": None, "roller": ("ejer", "personale"), "stier": ("/webshop",), "menu": [],
-    },
-    {
         "noegle": "butiksdata", "navn": "DDD Retail",
         "tekst": "Kassesystemet: daglige salgstal, rapporter og varemodtagelse.",
         "start": "/butiksdata", "roller": ("ejer",), "stier": ("/butiksdata",),
@@ -66,10 +35,41 @@ OMRAADER = [
         ],
     },
     {
+        "noegle": "loyalitet", "navn": "Loyalitet",
+        "tekst": "Kundeklubben: klippekort, gavekort, kundeaftener og beskeder til kunderne.",
+        "start": "/loyalitet", "roller": ("ejer", "personale"), "stier": ("/loyalitet",),
+        "menu": [("Kunder", "/loyalitet"), ("Gavekort", "/loyalitet/gavekort"),
+                 ("Kundeaftener", "/loyalitet/kundeaftener"), ("QR-kode", "/loyalitet/qr"),
+                 ("Udbakke", "/loyalitet/udbakke"), ("Wallet", "/loyalitet/wallet")],
+    },
+    {
+        "noegle": "sociale-medier", "navn": "Sociale medier",
+        "tekst": "Opslag og stories til Instagram, Facebook, TikTok og Pinterest.",
+        "start": None, "roller": ("ejer", "personale"), "stier": ("/sociale-medier",), "menu": [],
+    },
+    {
+        "noegle": "webshop", "navn": "Webshop",
+        "tekst": "Varer og fokusgrupper på livogstiil.dk.",
+        "start": None, "roller": ("ejer", "personale"), "stier": ("/webshop",), "menu": [],
+    },
+    {
         "noegle": "finans", "navn": "Finans",
         "tekst": "Fakturaer, el-afregninger, kontoudtog og bogføring. Kun for ejere.",
         "start": "/finans/el", "roller": ("ejer",), "stier": ("/finans",),
         "menu": [("El (Verdo)", "/finans/el"), ("Konti og målere", "/finans/el-indstillinger")],
+    },
+    {
+        "noegle": "liv-og-stiil", "navn": "Liv og Stiil",
+        "tekst": "Det fælles fundament: brugere, varer, kunder og indstillinger.",
+        "start": "/liv-og-stiil", "roller": ("ejer",), "stier": ("/liv-og-stiil", "/brugere", "/indstillinger"),
+        "menu": [("Brugere", "/brugere"), ("Billeder", "/indstillinger/billeder")],
+        "undersider": [
+            {"navn": "Brugere", "tekst": "Opret brugere, og bestem hvad de har adgang til.", "href": "/brugere"},
+            {"navn": "Billeder", "tekst": "Skift billederne på forsiden og på områdernes forsider.",
+             "href": "/indstillinger/billeder"},
+            {"navn": "Integrationer", "tekst": "API-adgange til e-conomic, SUMOshop, DDD, Meta og sms.",
+             "href": None},
+        ],
     },
 ]
 
