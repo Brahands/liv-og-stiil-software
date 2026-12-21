@@ -53,12 +53,25 @@ async def ddd_hentning(app: FastAPI):
         await asyncio.sleep(600)
 
 
+async def faktura_indbakke(app: FastAPI):
+    """Hvert 10. minut: hent nye leverandørfakturaer fra postkassen (kun hvis Microsoft 365 er sat op)."""
+    t = app.state.varemodtagelse
+    while True:
+        if t.indbakke.postkasse.klar:
+            try:
+                await asyncio.to_thread(t.tjek_indbakke)
+            except Exception:  # noqa: BLE001
+                log.exception("Faktura-indbakken fejlede")
+        await asyncio.sleep(600)
+
+
 def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     ind = ind or hent_indstillinger()
 
     @asynccontextmanager
     async def livsforloeb(app: FastAPI):
-        opgaver = [asyncio.create_task(daglig_oprydning(app)), asyncio.create_task(ddd_hentning(app))]
+        opgaver = [asyncio.create_task(daglig_oprydning(app)), asyncio.create_task(ddd_hentning(app)),
+                   asyncio.create_task(faktura_indbakke(app))]
         yield
         for o in opgaver:
             o.cancel()

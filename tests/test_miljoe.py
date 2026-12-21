@@ -12,7 +12,7 @@ from src.config import hent_indstillinger
 
 @pytest.fixture
 def test_ind(tmp_path, monkeypatch):
-    for n in ("TESTTILSTAND", "DDD_KASSEBILAG", "SACLIENT_MAPPE", "DDD_I_TEST"):
+    for n in ("TESTTILSTAND", "DDD_KASSEBILAG", "SACLIENT_MAPPE", "DDD_I_TEST", "FAKTURA_POSTKASSE"):
         monkeypatch.delenv(n, raising=False)
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("BASE_URL", "http://test")
@@ -24,6 +24,7 @@ def test_ind(tmp_path, monkeypatch):
 def test_testmiljoe_sender_aldrig_og_bruger_ikke_produktionens_mapper(test_ind):
     assert test_ind.er_test and test_ind.testtilstand
     assert test_ind.ddd_kassebilag is None and test_ind.saclient_mappe is None
+    assert test_ind.faktura_postkasse == ""  # fakturamails i info@ er produktionens
 
 
 def test_produktion_er_standard(tmp_path, monkeypatch):

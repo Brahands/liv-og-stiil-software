@@ -66,6 +66,8 @@ class Indstillinger:
     ddd_bruger: str
     ddd_kode: str
     anthropic_noegle: str = ""
+    faktura_postkasse: str = ""
+    faktura_mappe: str = "Faktura"
     miljoe: str = "produktion"   # "test" eller "produktion" (MILJOE i .env)
     ddd_i_test: bool = False     # DDD_I_TEST=1: robotten må arbejde i DDD fra testmiljøet
 
@@ -107,6 +109,9 @@ def hent_indstillinger() -> Indstillinger:
         ddd_bruger=e("DDD_BRUGER", ""),
         ddd_kode=e("DDD_KODE", ""),
         anthropic_noegle=e("ANTHROPIC_API_KEY", ""),
+        # Test henter aldrig fakturaer fra den rigtige postkasse (den ville flytte mailene til Behandlet for produktionen)
+        faktura_postkasse=e("FAKTURA_POSTKASSE", "" if miljoe == "test" else e("MAIL_FRA", "info@livogstiil.dk")),
+        faktura_mappe=e("FAKTURA_MAPPE", "Faktura"),
         miljoe=miljoe,
         ddd_i_test=e("DDD_I_TEST", "0") == "1",
     )

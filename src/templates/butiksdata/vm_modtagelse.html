@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block titel %}Varemodtagelse {{ m.fakturanr }} · Butiksdata{% endblock %}
 {% block indhold %}{% set kan_rettes = m.status in ('kladde', 'fejl') %}
 {% if m.status == 'koerer' or faktura.laeser %}<meta http-equiv="refresh" content="5">{% endif %}
-<div class="undermenu"><a href="/butiksdata/varemodtagelse" class="valgt">Modtagelser</a><a href="/butiksdata/varemodtagelse/leverandoerer">Leverandører</a></div>
+<div class="undermenu"><a href="/butiksdata/varemodtagelse" class="valgt">Modtagelser</a><a href="/butiksdata/varemodtagelse/indbakke">Faktura-indbakke</a><a href="/butiksdata/varemodtagelse/leverandoerer">Leverandører</a></div>
 <div class="kort"><h1>{{ m.levnavn or m.levnr }} · {{ m.fakturanr }}</h1>
 <p><span class="maerke {{ 'aktiv' if m.status == 'i_ddd' else 'afventer' }}">{{ status_tekst[m.status] }}</span> Modtagelsesdato {{ m.dato|dkdato }}.</p>
 {% if m.besked %}<p class="besked {{ 'fejl' if m.status == 'fejl' else '' }}">{{ m.besked }}</p>{% endif %}

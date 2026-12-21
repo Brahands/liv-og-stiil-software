@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block titel %}Varemodtagelse · Butiksdata{% endblock %}
 {% block indhold %}
-<div class="undermenu"><a href="/butiksdata/varemodtagelse" class="valgt">Modtagelser</a><a href="/butiksdata/varemodtagelse/leverandoerer">Leverandører</a></div>
+<div class="undermenu"><a href="/butiksdata/varemodtagelse" class="valgt">Modtagelser</a><a href="/butiksdata/varemodtagelse/indbakke">Faktura-indbakke</a><a href="/butiksdata/varemodtagelse/leverandoerer">Leverandører</a></div>
 <div class="kort"><h1>Ny varemodtagelse</h1>
 <p>Appen taster varerne ind i DDD's varemodtagelseskladde og opretter nye varer. Du ajourfører selv kladden i DDD på den valgte maskine.</p>
 {% if not leverandoerer %}<p class="besked advarsel">Der er ingen aktive leverandører endnu. Gå til <a href="/butiksdata/varemodtagelse/leverandoerer">Leverandører</a>, hent listen fra DDD, og vælg dem, I handler med.</p>{% endif %}

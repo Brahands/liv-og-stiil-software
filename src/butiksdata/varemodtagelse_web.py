@@ -17,7 +17,7 @@ from ..liv_og_stiil.brugere import kraev_rolle
 from ..web import besked, tjek_csrf, vis
 from .robot import LoginKraevet, RobotFejl
 from .vare_robot import VareResultat, VareRobot
-from .varemodtagelse import STATUS_TEKST, Fejl, Varemodtagelser, kr_tekst, saml_varer
+from .varemodtagelse import STANDARD_MASKINE, STATUS_TEKST, Fejl, Varemodtagelser, kr_tekst, saml_varer
 
 log = logging.getLogger(__name__)
 
@@ -38,6 +38,12 @@ class VaremodtagelseTjeneste:
         self.ai_noegle = ind.anthropic_noegle
         self.faktura_mappe = Path(ind.data_dir) / "fakturaer"
         self.laeser: set[int] = set()  # modtagelser, hvis faktura AI'en læser lige nu
+        from ..integrationer.postkasse import Postkasse
+        from .faktura_indbakke import FakturaIndbakke
+        self.indbakke = FakturaIndbakke(self.vm, ind.data_dir, Postkasse(
+            ind.graph_tenant_id, ind.graph_client_id, ind.graph_client_secret, ind.faktura_postkasse,
+            ind.faktura_mappe), ind.anthropic_noegle)
+        self.indbakke_laas = threading.Lock()
 
     def _i_baggrund(self, fn) -> bool:
         if not self.arbejder.acquire(blocking=False):
@@ -124,25 +130,8 @@ class VaremodtagelseTjeneste:
         info: dict = {"fil": filnavn}
         try:
             f = laes(pdf, self.ai_noegle, self.vm.varegrupper(), self.vm.sortimenter())
-            m = self.vm.hent(mid)
-            adv = list(f.advarsler)
-            if f.fakturanr and f.fakturanr.strip().lower() != (m["fakturanr"] or "").strip().lower():
-                adv.insert(0, f"Fakturanummeret på PDF'en er {f.fakturanr}, men modtagelsen hedder {m['fakturanr']}.")
-            linjer = stk = 0
-            for v in f.varer:
-                fs = self.vm.forslag(m["levnr"], v.dessin)
-                vg = fs.get("varegruppe") or v.varegruppe
-                so = fs.get("sortiment") or v.sortiment
-                tjek = "Fra fakturaen: tjek antal og priser" + ("" if fs.get("varegruppe") else
-                                                               ", og varegruppen hvis varen er ny")
-                try:
-                    linjer += self.vm.tilfoej_linjer(
-                        mid, levvarenr=v.levvarenr, dessin=v.dessin, farver=[], stoerrelser=[], antal=v.antal,
-                        kost=f"{v.kost_oere / 100:.2f}", salg=f"{v.salg_oere / 100:.2f}", varegruppe=vg,
-                        sortiment=so, husk=False, besked=tjek)
-                    stk += sum(v.antal.values())
-                except Fejl as e:
-                    adv.append(f"{v.levvarenr} {v.dessin}: {e}")
+            from .faktura_indbakke import laeg_i_modtagelse
+            linjer, stk, adv = laeg_i_modtagelse(self.vm, mid, f)
             info.update(status=f"Læst: {len(f.varer)} varer, {linjer} linjer, {stk} stk. "
                                f"({f.leverandoer} faktura {f.fakturanr} {f.dato}).", advarsler=adv)
         except (AiFejl, Fejl) as e:
@@ -153,6 +142,15 @@ class VaremodtagelseTjeneste:
         finally:
             self.vm.gem_indstilling(f"faktura_{mid}", json.dumps(info, ensure_ascii=False))
             self.laeser.discard(mid)
+
+    # ---------- faktura-indbakke ----------
+    def tjek_indbakke(self) -> str:
+        if not self.indbakke_laas.acquire(blocking=False):
+            return "Indbakken bliver allerede tjekket."
+        try:
+            return self.indbakke.hent_nye()
+        finally:
+            self.indbakke_laas.release()
 
     # ---------- send ----------
     def send(self, mid: int) -> None:
@@ -252,6 +250,91 @@ async def stamdata(request: Request):
     else:
         besked(request, "Robotten arbejder allerede. Prøv igen om lidt.", "fejl")
     return _tilbage(f"{STI}/leverandoerer")
+
+
+# ---------- faktura-indbakke ----------
+@router.get("/indbakke")
+def indbakke(request: Request, alle: int = 0):
+    t = tj(request)
+    from .faktura_indbakke import STATUS_TEKST as FS
+    lev = {l["nr"]: l["navn"] for l in t.vm.leverandoerer()}
+    return vis(request, "butiksdata/vm_indbakke.html", fakturaer=t.indbakke.liste(bool(alle)), alle=alle, lev=lev,
+               fstatus=FS, status=t.vm.indstilling("indbakke_status"), klar=t.indbakke.postkasse.klar,
+               postkasse=t.indbakke.postkasse.postkasse, mappe=t.indbakke.postkasse.mappe, har_ai=bool(t.ai_noegle))
+
+
+@router.post("/indbakke/tjek")
+def indbakke_tjek(request: Request):
+    t = tj(request)
+    threading.Thread(target=t.tjek_indbakke, daemon=True).start()
+    besked(request, "Postkassen tjekkes nu. Opdatér siden om lidt.")
+    return _tilbage(f"{STI}/indbakke")
+
+
+@router.get("/indbakke/{fid}")
+def indbakke_bilag(request: Request, fid: int):
+    t = tj(request)
+    fk = t.indbakke.hent(fid)
+    if not fk:
+        besked(request, "Bilaget findes ikke.", "fejl")
+        return _tilbage(f"{STI}/indbakke")
+    from .faktura_indbakke import STATUS_TEKST as FS
+    data = json.loads(fk["data"]) if fk["data"] else None
+    return vis(request, "butiksdata/vm_bilag.html", fk=fk, data=data, fstatus=FS,
+               leverandoerer=t.vm.leverandoerer(), maskiner=t.vm.maskiner(), standard_maskine=STANDARD_MASKINE,
+               vg_navn={g["nr"]: g["navn"] for g in t.vm.varegrupper()})
+
+
+@router.get("/indbakke/{fid}/pdf")
+def indbakke_pdf(request: Request, fid: int):
+    from fastapi.responses import Response
+    data = tj(request).indbakke.pdf(fid)
+    if not data:
+        besked(request, "PDF'en findes ikke.", "fejl")
+        return _tilbage(f"{STI}/indbakke")
+    return Response(data, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{fid}.pdf"'})
+
+
+@router.post("/indbakke/{fid}/indlaes")
+async def indbakke_indlaes(request: Request, fid: int):
+    form = await request.form()
+    t = tj(request)
+    try:
+        import asyncio
+        mid = await asyncio.to_thread(
+            t.indbakke.indlaes, fid, int(form.get("levnr") or 0), str(form.get("fakturanr") or ""),
+            str(form.get("dato") or ""), str(form.get("maskine") or STANDARD_MASKINE),
+            request.state.bruger["navn"])
+    except Fejl as e:
+        besked(request, str(e), "fejl")
+        return _tilbage(f"{STI}/indbakke/{fid}")
+    t.vm.saet_aktiv(int(form.get("levnr") or 0), True)
+    besked(request, "Fakturaen er indlæst som varemodtagelse. Tjek linjerne, og tryk Send til DDD.")
+    return _tilbage(f"{STI}/{mid}")
+
+
+@router.post("/indbakke/{fid}/slet")
+async def indbakke_slet(request: Request, fid: int):
+    import asyncio
+    t = tj(request)
+    await asyncio.to_thread(t.indbakke.slet, fid,
+                            request.state.bruger["navn"])
+    besked(request, "Bilaget er slettet fra indbakken.")
+    return _tilbage(f"{STI}/indbakke")
+
+
+@router.post("/indbakke/{fid}/fortryd")
+def indbakke_fortryd(request: Request, fid: int):
+    tj(request).indbakke.fortryd(fid)
+    besked(request, "Bilaget er tilbage i indbakken.")
+    return _tilbage(f"{STI}/indbakke/{fid}")
+
+
+@router.post("/indbakke/{fid}/laes")
+def indbakke_laes(request: Request, fid: int):
+    threading.Thread(target=tj(request).indbakke.laes_igen, args=(fid,), daemon=True).start()
+    besked(request, "Bilaget læses igen. Opdatér siden om et minut.")
+    return _tilbage(f"{STI}/indbakke/{fid}")
 
 
 @router.get("/{mid}")

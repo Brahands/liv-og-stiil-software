@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-from scripts.udgiv import STANDARD_TEST, ROD, env, git
+from scripts.udgiv import REPO_URL, STANDARD_TEST, ROD, env, git
 
 TEST_ADRESSE = "https://ls-test.closio.cloud"
 
@@ -19,9 +19,8 @@ def main() -> None:
     if not (test / ".git").exists():
         if test.exists() and any(test.iterdir()):
             raise SystemExit(f"{test} findes allerede og er ikke tom. Ryd den eller vælg en anden mappe.")
-        git(ROD, "fetch", "origin", "main")
-        git(Path.cwd(), "clone", git(ROD, "remote", "get-url", "origin"), str(test), fang=False)
-        git(test, "checkout", "--detach", "origin/main")
+        git(Path.cwd(), "clone", os.environ.get("REPO_URL", REPO_URL), str(test), fang=False)
+        git(test, "checkout", "-q", "--detach", "origin/main")
     fil = test / ".env"
     if fil.exists():
         print(f"{fil} findes allerede og er ikke ændret.")

@@ -66,3 +66,13 @@ def test_udgiv_naegter_i_testmappen(miljoer):
     _, _, test, _ = miljoer
     with pytest.raises(SystemExit, match="testmiljøet"):
         udgiv.udgiv(test, test)
+
+
+def test_produktion_uden_git_bliver_klon_ved_foerste_udgivelse(tmp_path, miljoer):
+    origin, prod, test, _ = miljoer
+    import shutil
+    shutil.rmtree(prod / ".git")
+    (prod / "a.txt").write_text("kopieret i hånden")
+    udgiv.udgiv(prod, test)  # samme commit som test: intet skiftes, men mappen er nu en klon
+    assert (prod / ".git").exists() and (prod / "a.txt").read_text() == "kopieret i hånden"
+    assert (prod / "data" / "loyalitet.db").exists() and (prod / ".env").exists()

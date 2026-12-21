@@ -23,6 +23,7 @@ from pathlib import Path
 ROD = Path(__file__).resolve().parent.parent
 STANDARD_TEST = Path(r"C:\Udvikling\liv-og-stiil-test")
 STANDARD_PROD = Path(r"C:\Udvikling\liv-og-stiil-software")
+REPO_URL = "https://github.com/Brahands/liv-og-stiil-software.git"
 
 
 def env(mappe: Path) -> dict[str, str]:
@@ -69,9 +70,10 @@ def stop(mappe: Path, port: int) -> None:
 
 
 def start(mappe: Path, port: int) -> None:
-    """Starter appen igen. Er der en Windows-opgave (APP_OPGAVE i .env), bruges den, ellers start.bat i nyt vindue.
-    Har opgaven selv genstart ved nedbrud, er appen måske allerede oppe igen, så vi venter lidt først."""
-    for _ in range(10):
+    """Starter appen igen. I produktionen holder autostart.bat appen kørende og starter den selv igen
+    ca. 15 sekunder efter, at den er stoppet, så vi venter først på den. Kun hvis intet sker, startes appen
+    med Windows-opgaven i APP_OPGAVE (.env) eller med start.bat i et nyt vindue (testmiljøet)."""
+    for _ in range(45 if (mappe / "autostart.bat").exists() and env(mappe).get("MILJOE", "") != "test" else 3):
         if port_svarer(port):
             return
         time.sleep(1)
@@ -109,6 +111,18 @@ def gendan_databaser(fra: Path, til: Path) -> None:
         (til / db.name).write_bytes(db.read_bytes())
 
 
+def sikr_git(prod: Path, url: str) -> None:
+    """Produktionsmappen var oprindelig kopieret fra GitHub. Gør den til en git-klon uden at røre filerne,
+    så Udgiv.bat kan skifte version. data\\ og .env er ikke i git og bliver aldrig rørt."""
+    if (prod / ".git").exists():
+        return
+    git(prod, "init", "-q")
+    git(prod, "remote", "add", "origin", url)
+    git(prod, "fetch", "-q", "origin", "main")
+    git(prod, "reset", "-q", "--mixed", "origin/main")
+    print(f"{prod} er nu en git-klon (filerne er ikke ændret).")
+
+
 def hent_commit(prod: Path, test: Path, commit: str) -> None:
     """Henter testens version ind i produktionsmappen (fra GitHub, ellers direkte fra testmappen)."""
     git(prod, "fetch", "origin")
@@ -137,6 +151,7 @@ def udgiv(prod: Path, test: Path) -> None:
     if env(prod).get("MILJOE", "").lower() == "test":
         raise SystemExit("Denne mappe er testmiljøet. Kør Udgiv.bat i produktionsmappen.")
     ny_commit, ny_tekst = version(test)
+    sikr_git(prod, git(test, "remote", "get-url", "origin"))
     gammel_commit, gammel_tekst = version(prod)
     if ny_commit == gammel_commit:
         print(f"Produktionen kører allerede den version, der er i test:\n  {ny_tekst}")
@@ -156,7 +171,7 @@ def udgiv(prod: Path, test: Path) -> None:
             {"tid": datetime.now().isoformat(timespec="seconds"), "fra": gammel_commit, "til": ny_commit,
              "databaser": navne}, indent=2), encoding="utf-8")
         hent_commit(prod, test, ny_commit)
-        git(prod, "checkout", "--detach", ny_commit)
+        git(prod, "checkout", "-q", "-f", "--detach", ny_commit)  # -f: filer kopieret ind i hånden overskrives
     finally:
         start(prod, port)
     print(f"\nUdgivet. Produktionen kører nu {ny_tekst}\nSikkerhedskopi af data: {mappe}")
@@ -181,7 +196,7 @@ def fortryd(prod: Path) -> None:
         if data_ogsaa:
             kopier_databaser(data, udg[-1].parent / "foer-fortryd")  # så intet går helt tabt
             gendan_databaser(udg[-1].parent, data)
-        git(prod, "checkout", "--detach", info["fra"])
+        git(prod, "checkout", "-q", "-f", "--detach", info["fra"])
         udg[-1].rename(udg[-1].with_name("fortrudt.json"))
     finally:
         start(prod, port)
