@@ -162,8 +162,8 @@ class DddRobot:
         if menu is None:
             raise RobotFejl("DDD's menu kom ikke frem.")
         if links is None:
-            raise RobotFejl(f"Menupunktet '{tekst}' findes ikke i DDD-menuen for robottens bruger. "
-                            f"Har brugeren adgang til det i DDD (Vedligeholdelse → Systembrugere)?")
+            raise RobotFejl(f"Menupunktet '{tekst}' kom ikke frem i DDD-menuen inden for 20 sekunder. "
+                            f"Robotten prøver igen ved næste kørsel.")
         def menufanen():  # "MENU"-fanen; kun hvis panelet er lukket (ellers lukker klikket det)
             if self._foerste_synlige(menu.get_by_text(gruppe, exact=True)):
                 return menu.locator("a.findes-ikke")

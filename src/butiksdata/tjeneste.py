@@ -197,6 +197,8 @@ class DddHentning:
             log.exception("Scan af SaClient fejlede")
         if not self.robot_til:
             return
+        if self.bd.indstilling("login_mangler") == "1":
+            return  # ingen automatiske loginforsøg, før nogen har trykket "Hent manglende nu" (undgår låst bruger)
         if (n := self.bd.udloeb_gamle(timer=3)):
             self.bd.log("robot", "fejl", f"{n} artikelrapport(er) kom ikke frem inden for 3 timer. De bestilles igen.")
         i_dag = nu.date()
