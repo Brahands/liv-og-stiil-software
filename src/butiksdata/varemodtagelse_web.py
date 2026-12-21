@@ -27,7 +27,7 @@ STI = "/butiksdata/varemodtagelse"
 class VaremodtagelseTjeneste:
     def __init__(self, ind: Indstillinger, vm: Varemodtagelser | None = None, robot: VareRobot | None = None):
         self.vm = vm or Varemodtagelser(ind.data_dir)
-        self.robot = robot or VareRobot(ind.ddd_chrome_profil, ind.ddd_butik_id)
+        self.robot = robot or VareRobot(ind.ddd_chrome_profil, ind.ddd_butik_id, bruger=ind.ddd_bruger, kode=ind.ddd_kode)
         self.arbejder = threading.Lock()
 
     def _i_baggrund(self, fn) -> bool:
