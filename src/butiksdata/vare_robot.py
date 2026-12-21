@@ -69,7 +69,7 @@ class VareRobot(DddRobot):
 
     # ---------- stamdata ----------
     def _liste_fra_menu(self, page, menu: str) -> list[tuple[int, str]]:
-        self._vaelg_menu(page, menu)
+        self._vaelg_menu(page, menu, "Vedligeholdelse")
         page.wait_for_timeout(2500)
         bedst: list[str] = []
         for f in page.frames:
@@ -84,7 +84,7 @@ class VareRobot(DddRobot):
 
     def _maskiner(self, page) -> list[tuple[int, str]]:
         """Maskinerne i Varemodtagelses dropdown 'Maskine som varemodtagelseskladden ønskes behandlet på'."""
-        self._vaelg_menu(page, "Varemodtagelse")
+        self._vaelg_menu(page, "Varemodtagelse", "Lagersystem")
         f = self._vent(page, "Center", "select[name='MASKINVALG']")
         return [(int(v), t) for v, t in f.evaluate(
             "() => [...document.querySelector(\"select[name='MASKINVALG']\").options].map(o => [o.value.trim(), o.text.trim()])")
@@ -109,7 +109,7 @@ class VareRobot(DddRobot):
 
     # ---------- varemodtagelse ----------
     def _aabn_modtagelse(self, page, levnr: int, fakturanr: str, dato: date, maskine: str) -> None:
-        self._vaelg_menu(page, "Varemodtagelse")
+        self._vaelg_menu(page, "Varemodtagelse", "Lagersystem")
         f = self._vent(page, "Center", "input[name='FAKTNR']")
         sel = f.query_selector("form[name='levform'] select:not([name='MASKINVALG'])")
         if sel is None:
