@@ -171,6 +171,11 @@ table.rapport td:nth-child(2){min-width:12rem}
 .varelinje summary::after{content:"▾";color:var(--daempet)}
 .varelinje details[open] summary::after{content:"▴"}
 .varelinje summary:hover{background:var(--offwhite)}
+.varefamilie{background:#EFEEEC;border-radius:8px;padding:.4rem 1rem;margin-bottom:.9rem}
+.varefamilie table{font-size:.92rem}
+.varefamilie th,.varefamilie td{border-color:#DDDBD7}
+.varefamilie tr:last-child td{border-bottom:0}
+.varefamilie p{margin:.3rem 0 .5rem}
 .varelinje b{font-weight:400}
 .varelinje img,.varebillede-tom{width:64px;height:80px;flex:none;object-fit:cover;border-radius:8px;background:var(--offwhite)}
 .varebillede-tom{border:1px dashed var(--sandbeige)}
