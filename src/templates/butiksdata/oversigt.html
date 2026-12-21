@@ -1,0 +1,42 @@
+{% extends "base.html" %}{% block titel %}DDD-rapporter · Butiksdata{% endblock %}
+{% block indhold %}
+<div class="kort"><h1>DDD-rapporter</h1>
+<p>Robotten bestiller hver morgen kl. {{ status.hent_kl }} gårsdagens finansrapport i DDD-portalen. DDD's program SaClient henter PDF'en, og appen gemmer tallene og lægger PDF'en i din bilagsmappe i OneDrive. Rapporter, du selv bestiller i DDD, bliver også gemt.</p>
+{% if status.login_mangler %}<p class="besked advarsel"><b>DDD beder om login.</b> Dobbeltklik <code>ddd_opsaet.bat</code> på MSI'en, log ind, og luk Chrome-vinduet.</p>{% endif %}
+{% if status.sidste_fejl %}<p class="besked advarsel">Sidste fejl ({{ status.sidste_fejl.split('|')[0]|tid }}): {{ status.sidste_fejl.split('|', 1)[1] }}</p>{% endif %}
+<div class="tabelboks"><table>
+<tr><td>Robot</td><td>{% if status.robot_til %}<span class="maerke aktiv">Til</span>{% else %}<span class="maerke afventer">Fra</span>{% endif %}
+<form method="post" action="/butiksdata/robot" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="til" value="{{ '0' if status.robot_til else '1' }}"><button>{{ 'Slå fra' if status.robot_til else 'Slå til' }}</button></form></td></tr>
+<tr><td>SaClient</td><td>{% if status.saclient_findes %}{{ status.saclient }}{% else %}<span class="maerke afventer">Ikke fundet</span> (sæt SACLIENT_MAPPE i .env){% endif %}</td></tr>
+<tr><td>Bilagsmappe</td><td>{% if status.kassebilag_findes %}{{ status.kassebilag }}{% else %}<span class="maerke afventer">Ikke fundet</span> (sæt DDD_KASSEBILAG i .env){% endif %}</td></tr>
+<tr><td>Sidst hentet uden fejl</td><td>{{ status.sidste_ok|tid if status.sidste_ok else "Aldrig" }}</td></tr>
+<tr><td>Dage i databasen</td><td>{{ antal_i_alt }}</td></tr>
+<tr><td>Mangler (seneste 14 dage)</td><td>{% if manglende %}{% for d in manglende %}{{ d|dkdato }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}Ingen{% endif %}</td></tr>
+</table></div>
+<div class="linje">
+<form method="post" action="/butiksdata/hent"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Hent manglende nu</button></form>
+<form method="post" action="/butiksdata/hent" class="linje"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="date" name="dato" required><button>Hent én dag</button></form>
+<form method="post" action="/butiksdata/scan"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Tjek SaClient-mappen</button></form>
+<form method="post" action="/butiksdata/arkiv"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Læs arkivet i OneDrive</button></form>
+</div>
+<p class="lille">Hentning tager ca. ½–1 minut pr. dag, mens siden venter.</p></div>
+
+<div class="kort"><h2>Upload finansrapport</h2>
+<form method="post" action="/butiksdata/upload" enctype="multipart/form-data" class="linje">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="file" name="pdf" accept="application/pdf" multiple required><button>Indlæs</button></form></div>
+
+<div class="kort"><h2>Seneste dage</h2>
+{% if dage %}<div class="tabelboks"><table><tr><th>Dato</th><th class="tal">Netto 2</th><th class="tal">Netto 1</th><th class="tal">Bruttoavance</th><th class="tal">Stk.</th><th>Kilde</th></tr>
+{% for d in dage %}<tr><td>{{ d.dato|dkdato }}</td>
+{% if d.lukket %}<td colspan="4" class="lille">Lukket</td>{% else %}
+<td class="tal">{{ d.netto2_oere|kr2 }}</td><td class="tal">{{ d.netto1_oere|kr2 }}</td><td class="tal">{{ d.bruttoavance_oere|kr2 }}</td><td class="tal">{{ d.antal }}</td>{% endif %}
+<td>{{ d.kilde }}</td></tr>{% endfor %}</table></div>
+<p class="lille">Netto 1 og 2 er inkl. moms. Bruttoavance er ekskl. moms.</p>
+{% else %}<p class="lille">Ingen dage endnu. Tryk "Læs arkivet i OneDrive".</p>{% endif %}</div>
+
+<div class="kort"><h2>Log</h2>
+{% if koersler %}<div class="tabelboks"><table>{% for k in koersler %}<tr><td>{{ k.tid|tid }}</td><td>{{ k.type }}</td>
+<td>{% if k.status == 'ok' %}<span class="maerke aktiv">ok</span>{% else %}<span class="maerke afventer">{{ k.status }}</span>{% endif %}</td><td>{{ k.besked }}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="lille">Intet endnu.</p>{% endif %}</div>
+{% endblock %}

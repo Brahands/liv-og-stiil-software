@@ -1,0 +1,228 @@
+"""Butiksdata: dagsrapporter fra DDD Retail i butiksdata.db, og arkivering af PDF'erne i OneDrive.
+
+Kilder til PDF'er:
+- 'saclient': DDD's lokale program SaClient lægger hver bestilt rapport i C:\\SaClient\\download
+  (fx P750727.pdf) med en lille styrefil i C:\\SaClient\\script (P750727.SCR). Appen kopierer filen,
+  men rører aldrig ved SaClients egne filer, så DDD-portalen virker som før.
+- 'upload': en PDF uploadet på siden Butiksdata.
+- 'arkiv': Brians eksisterende bilag i OneDrive (læses kun, kopieres ikke).
+
+Arkivet i OneDrive følger Brians system:
+  ...\\DdD Kasse bilag\\regnskabsår 2026-2027\\2026-12\\19-12-2026.pdf
+Regnskabsåret går 1/7-30/6. En eksisterende fil overskrives aldrig. Lukkedage (tom rapport) arkiveres ikke.
+"""
+from __future__ import annotations
+
+import logging
+import shutil
+from datetime import date, timedelta
+from pathlib import Path
+
+from ..db import Database, nu_iso
+from .finansrapport import Finansrapport, IkkeFinansrapport, laes_pdf
+
+log = logging.getLogger(__name__)
+
+SKEMA = """
+CREATE TABLE IF NOT EXISTS dagsrapport (
+    dato TEXT PRIMARY KEY,              -- YYYY-MM-DD
+    lukket INTEGER NOT NULL DEFAULT 0,
+    netto1_oere INTEGER NOT NULL DEFAULT 0,
+    netto2_oere INTEGER NOT NULL DEFAULT 0,
+    antal INTEGER NOT NULL DEFAULT 0,
+    vareforbrug_oere INTEGER NOT NULL DEFAULT 0,
+    bruttoavance_oere INTEGER NOT NULL DEFAULT 0,
+    gavekort_udstedt_oere INTEGER NOT NULL DEFAULT 0,
+    gavekort_indloest_oere INTEGER NOT NULL DEFAULT 0,
+    kilde TEXT NOT NULL,                -- saclient / upload / arkiv
+    arkiv_fil TEXT,                     -- stien i OneDrive, hvis filen ligger der
+    opdateret TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS set_fil (
+    noegle TEXT PRIMARY KEY,            -- filnavn|størrelse|ændret, så samme fil kun læses én gang
+    set_tid TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS indstilling (
+    noegle TEXT PRIMARY KEY,
+    vaerdi TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS koersel (
+    id INTEGER PRIMARY KEY,
+    tid TEXT NOT NULL,
+    type TEXT NOT NULL,                 -- robot / saclient / arkiv / upload
+    status TEXT NOT NULL,               -- ok / fejl / login
+    besked TEXT NOT NULL
+);
+"""
+
+
+def regnskabsaar(d: date) -> int:
+    """Startåret for regnskabsåret, som går 1/7-30/6."""
+    return d.year if d.month >= 7 else d.year - 1
+
+
+def arkiv_sti(rod: Path, d: date) -> Path:
+    aar = regnskabsaar(d)
+    return rod / f"regnskabsår {aar}-{aar + 1}" / f"{d:%Y-%m}" / f"{d:%d-%m-%Y}.pdf"
+
+
+class Butiksdata:
+    def __init__(self, data_dir: Path, kassebilag: Path | None, saclient: Path | None):
+        self.db = Database(data_dir / "butiksdata.db", SKEMA)
+        self.kassebilag = kassebilag
+        self.saclient = saclient
+
+    # ---------- indstillinger ----------
+    def indstilling(self, noegle: str, standard: str = "") -> str:
+        with self.db.forbindelse() as c:
+            r = c.execute("SELECT vaerdi FROM indstilling WHERE noegle=?", (noegle,)).fetchone()
+        return r["vaerdi"] if r else standard
+
+    def gem_indstilling(self, noegle: str, vaerdi: str) -> None:
+        with self.db.forbindelse() as c:
+            c.execute("INSERT INTO indstilling (noegle, vaerdi) VALUES (?,?) "
+                      "ON CONFLICT(noegle) DO UPDATE SET vaerdi=excluded.vaerdi", (noegle, vaerdi))
+
+    def rapport(self, d: date):
+        with self.db.forbindelse() as c:
+            return c.execute("SELECT * FROM dagsrapport WHERE dato=?", (d.isoformat(),)).fetchone()
+
+    # ---------- log ----------
+    def log(self, type_: str, status: str, besked: str) -> None:
+        (log.info if status == "ok" else log.warning)("Butiksdata %s %s: %s", type_, status, besked)
+        with self.db.forbindelse() as c:
+            c.execute("INSERT INTO koersel (tid, type, status, besked) VALUES (?,?,?,?)",
+                      (nu_iso(), type_, status, besked))
+            c.execute("DELETE FROM koersel WHERE id NOT IN (SELECT id FROM koersel ORDER BY id DESC LIMIT 300)")
+
+    def koersler(self, antal: int = 30) -> list:
+        with self.db.forbindelse() as c:
+            return c.execute("SELECT * FROM koersel ORDER BY id DESC LIMIT ?", (antal,)).fetchall()
+
+    # ---------- dagsrapporter ----------
+    def gem(self, r: Finansrapport, kilde: str, arkiv_fil: str | None) -> None:
+        with self.db.forbindelse() as c:
+            gammel = c.execute("SELECT kilde, arkiv_fil FROM dagsrapport WHERE dato=?", (r.fra.isoformat(),)).fetchone()
+            if gammel and kilde == "arkiv" and gammel["kilde"] != "arkiv":
+                return  # en ny hentning vinder over en gammel arkivfil med samme dato
+            c.execute(
+                """INSERT INTO dagsrapport (dato, lukket, netto1_oere, netto2_oere, antal, vareforbrug_oere,
+                   bruttoavance_oere, gavekort_udstedt_oere, gavekort_indloest_oere, kilde, arkiv_fil, opdateret)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(dato) DO UPDATE SET lukket=excluded.lukket, netto1_oere=excluded.netto1_oere,
+                   netto2_oere=excluded.netto2_oere, antal=excluded.antal, vareforbrug_oere=excluded.vareforbrug_oere,
+                   bruttoavance_oere=excluded.bruttoavance_oere, gavekort_udstedt_oere=excluded.gavekort_udstedt_oere,
+                   gavekort_indloest_oere=excluded.gavekort_indloest_oere, kilde=excluded.kilde,
+                   arkiv_fil=COALESCE(excluded.arkiv_fil, dagsrapport.arkiv_fil), opdateret=excluded.opdateret""",
+                (r.fra.isoformat(), int(r.lukket), r.netto1, r.netto2, r.antal, r.vareforbrug, r.bruttoavance,
+                 r.gavekort_udstedt, r.gavekort_indloest, kilde, arkiv_fil, nu_iso()),
+            )
+
+    def dage(self, fra: date | None = None) -> list:
+        with self.db.forbindelse() as c:
+            return c.execute("SELECT * FROM dagsrapport WHERE dato >= ? ORDER BY dato DESC",
+                             ((fra or date(2000, 1, 1)).isoformat(),)).fetchall()
+
+    def kendte_datoer(self) -> set[str]:
+        with self.db.forbindelse() as c:
+            return {r["dato"] for r in c.execute("SELECT dato FROM dagsrapport")}
+
+    def manglende(self, i_dag: date, max_dage: int = 14) -> list[date]:
+        """Dage fra og med i går og op til max_dage tilbage, som vi ikke har en rapport for (ældste først)."""
+        kendte = self.kendte_datoer()
+        dage = [i_dag - timedelta(days=n) for n in range(1, max_dage + 1)]
+        if not kendte:
+            dage = dage[:1]  # ingen historik endnu: kun i går (arkivet læses ind særskilt)
+        return sorted(d for d in dage if d.isoformat() not in kendte)
+
+    # ---------- indlæsning af én PDF ----------
+    def indlaes(self, data: bytes, kilde: str) -> Finansrapport:
+        """Læser en finansrapport, gemmer tallene og kopierer PDF'en til OneDrive-arkivet (ikke ved kilde 'arkiv')."""
+        r = laes_pdf(data)
+        if not r.en_dag:
+            raise IkkeFinansrapport(
+                f"Rapporten dækker {r.fra:%d-%m-%Y} til {r.til:%d-%m-%Y}. Kun dagsrapporter (én dato) gemmes.")
+        arkiv_fil = None
+        if not r.lukket and kilde != "arkiv" and self.kassebilag:
+            maal = arkiv_sti(self.kassebilag, r.fra)
+            if not maal.exists():
+                maal.parent.mkdir(parents=True, exist_ok=True)
+                midlertidig = maal.with_suffix(".tmp")
+                midlertidig.write_bytes(data)
+                midlertidig.replace(maal)
+            arkiv_fil = str(maal)
+        self.gem(r, kilde, arkiv_fil)
+        return r
+
+    # ---------- SaClient ----------
+    def _set(self, noegle: str) -> bool:
+        with self.db.forbindelse() as c:
+            return c.execute("SELECT 1 FROM set_fil WHERE noegle=?", (noegle,)).fetchone() is not None
+
+    def _marker_set(self, noegle: str) -> None:
+        with self.db.forbindelse() as c:
+            c.execute("INSERT OR IGNORE INTO set_fil (noegle, set_tid) VALUES (?,?)", (noegle, nu_iso()))
+
+    def saclient_titel(self, pdf: Path) -> str:
+        """Linje 3 i styrefilen, fx 'Finansrapport - 21/12/2026-09:32)'."""
+        if not self.saclient:
+            return ""
+        scr = self.saclient / "script" / (pdf.stem + ".SCR")
+        try:
+            for linje in scr.read_text(encoding="latin-1").splitlines():
+                dele = linje.split(",", 2)
+                if len(dele) >= 2 and dele[0].strip() == "3":
+                    return dele[1].strip()
+        except OSError:
+            pass
+        return ""
+
+    def scan_saclient(self, efter: float = 0) -> list[Finansrapport]:
+        """Kopierer nye finansrapporter fra SaClients download-mappe. efter = kun filer ændret efter dette tidspunkt."""
+        if not self.saclient or not (self.saclient / "download").is_dir():
+            return []
+        fundet = []
+        for pdf in sorted((self.saclient / "download").glob("*.pdf"), key=lambda p: p.stat().st_mtime):
+            st = pdf.stat()
+            if st.st_mtime < efter:
+                continue
+            noegle = f"{pdf.name}|{st.st_size}|{int(st.st_mtime)}"
+            if self._set(noegle):
+                continue
+            titel = self.saclient_titel(pdf)
+            if titel and not titel.lower().startswith("finansrapport"):
+                self._marker_set(noegle)
+                continue
+            try:
+                data = pdf.read_bytes()
+            except OSError:
+                continue  # SaClient skriver stadig filen; prøv igen næste gang
+            try:
+                r = self.indlaes(data, "saclient")
+                fundet.append(r)
+                tekst = "lukket" if r.lukket else f"nettoomsætning 2 = {r.netto2 / 100:,.2f} kr".replace(",", "X").replace(".", ",").replace("X", ".")
+                self.log("saclient", "ok", f"{pdf.name}: finansrapport {r.fra:%d-%m-%Y} ({tekst}).")
+            except IkkeFinansrapport as e:
+                self.log("saclient", "ok", f"{pdf.name}: sprunget over. {e}")
+            self._marker_set(noegle)
+        return fundet
+
+    # ---------- eksisterende arkiv ----------
+    def importer_arkiv(self) -> int:
+        """Læser alle dagsrapporter i OneDrive-arkivet ind (kun læsning). Returnerer antal dage."""
+        if not self.kassebilag or not self.kassebilag.is_dir():
+            self.log("arkiv", "fejl", f"Mappen findes ikke: {self.kassebilag}")
+            return 0
+        antal = 0
+        for pdf in sorted(self.kassebilag.glob("regnskabsår */**/*.pdf")):
+            try:
+                r = self.indlaes(pdf.read_bytes(), "arkiv")
+                if not r.lukket:
+                    with self.db.forbindelse() as c:
+                        c.execute("UPDATE dagsrapport SET arkiv_fil=COALESCE(arkiv_fil, ?) WHERE dato=?",
+                                  (str(pdf), r.fra.isoformat()))
+                antal += 1
+            except (IkkeFinansrapport, OSError, ValueError) as e:
+                log.info("Arkiv: %s sprunget over (%s)", pdf.name, e)
+        self.log("arkiv", "ok", f"{antal} dagsrapporter læst fra arkivet i OneDrive.")
+        return antal

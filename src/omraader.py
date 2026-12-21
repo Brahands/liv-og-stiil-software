@@ -33,7 +33,8 @@ OMRAADER = [
     {
         "noegle": "butiksdata", "navn": "Butiksdata",
         "tekst": "Salg, varemodtagelse og rapporter fra butikken.",
-        "start": None, "roller": ("ejer", "personale"), "stier": ("/butiksdata",), "menu": [],
+        "start": "/butiksdata", "roller": ("ejer",), "stier": ("/butiksdata",),
+        "menu": [("DDD-rapporter", "/butiksdata")],
     },
     {
         "noegle": "finans", "navn": "Finans",

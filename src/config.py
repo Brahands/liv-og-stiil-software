@@ -29,6 +29,16 @@ def _sikr_secret_key(sti: Path) -> None:
     os.environ["SECRET_KEY"] = ny
 
 
+STANDARD_KASSEBILAG = r"C:\Users\brian\OneDrive\Liv og Stiil\Bogføringsbilag Liv og Stiil\DdD\DdD Kasse bilag"
+
+
+def _mappe(vaerdi: str | None, standard: str) -> Path | None:
+    """En mappe fra .env. Uden værdi bruges standardstien på MSI'en, men kun hvis den findes."""
+    if vaerdi:
+        return Path(vaerdi)
+    return Path(standard) if os.name == "nt" and Path(standard).is_dir() else None
+
+
 @dataclass
 class Indstillinger:
     base_url: str
@@ -45,6 +55,12 @@ class Indstillinger:
     graph_client_id: str
     graph_client_secret: str
     slet_inaktive_efter_maaneder: int
+    ddd_hent_kl: str
+    ddd_butik_id: str
+    ddd_kassebilag: Path | None
+    saclient_mappe: Path | None
+    ddd_chrome_profil: Path
+    advarsel_mail: str
 
 
 def hent_indstillinger() -> Indstillinger:
@@ -66,4 +82,10 @@ def hent_indstillinger() -> Indstillinger:
         graph_client_id=e("GRAPH_CLIENT_ID", ""),
         graph_client_secret=e("GRAPH_CLIENT_SECRET", ""),
         slet_inaktive_efter_maaneder=int(e("SLET_INAKTIVE_EFTER_MAANEDER", "24")),
+        ddd_hent_kl=e("DDD_HENT_KL", "06:15"),
+        ddd_butik_id=e("DDD_BUTIK_ID", "125001"),
+        ddd_kassebilag=_mappe(e("DDD_KASSEBILAG"), STANDARD_KASSEBILAG),
+        saclient_mappe=_mappe(e("SACLIENT_MAPPE"), r"C:\SaClient"),
+        ddd_chrome_profil=Path(e("DDD_CHROME_PROFIL", str(Path(e("DATA_DIR", str(ROD / "data"))) / "ddd-chrome"))),
+        advarsel_mail=e("ADVARSEL_MAIL", ""),
     )

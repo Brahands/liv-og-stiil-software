@@ -11,6 +11,8 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from .config import Indstillinger, hent_indstillinger
 from .db import Database
+from .butiksdata import web as butiksdata_web
+from .butiksdata.tjeneste import DddHentning
 from .finans import web as finans_web
 from .finans.el import ElAfregninger
 from .liv_og_stiil import brugere
@@ -36,14 +38,28 @@ async def daglig_oprydning(app: FastAPI):
         await asyncio.sleep(24 * 3600)
 
 
+async def ddd_hentning(app: FastAPI):
+    """Hvert 10. minut: læs nye DDD-rapporter fra SaClient, og hent de manglende om morgenen."""
+    h = app.state.ddd
+    if not h.bd.kendte_datoer() and h.ind.ddd_kassebilag:
+        await asyncio.to_thread(h.bd.importer_arkiv)  # første start: læs Brians eksisterende bilag
+    while True:
+        try:
+            await asyncio.to_thread(h.tik)
+        except Exception:  # noqa: BLE001
+            log.exception("DDD-hentning fejlede")
+        await asyncio.sleep(600)
+
+
 def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     ind = ind or hent_indstillinger()
 
     @asynccontextmanager
     async def livsforloeb(app: FastAPI):
-        opgave = asyncio.create_task(daglig_oprydning(app))
+        opgaver = [asyncio.create_task(daglig_oprydning(app)), asyncio.create_task(ddd_hentning(app))]
         yield
-        opgave.cancel()
+        for o in opgaver:
+            o.cancel()
 
     app = FastAPI(title="Liv & Stiil", docs_url=None, redoc_url=None, openapi_url=None, lifespan=livsforloeb)
     app.state.ind = ind
@@ -52,6 +68,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.state.kundeaftener = kundeaften.Kundeaftener(app.state.klub)
     app.state.wallet = Wallet(app.state.klub)
     app.state.el = ElAfregninger(ind.data_dir)
+    app.state.ddd = DddHentning(ind)
 
     app.add_middleware(SessionMiddleware, secret_key=ind.secret_key, session_cookie="ls_session",
                        max_age=12 * 3600, same_site="lax", https_only=ind.base_url.startswith("https"))
@@ -83,6 +100,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.include_router(kundeaften.offentlig)  # før kunde.router, så /k/kundeaften ikke opfattes som et token
     app.include_router(kunde.router)
     app.include_router(finans_web.router)
+    app.include_router(butiksdata_web.router)
     return app
 
 
