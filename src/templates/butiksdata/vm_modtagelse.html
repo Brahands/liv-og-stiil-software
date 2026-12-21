@@ -10,14 +10,17 @@
 {% if kan_rettes %}<button class="sekundaer">Gem</button>{% endif %}</form></div>
 
 <div class="kort"><h2>Varer</h2>
-{% if m.linjer %}<div class="tabelboks"><table><tr><th>Lev. varenr.</th><th>Dessin</th><th>Farve</th><th>Str.</th><th class="tal">Antal</th><th class="tal">Kost</th><th class="tal">Salg</th><th>Varegruppe</th><th>Status</th><th></th></tr>
+{% if m.linjer %}<div class="tabelboks"><table><tr><th>Lev. varenr.</th><th>Dessin</th><th>Farve</th><th>Str.</th><th class="tal">Antal</th><th class="tal">Kost</th><th class="tal">Salg</th><th>EAN</th><th>Varegruppe</th><th>Status</th><th></th></tr>
 {% for l in m.linjer %}<tr><td>{{ l.levvarenr }}</td><td>{{ l.dessin }}</td><td>{{ l.farve }}</td><td>{{ l.stoerrelse }}</td><td class="tal">{{ l.antal }}</td><td class="tal">{{ l.kost_oere|kr2 }}</td><td class="tal">{{ l.salg_oere|kr2 }}</td>
+<td>{% if l.ean %}{{ l.ean }}<br><a class="lille" href="{{ l.ean_kilde }}" target="_blank" rel="noopener">kilde</a>{% if kan_rettes %} <form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/linje/{{ l.id }}/fjern-ean" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer lille-knap">Fjern</button></form>{% endif %}{% endif %}</td>
 <td>{{ vg_navn.get(l.varegruppe, '') }}{% if l.sortiment %}<br><span class="lille">{{ so_navn.get(l.sortiment, '') }}</span>{% endif %}</td>
 <td>{% if l.status %}<span class="maerke {{ 'aktiv' if l.status == 'ok' else 'afventer' }}">{{ l.besked }}</span>{% endif %}</td>
 <td>{% if kan_rettes %}<form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/linje/{{ l.id }}/slet"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer lille-knap">Slet</button></form>{% endif %}</td></tr>{% endfor %}
-<tr class="sum"><td colspan="4">I alt</td><td class="tal">{{ m.linjer|sum(attribute='antal') }}</td><td colspan="5"></td></tr></table></div>
+<tr class="sum"><td colspan="4">I alt</td><td class="tal">{{ m.linjer|sum(attribute='antal') }}</td><td colspan="6"></td></tr></table></div>
 {% else %}<p class="lille">Ingen varer endnu. Tilføj dem nedenfor.</p>{% endif %}
-{% if kan_rettes and m.linjer %}<form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/send" onsubmit="return confirm('Send {{ m.linjer|sum(attribute='antal') }} stk. til DDD\'s varemodtagelseskladde? Nye varer oprettes i DDD.')">
+{% if kan_rettes and m.linjer %}<form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/find-ean" class="linje"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer">Find leverandørens EAN på nettet</button>
+<span class="lille">Bruges kun på varer, robotten opretter. Eksisterende varer og DDD's numre på varer med lager røres aldrig.</span></form>
+<form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/send" onsubmit="return confirm('Send {{ m.linjer|sum(attribute='antal') }} stk. til DDD\'s varemodtagelseskladde? Nye varer oprettes i DDD.')">
 <input type="hidden" name="csrf" value="{{ csrf }}"><p><button class="stor" {{ 'disabled' if koerer }}>Send til DDD</button></p></form>
 <p class="lille">Robotten søger hver vare frem på lev. varenr., opretter de nye og skriver antal i kladden. Den ajourfører ikke.</p>{% endif %}
 {% if kan_rettes %}<form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/slet" onsubmit="return confirm('Slet modtagelsen i appen?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer lille-knap">Slet modtagelsen</button></form>{% endif %}

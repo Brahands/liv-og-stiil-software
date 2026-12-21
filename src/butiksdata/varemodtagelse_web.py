@@ -64,6 +64,34 @@ class VaremodtagelseTjeneste:
                                 f"{len(d['leverandoerer'])} leverandører, {len(d['varegrupper'])} varegrupper, "
                                 f"{len(d['sortimenter'])} sortimenter.")
 
+    # ---------- EAN ----------
+    def butikker(self) -> list[str]:
+        from .ean_opslag import STANDARD_BUTIKKER
+        t = self.vm.indstilling("ean_butikker")
+        return [x.strip() for x in t.splitlines() if x.strip()] if t else list(STANDARD_BUTIKKER)
+
+    def find_ean(self, mid: int) -> str:
+        """Slår leverandørens EAN op på nettet for linjer uden EAN. Bruges kun, hvis robotten opretter varen."""
+        from .ean_opslag import find_ean
+        m = self.vm.hent(mid)
+        fundet, varer = {}, 0
+        for vare in saml_varer(m["linjer"]):
+            for farve in (vare.farver or [""]):
+                linjer = [v for v in vare.varianter if v.farve == farve and v.linje_id]
+                mangler = [v for v in linjer if not next(l for l in m["linjer"] if l["id"] == v.linje_id)["ean"]]
+                if not mangler:
+                    continue
+                varer += 1
+                res = find_ean(f"{m['levnavn'] or ''} {vare.dessin}".strip(), vare.levvarenr, farve,
+                               [v.stoerrelse for v in mangler], self.butikker())
+                for v in mangler:
+                    if v.stoerrelse in res:
+                        fundet[v.linje_id] = res[v.stoerrelse]
+        if fundet:
+            self.vm.saet_ean(mid, fundet)
+        return (f"Fandt EAN til {len(fundet)} linje(r)." if fundet else "Fandt ingen EAN-numre.") + \
+            (" Tjek kilden, før du sender." if fundet else "") if varer else "Alle linjer har allerede EAN."
+
     # ---------- send ----------
     def send(self, mid: int) -> None:
         m = self.vm.hent(mid)
@@ -143,6 +171,7 @@ async def ny(request: Request):
 def leverandoerer(request: Request):
     t = tj(request)
     return vis(request, "butiksdata/vm_leverandoerer.html", leverandoerer=t.vm.leverandoerer(), koerer=t.koerer,
+               butikker="\n".join(t.butikker()),
                stamdata_status=t.vm.indstilling("stamdata_status"))
 
 
@@ -205,6 +234,33 @@ async def vare(request: Request, mid: int):
             salg=str(form.get("salg") or ""), varegruppe=int(form.get("varegruppe") or 0) or None,
             sortiment=int(form.get("sortiment") or 0) or None)
         besked(request, f"{n} linje(r) er lagt i modtagelsen.")
+    except Fejl as e:
+        besked(request, str(e), "fejl")
+    return _tilbage(f"{STI}/{mid}")
+
+
+@router.post("/butikker")
+async def butikker(request: Request):
+    form = await request.form()
+    tj(request).vm.gem_indstilling("ean_butikker", str(form.get("butikker") or "").strip())
+    besked(request, "Listen over webshops er gemt.")
+    return _tilbage(f"{STI}/leverandoerer")
+
+
+@router.post("/{mid}/find-ean")
+async def find_ean_rute(request: Request, mid: int):
+    import asyncio
+    try:
+        besked(request, await asyncio.to_thread(tj(request).find_ean, mid))
+    except Fejl as e:
+        besked(request, str(e), "fejl")
+    return _tilbage(f"{STI}/{mid}")
+
+
+@router.post("/{mid}/linje/{lid}/fjern-ean")
+async def fjern_ean(request: Request, mid: int, lid: int):
+    try:
+        tj(request).vm.fjern_ean(mid, lid)
     except Fejl as e:
         besked(request, str(e), "fejl")
     return _tilbage(f"{STI}/{mid}")

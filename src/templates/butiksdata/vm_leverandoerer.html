@@ -1,4 +1,8 @@
-{% extends "base.html" %}{% block titel %}Leverandører · Varemodtagelse{% endblock %}
+{% extends "base.html" %}{% block titel %}Leverandører · Varemodtagelse<div class="kort"><h2>Webshops til EAN-opslag</h2>
+<p class="lille">Shopify-webshops, der forhandler jeres mærker. Appen søger her efter leverandørens EAN, før en ny vare oprettes. Én pr. linje.</p>
+<form method="post" action="/butiksdata/varemodtagelse/butikker"><input type="hidden" name="csrf" value="{{ csrf }}">
+<textarea name="butikker" rows="4">{{ butikker }}</textarea><p><button class="sekundaer">Gem</button></p></form></div>
+{% endblock %}
 {% block indhold %}
 <div class="undermenu"><a href="/butiksdata/varemodtagelse">Modtagelser</a><a href="/butiksdata/varemodtagelse/leverandoerer" class="valgt">Leverandører</a></div>
 <div class="kort"><h1>Leverandører fra DDD</h1>
@@ -16,4 +20,8 @@
 <input id="sog" placeholder="Søg ..." oninput="for(const r of document.querySelectorAll('#alle tr'))r.hidden=!r.textContent.toLowerCase().includes(this.value.toLowerCase())">
 <table id="alle">{% for l in leverandoerer if not l.aktiv %}<tr id="l{{ l.nr }}"><td>{{ l.navn }} <span class="lille">nr. {{ l.nr }}</span></td><td class="tal">
 <form method="post" action="/butiksdata/varemodtagelse/leverandoerer/{{ l.nr }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="aktiv" value="1"><button class="lille-knap">Tilknyt</button></form></td></tr>{% else %}<tr><td class="lille">Hent listen fra DDD først.</td></tr>{% endfor %}</table></div>
+<div class="kort"><h2>Webshops til EAN-opslag</h2>
+<p class="lille">Shopify-webshops, der forhandler jeres mærker. Appen søger her efter leverandørens EAN, før en ny vare oprettes. Én pr. linje.</p>
+<form method="post" action="/butiksdata/varemodtagelse/butikker"><input type="hidden" name="csrf" value="{{ csrf }}">
+<textarea name="butikker" rows="4">{{ butikker }}</textarea><p><button class="sekundaer">Gem</button></p></form></div>
 {% endblock %}

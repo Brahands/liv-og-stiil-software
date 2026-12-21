@@ -37,7 +37,8 @@ CREATE TABLE IF NOT EXISTS linje (
     levvarenr TEXT NOT NULL DEFAULT '', dessin TEXT NOT NULL DEFAULT '', farve TEXT NOT NULL DEFAULT '',
     stoerrelse TEXT NOT NULL DEFAULT '', antal INTEGER NOT NULL, kost_oere INTEGER NOT NULL DEFAULT 0,
     salg_oere INTEGER NOT NULL DEFAULT 0, varegruppe INTEGER, sortiment INTEGER,
-    status TEXT NOT NULL DEFAULT '', besked TEXT NOT NULL DEFAULT '');
+    status TEXT NOT NULL DEFAULT '', besked TEXT NOT NULL DEFAULT '',
+    ean TEXT NOT NULL DEFAULT '', ean_kilde TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS indstilling (noegle TEXT PRIMARY KEY, vaerdi TEXT NOT NULL);
 """
 
@@ -81,6 +82,7 @@ class Variant:
     stoerrelse: str
     antal: int
     linje_id: int | None = None
+    ean: str = ""  # leverandørens officielle EAN (kun brugt, når robotten selv opretter varen)
 
 
 @dataclass
@@ -93,6 +95,7 @@ class Vare:
     varegruppe: int | None
     sortiment: int | None
     varianter: list[Variant] = field(default_factory=list)
+    lager_nul: bool = False
 
     @property
     def farver(self) -> list[str]:
@@ -112,7 +115,8 @@ def saml_varer(linjer: list[dict]) -> list[Vare]:
         if v is None:
             v = varer[noegle] = Vare(l["levvarenr"].strip(), l["dessin"].strip(), l["kost_oere"], l["salg_oere"],
                                      l["varegruppe"], l["sortiment"])
-        v.varianter.append(Variant(l["farve"].strip(), l["stoerrelse"].strip(), int(l["antal"]), l.get("id")))
+        v.varianter.append(Variant(l["farve"].strip(), l["stoerrelse"].strip(), int(l["antal"]), l.get("id"),
+                                   (l.get("ean") or "").strip()))
     return list(varer.values())
 
 
@@ -134,14 +138,31 @@ def _norm(s: str) -> str:
     return re.sub(r"\s+", "", (s or "").upper())
 
 
+FYLDORD = {"W", "WITH", "AND", "OG", "M", "MED"}
+
+
+def farve_noegle(s: str) -> str:
+    """Fakturaen skriver 'Sand w Black stripe', DDD 'SAND/BLACK STRIPE': begge -> 'BLACK SAND STRIPE'."""
+    ord_ = re.findall(r"[A-ZÆØÅ0-9]+", (s or "").upper())
+    return " ".join(sorted(o for o in ord_ if o not in FYLDORD))
+
+
+def ean_gyldig(e: str) -> bool:
+    e = str(e or "").strip()
+    if len(e) != 13 or not e.isdigit():
+        return False
+    s = sum(int(c) * (3 if i % 2 else 1) for i, c in enumerate(e[:12]))
+    return (10 - s % 10) % 10 == int(e[12])
+
+
 def fordel_antal(raekker: list[dict], varianter: list[Variant]) -> tuple[dict[int, int], list[Variant]]:
     """raekker: DDD's variantliste [{farve, stoerrelse}] i rækkefølge. Returnerer {rækkeindeks: antal} for
     de varianter, der findes, og listen af varianter, som DDD ikke har endnu."""
-    idx = {(_norm(r["farve"]), _norm(r["stoerrelse"])): i for i, r in enumerate(raekker)}
+    idx = {(farve_noegle(r["farve"]), _norm(r["stoerrelse"])): i for i, r in enumerate(raekker)}
     fundet: dict[int, int] = {}
     mangler = []
     for v in varianter:
-        i = idx.get((_norm(v.farve), _norm(v.stoerrelse)))
+        i = idx.get((farve_noegle(v.farve), _norm(v.stoerrelse)))
         if i is None:
             mangler.append(v)
         else:
@@ -317,6 +338,16 @@ class Varemodtagelser:
         with self.db.forbindelse() as c:
             c.execute("UPDATE modtagelse SET status=?, besked=?, sendt=CASE WHEN ?='i_ddd' THEN ? ELSE sendt END "
                       "WHERE id=?", (status, besked, status, nu_iso(), mid))
+
+    def saet_ean(self, mid: int, fundet: dict[int, tuple[str, str]]) -> None:
+        """fundet: {linje_id: (ean, kilde-URL)}"""
+        self._kan_rettes(mid)
+        with self.db.transaktion() as c:
+            for lid, (ean, kilde) in fundet.items():
+                c.execute("UPDATE linje SET ean=?, ean_kilde=? WHERE id=? AND modtagelse_id=?", (ean, kilde, lid, mid))
+
+    def fjern_ean(self, mid: int, lid: int) -> None:
+        self.saet_ean(mid, {lid: ("", "")})
 
     def saet_linje(self, lid: int, status: str, besked: str = "") -> None:
         with self.db.forbindelse() as c:

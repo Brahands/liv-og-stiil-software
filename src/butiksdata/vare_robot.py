@@ -23,7 +23,7 @@ from datetime import date
 from typing import Callable
 
 from .robot import PROFIL_LAAS, DddRobot, RobotFejl
-from .varemodtagelse import Vare, find_hit, fordel_antal, kr_tekst, parse_liste
+from .varemodtagelse import Vare, farve_noegle, find_hit, fordel_antal, kr_tekst, parse_liste
 
 log = logging.getLogger(__name__)
 
@@ -192,18 +192,18 @@ class VareRobot(DddRobot):
         self._knap(f, "OK")
         page.wait_for_timeout(2500)
         g = self._vent(page, "Center", "input[name='VARIANT1']")
-        if not any(r["farve"].strip().upper() == farve.strip().upper() for r in self._varianter(g)):
+        if not any(farve_noegle(r["farve"]) == farve_noegle(farve) for r in self._varianter(g)):
             raise RobotFejl(f"Farven {farve} blev ikke oprettet i DDD.")
 
     def _tast_antal(self, page, vare: Vare) -> list:
         f = self._vent(page, "Center", "input[name='VARIANT1']")
         raekker = self._varianter(f)
-        kendte = {r["farve"].strip().upper() for r in raekker}
+        kendte = {farve_noegle(r["farve"]) for r in raekker}
         for farve in vare.farver:
-            if farve.strip().upper() not in kendte:
+            if farve_noegle(farve) not in kendte:
                 st = next((v.stoerrelse for v in vare.varianter if v.farve == farve and v.stoerrelse), "")
                 self._ny_farve(page, farve, st)
-                kendte.add(farve.strip().upper())
+                kendte.add(farve_noegle(farve))
         f = self._vent(page, "Center", "input[name='VARIANT1']")
         raekker = self._varianter(f)
         fundet, mangler = fordel_antal(raekker, vare.varianter)
@@ -253,39 +253,140 @@ class VareRobot(DddRobot):
 
     def modtag(self, levnr: int, fakturanr: str, dato: date, varer: list[Vare], maskine: str = "",
                fremdrift: Callable[[VareResultat], None] | None = None) -> list[VareResultat]:
+        """1) Nye varer oprettes med farver (uden antal). 2) Har de leverandørens EAN, skrives de ind i
+        Vedligeholdelse -> Katalogvarer, mens lageret er 0. 3) Antal skrives i kladden for alle varer."""
         from playwright.sync_api import sync_playwright
 
         ud: list[VareResultat] = []
+        nye: list[Vare] = []
+
+        def meld(res: VareResultat):
+            ud.append(res)
+            if fremdrift:
+                fremdrift(res)
+
         with PROFIL_LAAS, sync_playwright() as p:
             ctx, page = self._start(p)
             try:
                 self._aabn_modtagelse(page, levnr, fakturanr, dato, maskine)
+                try:
+                    for vare in varer:
+                        if self._opret_hvis_ny(page, vare):
+                            nye.append(vare)
+                    med_ean = [v for v in nye if any(x.ean for x in v.varianter)]
+                    if med_ean:
+                        for vare in med_ean:
+                            self._saet_ean(page, levnr, vare)
+                        self._aabn_modtagelse(page, levnr, fakturanr, dato, maskine)
+                except RobotFejl as e:
+                    meld(VareResultat(varer[0] if not nye else nye[-1], "fejl", str(e)))
+                    return ud
                 for vare in varer:
                     try:
-                        res = self._en_vare(page, vare)
+                        res = self._en_vare(page, vare, ny=vare in nye)
                     except RobotFejl as e:
-                        res = VareResultat(vare, "fejl", str(e))
-                        ud.append(res)
-                        if fremdrift:
-                            fremdrift(res)
+                        meld(VareResultat(vare, "fejl", str(e)))
                         break  # siden står et ukendt sted: stop, resten tastes ikke
-                    ud.append(res)
-                    if fremdrift:
-                        fremdrift(res)
+                    meld(res)
             finally:
                 ctx.close()
         return ud
 
-    def _en_vare(self, page, vare: Vare) -> VareResultat:
+    def _opret_hvis_ny(self, page, vare: Vare) -> bool:
+        hits = self._soeg(page, vare)
+        if find_hit(hits, vare.levvarenr, vare.dessin) is not None:
+            return False
+        self._opret(page, vare)  # står bagefter på den nye vares variantside
+        for farve in vare.farver:
+            st = next((v.stoerrelse for v in vare.varianter if v.farve == farve and v.stoerrelse), "")
+            self._ny_farve(page, farve, st)
+        f = self._vent(page, "Center", "input[name='VARIANT1']")
+        lager = f.evaluate("""() => [...document.querySelectorAll("input[name^='TIL_KLADDE_ANTAL']")]
+            .filter(i => i.type != 'hidden').map(i => [...i.closest('tr').querySelectorAll('td')]
+            .map(td => td.textContent.trim()))""")
+        vare.lager_nul = all(len(r) > 5 and r[5] in ("0", "") for r in lager)  # kolonnen "Lager antal"
+        self._knap(f, "Tilbage")
+        self._vent(page, "Left", "input[name='KATALOG1']")
+        return True
+
+    # ---------- EAN (kun nye varer, kun lager 0, kun DDD's egne 2999-numre overskrives) ----------
+    def _saet_ean(self, page, levnr: int, vare: Vare) -> None:
+        """Vedligeholdelse -> Katalogvarer -> leverandør + lev. varenr. -> Var. -> EAN pr. variant -> OK.
+        Brian 21-12-2026: et EAN må kun rettes, når lageret er 0. Robotten gør det kun på varer, den selv
+        har oprettet i samme kørsel, og kun hvor DDD har sat sit eget 2999-nummer."""
+        if not getattr(vare, "lager_nul", False):
+            raise RobotFejl(f"{vare.dessin}: lageret er ikke 0, så EAN rettes ikke.")
+        self._vaelg_menu(page, "Katalogvarer", "Vedligeholdelse")
+        f = self._vent(page, "Left", "input[name='EANCODE']")
+        self._udfyld(f, "LEVNR", str(levnr))
+        f.evaluate("v => { const s = document.querySelector(\"select[name='LEVVALG']\"); if (s) { "
+                   "const o = [...s.options].find(o => o.value.trim() == v); if (o) s.value = o.value } }", str(levnr))
+        for navn in ("KATALOG1", "KATALOG2", "KATALOG3", "KATALOG4", "EANCODE"):
+            self._udfyld(f, navn, "")
+        self._udfyld(f, "KATALOG1" if vare.levvarenr else "KATALOG2", vare.levvarenr or vare.dessin)
+        self._knap(f, "Søg")
+        page.wait_for_timeout(2500)
+        r = self._ramme(page, "Right", "table", 15)
+        if r is None:
+            raise RobotFejl(f"{vare.dessin}: varen blev ikke fundet under Katalogvarer.")
+        klik = r.evaluate_handle("""([lv, ds]) => {
+            for (const tr of document.querySelectorAll('tr')) {
+                const td = [...tr.querySelectorAll('td')]; if (td.length < 5) continue;
+                const t = td.map(x => x.textContent.trim().toLowerCase());
+                if ((lv && t[0] == lv) || (!lv && t[1] == ds)) return td[td.length - 1].querySelector('img, a, input');
+            } return null }""", [vare.levvarenr.lower(), vare.dessin.lower()])
+        if not klik or klik.as_element() is None:
+            raise RobotFejl(f"{vare.dessin}: varen blev ikke fundet under Katalogvarer.")
+        klik.as_element().click()
+        v = self._find_ramme_med(page, "input[name^='EANNO_']")
+        raekker = self._ean_raekker(v)
+        aendret = 0
+        for x in vare.varianter:
+            if not x.ean:
+                continue
+            r_ = next((r for r in raekker if farve_noegle(r["farve"]) == farve_noegle(x.farve)
+                       and r["stoerrelse"].upper() == x.stoerrelse.strip().upper()), None)
+            if r_ is None or r_["ean"] == x.ean:
+                continue
+            if not r_["ean"].startswith("2999"):
+                raise RobotFejl(f"{vare.dessin} {x.farve} {x.stoerrelse}: har allerede EAN {r_['ean']}; rettes ikke.")
+            self._udfyld(v, r_["navn"], x.ean)
+            aendret += 1
+        if aendret:
+            self._knap(v, "OK")
+            page.wait_for_timeout(2500)
+        log.info("DDD: %s EAN sat på %s", aendret, vare.dessin)
+
+    @staticmethod
+    def _find_ramme_med(page, selector: str, sekunder: float = 20):
+        import time
+        slut = time.time() + sekunder
+        while time.time() < slut:
+            for f in page.frames:
+                try:
+                    if f.query_selector(selector):
+                        return f
+                except Exception:  # noqa: BLE001
+                    pass
+            page.wait_for_timeout(500)
+        raise RobotFejl("DDD's variantside under Katalogvarer kom ikke frem. Har DDD ændret siden?")
+
+    @staticmethod
+    def _ean_raekker(f) -> list[dict]:
+        """Rækkerne på Katalogvarer -> Var.: farve, størrelse og EAN-feltet (EANNO_<n>)."""
+        return f.evaluate("""() => [...document.querySelectorAll("input[name^='EANNO_']")].map(i => {
+            const td = [...i.closest('tr').querySelectorAll('td')];
+            const tekst = td.filter(x => !x.querySelector('input')).map(x => x.textContent.trim()).filter(Boolean);
+            return {navn: i.name, ean: i.value.trim(), farve: tekst[0] || '', stoerrelse: tekst[1] || ''} })""")
+
+    def _en_vare(self, page, vare: Vare, ny: bool = False) -> VareResultat:
         hits = self._soeg(page, vare)
         i = find_hit(hits, vare.levvarenr, vare.dessin)
-        oprettet = False
+        oprettet = ny
         if i is None:
-            self._opret(page, vare)  # står bagefter på den nye vares variantside
-            oprettet, foer = True, 0
-        else:
-            foer = hits[i]["kladde"]
-            self._aabn_hit(page, hits[i]["raekke"])
+            raise RobotFejl(f"{vare.dessin or vare.levvarenr}: varen findes ikke i DDD (oprettelsen fejlede?).")
+        foer = hits[i]["kladde"]
+        self._aabn_hit(page, hits[i]["raekke"])
         mangler = self._tast_antal(page, vare)
         forventet = foer + vare.stk - sum(v.antal for v in mangler)
         efter = self._soeg(page, vare)

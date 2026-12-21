@@ -133,3 +133,29 @@ def test_siderne(ind):
         assert "Ligger i DDD" in r.text and "5 stk. ligger i DDD" in r.text and "mangler farver" in r.text
         assert "Farve/størrelse findes ikke" in r.text
         assert "Send til DDD" not in r.text  # kan ikke sendes to gange
+
+
+def test_farve_og_ean():
+    from src.butiksdata.varemodtagelse import ean_gyldig, farve_noegle
+    assert farve_noegle("Sand w Black stripe") == farve_noegle("SAND/BLACK STRIPE") == farve_noegle("Sand w. Black Stripe")
+    assert farve_noegle("LIME") != farve_noegle("SORT")
+    assert ean_gyldig("5714015477195") and not ean_gyldig("5714015477196")
+
+
+def test_find_ean_shopify():
+    from src.butiksdata.ean_opslag import find_ean
+    sider = {
+        "https://shop.dk/search/suggest.json?q=Continue%20Jessie%20stripe&resources[type]=product&resources[limit]=10":
+            {"resources": {"results": {"products": [{"handle": "anden"}, {"handle": "jessie"}]}}},
+        "https://shop.dk/products/anden.json": {"product": {"title": "Continue Jessie - Green", "body_html": "Style 15299",
+                                                              "variants": [{"option1": "M", "barcode": "5714015477195"}]}},
+        "https://shop.dk/products/jessie.json": {"product": {
+            "title": "Continue Skjorte - Jessie Stripe - Sand w. Black Stripe", "body_html": "Style nummer: 15407",
+            "variants": [{"option1": "S", "barcode": "5714015477188"}, {"option1": "M", "barcode": "5714015477195"},
+                         {"option1": "L", "barcode": "2999001162276"}, {"option1": "XL", "barcode": "123"}]}},
+    }
+    res = find_ean("Continue Jessie stripe", "15407", "Sand w Black stripe", ["S", "M", "L", "XL"], ["shop.dk"],
+                   hent=sider.get)
+    assert res == {"S": ("5714015477188", "https://shop.dk/products/jessie"),
+                   "M": ("5714015477195", "https://shop.dk/products/jessie")}  # 2999 og ugyldige springes over
+    assert find_ean("Continue Jessie stripe", "15407", "Lime", ["S"], ["shop.dk"], hent=sider.get) == {}
