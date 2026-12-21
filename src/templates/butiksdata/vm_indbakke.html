@@ -1,26 +1,129 @@
-{% extends "base.html" %}{% block titel %}Faktura-indbakke · Varemodtagelse{% endblock %}
+{% extends "base.html" %}{% block titel %}Faktura-indbakke · Varemodtagelse{% endblock %}{% block kropklasse %}bred{% endblock %}
 {% block indhold %}
 <div class="undermenu"><a href="/butiksdata/varemodtagelse">Modtagelser</a><a href="/butiksdata/varemodtagelse/indbakke" class="valgt">Faktura-indbakke</a><a href="/butiksdata/varemodtagelse/leverandoerer">Leverandører</a></div>
+<style>
+.flist tr.klik{cursor:pointer}.flist tr.klik:hover td{background:#F6F2EC}.flist tr.aktiv td{background:#E8DCC4}
+.fhoved{display:grid;grid-template-columns:2fr 1fr 1fr 1fr 1.3fr;gap:.8rem;align-items:start}
+.fhoved label,.fvgrid label{margin:0 0 .25rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.85rem;color:#6b645c}
+.fhoved .lille{display:block;margin-top:.3rem}
+.fvare{border:1px solid #DCD0BF;border-radius:12px;padding:1.1rem 1.2rem 1rem;margin:1rem 0;background:#fff}
+.fvgrid{display:grid;grid-template-columns:2.2fr 1fr 1.5fr 1.3fr 1fr 1fr;gap:.7rem}
+.fvgrid input,.fvgrid select,.fhoved input,.fhoved select{margin:0;height:2.9rem;box-sizing:border-box}.fvgrid .laast{background:#F6F2EC}
+.ba{font-size:.92rem;margin:.45rem 0 .7rem;color:#3a3633}.ba.lav{color:#b3261e}
+.fstr{width:100%;border-collapse:separate;border-spacing:0;margin:0}
+.fstr th{background:#1E1D1C;color:#E8DCC4;font-weight:400;font-size:.82rem;letter-spacing:.02em;text-transform:none;padding:.45rem .4rem;text-align:center;border:0}
+.fstr th:first-child{text-align:left;padding-left:.6rem;border-radius:6px 0 0 6px}.fstr th:last-child{border-radius:0 6px 6px 0}
+.fstr td{padding:.35rem .25rem;border:0;text-align:center;vertical-align:middle}
+.fstr td input{width:3.6rem;text-align:center;padding:.4rem .2rem;margin:0}
+.fstr td.farve{text-align:left}.fstr td.farve input{width:15rem;text-align:left;padding:.4rem .6rem}
+.fstr td.tal{font-weight:600;width:3.5rem}.fstr .fyld{width:100%}
+.fnote{font-size:.82rem;color:#6b645c;margin:.35rem 0 0}
+.fknapper{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin-top:1rem}.fknapper .hoejre{margin-left:auto;display:flex;gap:.6rem}
+@media(max-width:1000px){.fhoved,.fvgrid{grid-template-columns:1fr 1fr}.fstrboks{overflow-x:auto}}
+</style>
 <div class="kort"><h1>Faktura-indbakke</h1>
-<p>Fakturaer og kreditnotaer, der videresendes til <b>{{ postkasse }}</b> i mappen <b>{{ mappe }}</b>, hentes hvert 10. minut og læses af AI. Du godkender hver enkelt: <b>Indlæs</b> laver en varemodtagelse, <b>Slet</b> fjerner bilaget (fx kreditnota på defekte varer). Behandlede mails flyttes til {{ mappe }}/Behandlet.</p>
+<p>Fakturaer fra info@ hentes hvert 10. minut og læses af AI. Klik på en faktura for at se og rette den. <b>Indlæs</b> laver en varemodtagelse, <b>Slet</b> fjerner bilaget. Behandlede mails flyttes til {{ mappe }}/Behandlet.</p>
 {% if not klar %}<p class="besked advarsel">Microsoft 365 er ikke sat op i .env (GRAPH_*).</p>{% endif %}
 {% if not har_ai %}<p class="besked advarsel">Der er ingen AI-nøgle (ANTHROPIC_API_KEY), så bilagene bliver hentet, men ikke læst.</p>{% endif %}
-{% if status %}<p class="lille">{{ status }}</p>{% endif %}
 {% if filter_aktiv and not antal_regler %}<p class="besked advarsel">Der er ikke valgt nogen leverandører, så intet bliver læst. Gå til <a href="/butiksdata/varemodtagelse/indbakke/opsaetning">Opsætning</a>.</p>{% endif %}
 <form method="post" action="/butiksdata/varemodtagelse/indbakke/tjek" class="linje"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer">Tjek postkassen nu</button>
 <a class="lille" href="/butiksdata/varemodtagelse/indbakke/opsaetning">Opsætning: vælg leverandører</a>
-<a class="lille" href="/butiksdata/varemodtagelse/indbakke{{ '' if alle else '?alle=1' }}">{{ 'Skjul behandlede' if alle else 'Vis også indlæste og slettede' }}</a></form></div>
-<div class="kort">{% if fakturaer %}<div class="tabelboks"><table><tr><th>Modtaget</th><th>Type</th><th>Leverandør</th><th>Fakturanr.</th><th>Dato</th><th class="tal">Stk.</th><th>Status</th><th>Fil</th></tr>
-{% for f in fakturaer %}<tr><td><a href="/butiksdata/varemodtagelse/indbakke/{{ f.id }}">{{ f.modtaget|tid }}</a><br><span class="lille">{{ f.afsender }}</span></td>
+<a class="lille" href="/butiksdata/varemodtagelse/indbakke{{ '' if alle else '?alle=1' }}">{{ 'Skjul behandlede' if alle else 'Vis også indlæste og slettede' }}</a>
+{% if status %}<span class="lille">{{ status }}</span>{% endif %}</form>
+{% if fakturaer %}<div class="tabelboks"><table class="flist"><tr><th>Leverandør</th><th>Fakturanr.</th><th>Dato</th><th>Type</th><th class="tal">Produkter</th><th class="tal">Stk.</th><th>Status</th><th>Fil</th></tr>
+{% for f in fakturaer %}{% set ant = (f.data|fromjson).varer|length if f.data else '' %}
+<tr class="klik {{ 'aktiv' if fk and fk.id == f.id }}" data-href="/butiksdata/varemodtagelse/indbakke?{{ 'alle=1&' if alle }}valgt={{ f.id }}#faktura">
+<td><a href="/butiksdata/varemodtagelse/indbakke?{{ 'alle=1&' if alle }}valgt={{ f.id }}#faktura">{{ lev.get(f.levnr) or f.leverandoer or f.afsender }}</a>{% if f.leverandoer and not f.levnr %}<br><span class="lille">ikke koblet til DDD</span>{% endif %}</td>
+<td>{{ f.fakturanr }}</td><td>{{ f.dato|dkdato if f.dato else '' }}</td>
 <td>{{ {'faktura': 'Faktura', 'kreditnota': 'Kreditnota', 'andet': 'Andet'}.get(f.dokumenttype, '') }}</td>
-<td>{{ lev.get(f.levnr) or f.leverandoer }}{% if f.leverandoer and not f.levnr %}<br><span class="lille">ikke koblet til DDD</span>{% endif %}</td>
-<td>{{ f.fakturanr }}</td><td>{{ f.dato|dkdato if f.dato else '' }}</td><td class="tal">{{ f.stk or '' }}</td>
-<td><span class="maerke {{ 'aktiv' if f.status == 'indlaest' else 'afventer' }}">{{ fstatus[f.status] }}</span></td>
-<td><a class="lille" href="/butiksdata/varemodtagelse/indbakke/{{ f.id }}/pdf" target="_blank" rel="noopener">{{ f.filnavn }}</a></td></tr>{% endfor %}</table></div>
-{% else %}<p class="lille">Ingen bilag{{ '' if alle else ', der venter' }}.</p>{% endif %}</div>
+<td class="tal">{{ ant }}</td><td class="tal">{{ f.stk or '' }}</td>
+<td><span class="maerke {{ 'aktiv' if f.status in ('laest', 'indlaest') else 'afventer' }}">{{ 'Klar' if f.status == 'laest' else fstatus[f.status] }}</span></td>
+<td class="lille">{{ f.filnavn }}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="lille">Ingen fakturaer{{ '' if alle else ', der venter' }}.</p>{% endif %}</div>
+
+{% if fk %}<div class="kort" id="faktura">
+<h2>{{ {'faktura': 'Faktura', 'kreditnota': 'Kreditnota', 'andet': 'Bilag'}.get(fk.dokumenttype, 'Bilag') }} {{ fk.fakturanr }}{% if fk.leverandoer %} - {{ fk.leverandoer }}{% endif %}
+<span class="maerke {{ 'aktiv' if fk.status in ('laest', 'indlaest') else 'afventer' }}">{{ 'Klar' if fk.status == 'laest' else fstatus[fk.status] }}</span></h2>
+<p class="lille">Modtaget {{ fk.modtaget|tid }} fra {{ fk.afsender }}. Emne: {{ fk.emne }} · <a href="/butiksdata/varemodtagelse/indbakke/{{ fk.id }}/pdf" target="_blank" rel="noopener">Vis PDF</a>
+{% if fk.modtagelse_id %} · <a href="/butiksdata/varemodtagelse/{{ fk.modtagelse_id }}">Gå til varemodtagelsen</a>{% endif %}</p>
+{% if fk.besked %}<p class="besked {{ 'fejl' if fk.status == 'fejl' else '' }}">{{ fk.besked }}</p>{% endif %}
+
+{% if fk.status == 'ukendt' %}<p>{{ fk.afsender }} er ikke valgt under <a href="/butiksdata/varemodtagelse/indbakke/opsaetning">Opsætning</a>. Er det en leverandørfaktura, så vælg leverandøren. Så bliver afsenderen husket, og bilaget læses.</p>
+<form method="post" action="/butiksdata/varemodtagelse/indbakke/{{ fk.id }}/godkend" class="linje"><input type="hidden" name="csrf" value="{{ csrf }}">
+<select name="levnr" required><option value="">Vælg leverandør ...</option>{% for l in leverandoerer %}<option value="{{ l.nr }}">{{ l.navn }}</option>{% endfor %}</select><button>Godkend og læs</button></form>{% endif %}
+
+{% if data %}{% set kan_rettes = fk.status == 'laest' and fk.dokumenttype == 'faktura' %}
+{% if data.advarsler %}<div class="besked advarsel"><b>Tjek:</b><br>{% for a in data.advarsler %}{{ a }}<br>{% endfor %}</div>{% endif %}
+{% if fk.dokumenttype != 'faktura' %}<p>Det her er en {{ 'kreditnota' if fk.dokumenttype == 'kreditnota' else 'mail, der ikke er en faktura' }}. Den kan ikke indlæses som varemodtagelse. Slet den, når den er håndteret.</p>{% endif %}
+<form method="post" action="/butiksdata/varemodtagelse/indbakke/{{ fk.id }}/gem" id="fform"><input type="hidden" name="csrf" value="{{ csrf }}">
+<fieldset {{ '' if kan_rettes else 'disabled' }} style="border:0;padding:0;margin:0">
+<div class="fhoved">
+<div><label>Leverandør i DDD</label><select name="levnr"><option value="">Vælg ...</option>{% for l in leverandoerer %}<option value="{{ l.nr }}" {{ 'selected' if l.nr == fk.levnr }}>{{ l.navn }}</option>{% endfor %}</select>
+<span class="lille">{% if fk.levnr %}Findes i DDD.{% else %}Vælg leverandøren. Den huskes for afsenderen.{% endif %}{% if fk.leverandoer %} (på fakturaen: {{ fk.leverandoer }}){% endif %}</span></div>
+<div><label>Fakturanr.</label><input name="fakturanr" value="{{ fk.fakturanr }}" maxlength="30"></div>
+<div><label>Fakturadato</label><input type="date" name="dato" value="{{ fk.dato }}"></div>
+<div><label title="Fragt ekskl. moms">Fragt (ekskl. moms)</label><input name="fragt" inputmode="decimal" value="{{ '%.2f'|format(data.fragt or 0)|replace('.', ',') }}"></div>
+<div><label title="Ajourføres på maskine">Maskine</label><select name="maskine">{% for mk in maskiner %}<option {{ 'selected' if mk.navn == standard_maskine }}>{{ mk.navn }}</option>{% else %}<option>{{ standard_maskine }}</option>{% endfor %}</select></div>
+</div>
+<input type="hidden" name="antal_varer" value="{{ data.varer|length }}">
+{% for v in data.varer %}{% set i = loop.index0 %}<div class="fvare" data-i="{{ i }}">
+<div class="fvgrid">
+<div><label>Produktnavn</label><input name="v{{ i }}_dessin" value="{{ v.dessin }}"></div>
+<div><label>Lev. varenr.</label><input class="laast" name="v{{ i }}_levvarenr" value="{{ v.levvarenr }}"></div>
+<div><label>Varegruppe{% if not v.valgt and v.varegruppe %} (forslag){% endif %}</label><select name="v{{ i }}_varegruppe"><option value="">Vælg varegruppe ...</option>{% for g in varegrupper %}<option value="{{ g.nr }}" {{ 'selected' if g.nr == v.varegruppe }}>{{ g.navn }}</option>{% endfor %}</select></div>
+<div><label title="Størrelsessortiment i DDD">Sortiment</label><select name="v{{ i }}_sortiment"><option value="">Uden</option>{% for so in sortimenter %}<option value="{{ so.nr }}" {{ 'selected' if so.nr == v.sortiment }}>{{ so.navn }}</option>{% endfor %}</select></div>
+<div><label>Kostpris</label><input class="fKost" name="v{{ i }}_kost" inputmode="decimal" value="{{ '%.2f'|format(v.kost_oere / 100)|replace('.', ',') }}"></div>
+<div><label>Salgspris{% if v.salg_beregnet %} (kost x 2,5){% else %} (RRP {{ '%.2f'|format(v.salg_oere / 100)|replace('.', ',') }}){% endif %}</label><input class="fSalg" name="v{{ i }}_salg" inputmode="decimal" value="{{ '%.2f'|format(v.salg_oere / 100)|replace('.', ',') }}"></div>
+</div>
+<div class="ba"></div>
+<input type="hidden" name="v{{ i }}_str" value="{{ v.str_liste|join('|') }}"><input type="hidden" name="v{{ i }}_nf" value="{{ v.farve_liste|length }}">
+<div class="fstrboks"><table class="fstr"><tr><th>Farve</th>{% for x in v.str_liste %}<th>{{ x or 'Antal' }}</th>{% endfor %}<th class="tal">I alt</th><th class="fyld"></th></tr>
+{% for f in v.farve_liste %}{% set j = loop.index0 %}<tr><td class="farve"><input name="v{{ i }}_f{{ j }}" value="{{ f }}"></td>
+{% for x in v.str_liste %}<td><input class="fAnt" name="v{{ i }}_a{{ j }}_{{ loop.index0 }}" inputmode="numeric" value="{{ v.gitter[j][loop.index0] or '' }}"></td>{% endfor %}
+<td class="tal"><span class="fTot"></span></td><td class="fyld"></td></tr>{% endfor %}</table></div>
+{% if v.str_liste|length > 1 %}<p class="fnote">Alle {{ v.str_liste|length }} størrelser i rækken vises. Varemodtagelsen får kun de størrelser og antal, der står ovenfor.</p>{% endif %}
+</div>{% endfor %}
+<p class="lille">Sæt antal til 0 for at fjerne en vare. Varegruppe og sortiment bruges kun, hvis varen er ny i DDD. Det, du vælger her, huskes til næste gang.</p>
+</fieldset>
+</form>{% elif fk.status in ('ny', 'fejl') %}<p class="lille">Fakturaen er ikke læst endnu.</p>{% endif %}
+
+{% if fk.status in ('laest', 'ny', 'fejl', 'ukendt') %}<form method="post" action="/butiksdata/varemodtagelse/indbakke/{{ fk.id }}/laes" id="laesform"><input type="hidden" name="csrf" value="{{ csrf }}"></form>
+<form method="post" action="/butiksdata/varemodtagelse/indbakke/{{ fk.id }}/slet" id="sletform" onsubmit="return confirm('Slet bilaget fra indbakken? Mailen flyttes til Behandlet.')"><input type="hidden" name="csrf" value="{{ csrf }}"></form>
+<div class="fknapper">{% if data and fk.status == 'laest' and fk.dokumenttype == 'faktura' %}<button form="fform" name="handling" value="indlaes">Indlæs som varemodtagelse</button>
+<button form="fform" class="sekundaer" name="handling" value="gem">Gem ændringer</button>{% endif %}
+<span class="hoejre"><button form="laesform" class="sekundaer">{{ 'Læs alligevel (én gang)' if fk.status == 'ukendt' else 'Læs igen med AI' }}</button>
+<button form="sletform" class="sekundaer">Slet</button></span></div>
+{% elif fk.status == 'slettet' %}<form method="post" action="/butiksdata/varemodtagelse/indbakke/{{ fk.id }}/fortryd"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer">Fortryd sletning</button></form>{% endif %}
+</div>{% endif %}
+
 {% if ukendte %}<div class="kort"><h2>Ikke godkendte afsendere ({{ ukendte|length }})</h2>
-<p class="lille">Disse bilag er ikke læst og har ikke kostet noget. Åbn et bilag for at godkende afsenderen eller slette det.</p>
-<div class="tabelboks"><table><tr><th>Modtaget</th><th>Afsender</th><th>Emne</th><th>Fil</th></tr>
-{% for f in ukendte %}<tr><td><a href="/butiksdata/varemodtagelse/indbakke/{{ f.id }}">{{ f.modtaget|tid }}</a></td><td>{{ f.afsender }}</td><td>{{ f.emne }}</td>
-<td><a class="lille" href="/butiksdata/varemodtagelse/indbakke/{{ f.id }}/pdf" target="_blank" rel="noopener">{{ f.filnavn }}</a></td></tr>{% endfor %}</table></div></div>{% endif %}
+<p class="lille">Disse bilag er ikke læst og har ikke kostet noget. Klik for at godkende afsenderen eller slette bilaget.</p>
+<div class="tabelboks"><table class="flist"><tr><th>Modtaget</th><th>Afsender</th><th>Emne</th><th>Fil</th></tr>
+{% for f in ukendte %}<tr class="klik {{ 'aktiv' if fk and fk.id == f.id }}" data-href="/butiksdata/varemodtagelse/indbakke?valgt={{ f.id }}#faktura"><td><a href="/butiksdata/varemodtagelse/indbakke?valgt={{ f.id }}#faktura">{{ f.modtaget|tid }}</a></td><td>{{ f.afsender }}</td><td>{{ f.emne }}</td><td class="lille">{{ f.filnavn }}</td></tr>{% endfor %}</table></div></div>{% endif %}
+<script>
+(() => {
+  document.querySelectorAll('tr.klik').forEach(tr => tr.addEventListener('click', e => { if (e.target.tagName !== 'A') location.href = tr.dataset.href; }));
+  const tal = v => parseFloat(String(v || '').replace(/\s/g, '').replace(/\./g, '').replace(',', '.')) || 0;
+  const fmt = n => n.toFixed(2).replace('.', ',');
+  const MIN = {{ min_ba }};
+  document.querySelectorAll('.fvare').forEach(el => {
+    const opd = () => {
+      const k = tal(el.querySelector('.fKost').value), s = tal(el.querySelector('.fSalg').value), ex = s / 1.25;
+      const ba = el.querySelector('.ba');
+      if (s > 0 && k > 0) { const b = (ex - k) / ex * 100;
+        ba.innerHTML = `Bruttoavance: <b>${b.toFixed(1).replace('.', ',')} %</b> (salgspris ekskl. moms ${fmt(ex)} kr · faktor ${fmt(s / k)})${b < MIN ? ' <b>under ' + MIN + ' %</b>' : ''}`;
+        ba.classList.toggle('lav', b < MIN); } else ba.textContent = '';
+      el.querySelectorAll('tr').forEach(tr => { const t = tr.querySelector('.fTot'); if (t) t.textContent = [...tr.querySelectorAll('.fAnt')].reduce((a, i) => a + (parseInt(i.value) || 0), 0); });
+    };
+    el.addEventListener('input', opd); opd();
+  });
+  const ff = document.getElementById('fform');
+  if (ff) ff.addEventListener('submit', e => {
+    if (e.submitter && e.submitter.value === 'indlaes') {
+      const lave = [...document.querySelectorAll('.ba.lav')].length;
+      if (lave && !confirm(`${lave} vare(r) har en bruttoavance under ${MIN} %. Indlæs alligevel?`)) e.preventDefault();
+    }
+  });
+})();
+</script>
 {% endblock %}

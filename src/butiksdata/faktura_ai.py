@@ -37,7 +37,7 @@ SKEMA = {
         "varer": {"type": "array", "items": {
             "type": "object",
             "additionalProperties": False,
-            "required": ["varenr", "navn", "kost", "rrp", "varegruppe_nr", "sortiment_nr", "farver"],
+            "required": ["varenr", "navn", "kost", "rrp", "varegruppe_nr", "sortiment_nr", "stoerrelser", "farver"],
             "properties": {
                 "varenr": {"type": "string"},
                 "navn": {"type": "string"},
@@ -45,6 +45,7 @@ SKEMA = {
                 "rrp": {"type": "number"},
                 "varegruppe_nr": {"type": "integer"},
                 "sortiment_nr": {"type": "integer"},
+                "stoerrelser": {"type": "array", "items": {"type": "string"}},
                 "farver": {"type": "array", "items": {
                     "type": "object",
                     "additionalProperties": False,
@@ -81,6 +82,8 @@ Udfyld felterne sådan:
   - varegruppe_nr: nr. på den varegruppe fra listen, der passer bedst, 0 hvis ingen passer.
   - sortiment_nr: nr. på det størrelsessortiment fra listen, hvis størrelser passer til varens størrelser,
     0 hvis ingen passer eller varen er uden størrelser.
+  - stoerrelser: HELE størrelsesrækken, som fakturaen viser for varen (også størrelser med 0 stk.), i fakturaens
+    rækkefølge. Tom liste, hvis varen er uden størrelser.
   - farver: farve = farvens navn som på fakturaen. antal = antal pr. størrelse (kun størrelser med mere end 0),
     størrelsen skrevet som på fakturaen (XS, S, M, 36, 38 ...). Uden størrelser: [{"str": "", "antal": N}].
     Står der ingen farve, så brug farve "".
@@ -101,6 +104,8 @@ class FakturaVare:
     sortiment: int | None
     antal: dict[tuple[str, str], int] = field(default_factory=dict)  # (farve, størrelse) -> stk.
     salg_beregnet: bool = False
+    valgt: bool = False          # varegruppe/sortiment er valgt af en person (ikke kun AI'ens forslag)
+    stoerrelser: list[str] = field(default_factory=list)  # hele størrelsesrækken, i fakturaens rækkefølge
 
 
 @dataclass
@@ -113,6 +118,24 @@ class Faktura:
     fragt: float
     varer: list[FakturaVare]
     advarsler: list[str]
+
+
+_STR_ORDEN = ["XXXS", "XXS", "XS", "S", "S/M", "M", "M/L", "L", "L/XL", "XL", "XXL", "2XL", "XXXL", "3XL", "4XL", "ONE SIZE", "OS"]
+
+
+def sorter_stoerrelser(st: list[str]) -> list[str]:
+    """XS, S, M, L ... og tal (36, 38 / 28/30) i stigende rækkefølge. Ukendte beholder deres plads til sidst."""
+    import re as _re
+
+    def noegle(x: str):
+        u = x.upper().strip()
+        if u in _STR_ORDEN:
+            return (0, _STR_ORDEN.index(u), 0.0)
+        tal = _re.findall(r"\d+(?:[.,]\d+)?", u)
+        if tal:
+            return (1, float(tal[0].replace(",", ".")), float(tal[1].replace(",", ".")) if len(tal) > 1 else 0.0)
+        return (2, st.index(x), 0.0)
+    return sorted(dict.fromkeys(st), key=noegle)
 
 
 def _oere(kr: float) -> int:
@@ -143,9 +166,11 @@ def tilpas(r: dict, varegrupper: set[int], sortimenter: set[int]) -> Faktura:
         if beregnet:  # som DDD's faktor 250, rundet op til hele kroner
             salg = math.ceil(kost * STANDARD_FAKTOR / 100) * 100
         vg, so = int(v.get("varegruppe_nr") or 0), int(v.get("sortiment_nr") or 0)
+        rk = [str(x).strip().upper() for x in v.get("stoerrelser") or [] if str(x).strip()]
+        rk += [st for _, st in antal if st not in rk]
         varer.append(FakturaVare(str(v.get("varenr") or "").strip(), str(v.get("navn") or "").strip().lower(),
                                  kost, salg, vg if vg in varegrupper else None, so if so in sortimenter else None,
-                                 antal, beregnet))
+                                 antal, beregnet, False, sorter_stoerrelser(rk)))
         if beregnet:
             adv.append(f"{varer[-1].levvarenr} {varer[-1].dessin}: ingen vejl. udsalgspris på fakturaen. "
                        "Salgsprisen er sat til kostpris gange 2,5. Ret den, hvis den skal være anderledes.")
@@ -216,12 +241,14 @@ def til_json(f: Faktura) -> dict:
     d = {k: getattr(f, k) for k in ("dokumenttype", "leverandoer", "fakturanr", "dato", "valuta", "fragt", "advarsler")}
     d["varer"] = [{"levvarenr": v.levvarenr, "dessin": v.dessin, "kost_oere": v.kost_oere, "salg_oere": v.salg_oere,
                    "varegruppe": v.varegruppe, "sortiment": v.sortiment, "salg_beregnet": v.salg_beregnet,
+                   "valgt": v.valgt, "stoerrelser": v.stoerrelser or list(dict.fromkeys(st for _, st in v.antal)),
                    "antal": [[fa, st, n] for (fa, st), n in v.antal.items()]} for v in f.varer]
     return d
 
 
 def fra_json(d: dict) -> Faktura:
     varer = [FakturaVare(v["levvarenr"], v["dessin"], v["kost_oere"], v["salg_oere"], v["varegruppe"], v["sortiment"],
-                         {(fa, st): n for fa, st, n in v["antal"]}, v.get("salg_beregnet", False)) for v in d["varer"]]
+                         {(fa, st): n for fa, st, n in v["antal"]}, v.get("salg_beregnet", False), v.get("valgt", False),
+                         list(v.get("stoerrelser") or [])) for v in d["varer"]]
     return Faktura(d.get("dokumenttype", "faktura"), d["leverandoer"], d["fakturanr"], d["dato"], d["valuta"],
                    d["fragt"], varer, list(d.get("advarsler") or []))
