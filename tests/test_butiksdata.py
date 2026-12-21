@@ -264,3 +264,14 @@ def test_siden(ind, mapper):
         assert "Daglige salgstal" in r2.text and "26.742,00" in r2.text and "lør 19-12-2026" in r2.text
         r = c.get("/butiksdata/rapporter")
         assert "331.478 kr" in r.text and "venter" in r.text and "Mangler endnu (" in r.text
+
+
+def test_pause_naar_log_af_fejler(ind, mapper):
+    sa, kb = mapper
+    robot = FalskRobot(sa)
+    robot.logget_af = False
+    h = DddHentning(ind, robot=robot)
+    assert h.hent(datoer=[date(2026, 12, 19)]).startswith("Hentet")
+    assert any("logge af" in k["besked"] for k in h.bd.koersler(3))
+    assert "pause" in h.hent(datoer=[date(2026, 12, 19)])  # ingen nyt login, mens DDD-brugeren kan være låst
+    assert robot.bestilt == [date(2026, 12, 19)]

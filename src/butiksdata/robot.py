@@ -43,6 +43,7 @@ class DddRobot:
         self.synlig = synlig
         self.bruger = bruger    # DDD-bruger til brugerlogin (DDD_BRUGER i .env)
         self.kode = kode        # DDD_KODE i .env; Brian skriver den selv, den vises og logges aldrig
+        self.logget_af = True
 
     # ---------- browser ----------
     def _browser(self, p):
@@ -112,20 +113,23 @@ class DddRobot:
             return
         raise RobotFejl("DDD's menu kom frem uden menupunkter. Har DDD ændret siden?")
 
-    def _log_af(self, page) -> None:
-        """Log af i DDD (knappen "Logout" i toppen). Ellers hænger brugeren i DDD i op til 15 minutter,
-        og ingen kan logge ind med den imens."""
-        try:
-            top = self._ramme(page, "Top", "a", sekunder=5)
-            if top is None:
-                return
-            ud = self._foerste_synlige(top.get_by_text("Logout", exact=True))
-            if ud:
-                ud.click()
-                page.wait_for_timeout(2500)
-                log.info("DDD: logget af")
-        except Exception:  # noqa: BLE001  log af må aldrig skjule den egentlige fejl
-            log.warning("DDD: kunne ikke logge af", exc_info=True)
+    def _log_af(self, page) -> bool:
+        """Log af i DDD med knappen "Logout". Ellers hænger brugeren i DDD i op til 15 minutter,
+        og ingen kan logge ind med den imens. Returnerer True, hvis der blev logget af."""
+        for forsoeg in range(2):
+            try:
+                for f in page.frames:
+                    ud = self._foerste_synlige(f.get_by_text("Logout", exact=True))
+                    if ud:
+                        ud.click()
+                        page.wait_for_timeout(3000)
+                        log.info("DDD: logget af")
+                        return True
+            except Exception:  # noqa: BLE001  log af må aldrig skjule den egentlige fejl
+                log.warning("DDD: fejl under log af", exc_info=True)
+            page.wait_for_timeout(2000)
+        log.warning("DDD: fandt ikke Logout-knappen; brugeren kan hænge i DDD i op til 15 minutter")
+        return False
 
     @staticmethod
     def _foerste_synlige(locator):
@@ -219,15 +223,15 @@ class DddRobot:
             ctx = self._browser(p)
             try:
                 page = ctx.pages[0] if ctx.pages else ctx.new_page()
-                self._aabn_portal(page)
                 try:
+                    self._aabn_portal(page)
                     for h in handlinger:
                         h(self, page)
                     slut = time.time() + max_sekunder
                     while time.time() < slut and not faerdig():
                         page.wait_for_timeout(3000)
                 finally:
-                    self._log_af(page)
+                    self.logget_af = self._log_af(page)
             finally:
                 ctx.close()
 
