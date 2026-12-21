@@ -24,6 +24,7 @@ from typing import Callable
 log = logging.getLogger(__name__)
 
 PORTAL = "https://dddbackoffice.com/main_home.htm"
+LOGIN = "https://dddbackoffice.com/"  # main_home.htm er blank, hvis man ikke er logget ind
 
 
 class RobotFejl(RuntimeError):
@@ -45,7 +46,7 @@ class DddRobot:
         self.profil.mkdir(parents=True, exist_ok=True)
         try:
             return p.chromium.launch_persistent_context(
-                str(self.profil), channel="chrome", headless=not self.synlig,
+                str(self.profil), channel="chrome", headless=not self.synlig, chromium_sandbox=True,
                 viewport={"width": 1400, "height": 900}, locale="da-DK")
         except Exception as e:  # noqa: BLE001
             raise RobotFejl(f"Kunne ikke starte Google Chrome: {e}") from e
@@ -66,8 +67,12 @@ class DddRobot:
         return None
 
     def _aabn_portal(self, page) -> None:
-        page.goto(PORTAL, wait_until="load", timeout=60_000)
+        """Åbner DDD via forsiden, som logger ind med den huskede maskine. Viser DDD et login, stopper robotten."""
+        page.goto(LOGIN, wait_until="load", timeout=60_000)
         menu = self._ramme(page, "Menubar", "a", sekunder=25)
+        if menu is None:
+            page.goto(PORTAL, wait_until="load", timeout=60_000)
+            menu = self._ramme(page, "Menubar", "a", sekunder=15)
         if menu is None or any("LOGON" in f.url.upper() for f in page.frames):
             raise LoginKraevet("DDD-portalen beder om login. Kør ddd_opsaet.bat på MSI'en og log ind igen.")
 
@@ -200,7 +205,7 @@ class DddRobot:
         with sync_playwright() as p:
             ctx = self._browser(p)
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
-            page.goto(PORTAL)
+            page.goto(LOGIN)
             print("\nLog ind i DDD i det Chrome-vindue, der er åbnet.")
             print("Vælg 'Laveste sikkerhed (180 dage)', så maskinen huskes længst muligt.")
             print("Når du ser DDD's forside med menuen, så luk Chrome-vinduet.\n")
