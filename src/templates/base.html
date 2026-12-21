@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="da"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>{% block titel %}Liv & Stiil{% endblock %}</title>
-<link rel="stylesheet" href="/static/stil.css?v=6"><link rel="icon" href="/static/logo.png"></head>
+<link rel="stylesheet" href="/static/stil.css?v=7"><link rel="icon" href="/static/logo.png"></head>
 <body class="{% block kropklasse %}{% endblock %}">
 {% block header %}{% set sti = request.url.path %}{% set omr = aktuelt_omraade(sti) %}
 <header class="top">
@@ -16,6 +16,7 @@
 </header>
 {% endblock %}
 <main>
+{% if bruger %}{% set op = tilbage(request.url.path) %}{% if op %}<a class="tilbage" href="{{ op }}">&larr; Tilbage</a>{% endif %}{% endif %}
 {% for b in beskeder %}<div class="besked {{ b.type }}">{{ b.tekst }}</div>{% endfor %}
 {% block indhold %}{% endblock %}
 </main></body></html>

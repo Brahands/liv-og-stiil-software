@@ -15,7 +15,7 @@ from .butiksdata import web as butiksdata_web
 from .butiksdata.tjeneste import DddHentning
 from .finans import web as finans_web
 from .finans.el import ElAfregninger
-from .liv_og_stiil import brugere
+from .liv_og_stiil import billeder, brugere
 from .loyalitet import kunde, personale
 from .loyalitet import kundeaften, wallet_web
 from .loyalitet.wallet import Wallet
@@ -69,6 +69,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.state.wallet = Wallet(app.state.klub)
     app.state.el = ElAfregninger(ind.data_dir)
     app.state.ddd = DddHentning(ind)
+    billeder.registrer(app)
 
     app.add_middleware(SessionMiddleware, secret_key=ind.secret_key, session_cookie="ls_session",
                        max_age=12 * 3600, same_site="lax", https_only=ind.base_url.startswith("https"))
@@ -91,6 +92,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
 
     app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
     app.include_router(brugere.router)
+    app.include_router(billeder.router)
     app.include_router(personale.router)
     app.include_router(kundeaften.personale)
     app.include_router(wallet_web.personale)

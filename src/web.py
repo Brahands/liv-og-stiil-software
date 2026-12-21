@@ -12,6 +12,7 @@ skabeloner = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 skabeloner.env.filters["tid"] = dansk_tid
 skabeloner.env.globals["aktuelt_omraade"] = omraader.aktuelt
 skabeloner.env.globals["menupunkt_valgt"] = omraader.menupunkt_valgt
+skabeloner.env.globals["tilbage"] = omraader.tilbage
 skabeloner.env.filters["dato"] = lambda v: dansk_tid(v, kun_dato=True)
 skabeloner.env.filters["kr"] = lambda oere: f"{oere / 100:,.0f} kr".replace(",", ".")
 
