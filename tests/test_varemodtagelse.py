@@ -228,7 +228,14 @@ def test_faktura_upload(ind, monkeypatch):
         assert "1 varer, 1 linjer, 2 stk." in r.text and "Svært at læse" in r.text
         assert "PDF&#39;en er F10" in r.text or "PDF'en er F10" in r.text
         assert "Fra fakturaen: tjek" in r.text
-    linje = t.vm.hent(mid)["linjer"][0]
-    assert (linje["levvarenr"], linje["farve"], linje["antal"], linje["varegruppe"]) == ("777", "BLACK", 2, 212)
-    assert t.vm.forslag(67, "ny bluse")["varegruppe"] is None  # AI-forslag huskes ikke
+        assert "Pr. vare" in r.text and "ret-vare" in r.text and "2,99" in r.text  # faktor 299/100
+        r = c.post(f"/butiksdata/varemodtagelse/{mid}/vare", data={
+            "csrf": csrf(r.text), "erstat": "777", "levvarenr": "777", "dessin": "ny bluse", "kost": "100",
+            "salg": "299,95", "varegruppe": "212", "sortiment": "4", "farver": "BLACK", "stoerrelser": "S, M",
+            "antal_0_0": "2", "antal_0_1": "1"})
+        assert "2 linje(r) er rettet" in r.text
+    linjer = t.vm.hent(mid)["linjer"]
+    assert [(l["stoerrelse"], l["antal"], l["salg_oere"], l["status"]) for l in linjer] == [
+        ("S", 2, 29995, ""), ("M", 1, 29995, "")]
+    assert t.vm.forslag(67, "ny bluse")["varegruppe"] == 212  # først når en person har rettet/valgt den
     assert (ind.data_dir / "fakturaer" / f"{mid}.pdf").exists()

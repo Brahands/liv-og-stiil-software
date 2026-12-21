@@ -304,7 +304,8 @@ class Varemodtagelser:
 
     def tilfoej_linjer(self, mid: int, *, levvarenr: str, dessin: str, farver: list[str], stoerrelser: list[str],
                        antal: dict[tuple[str, str], int], kost: str, salg: str,
-                       varegruppe: int | None, sortiment: int | None, husk: bool = True, besked: str = "") -> int:
+                       varegruppe: int | None, sortiment: int | None, husk: bool = True, besked: str = "",
+                       erstat: str = "") -> int:
         """Én vare med et antal pr. (farve, størrelse). Tomme antal springes over. husk=False for forslag fra
         fakturalæsningen: kun det, en person selv har valgt, huskes som varegruppe for varetypen."""
         m = self._kan_rettes(mid)
@@ -318,6 +319,12 @@ class Varemodtagelser:
         if not raekker:
             raise Fejl("Skriv antal ud for mindst én farve/størrelse.")
         with self.db.transaktion() as c:
+            if erstat:  # "Ret vare": den gamle vare (nøgle som i saml_varer) fjernes i samme transaktion
+                if erstat.startswith("d:"):
+                    c.execute("DELETE FROM linje WHERE modtagelse_id=? AND levvarenr='' AND lower(trim(dessin))=?",
+                              (mid, erstat[2:]))
+                else:
+                    c.execute("DELETE FROM linje WHERE modtagelse_id=? AND lower(trim(levvarenr))=?", (mid, erstat))
             for f, st, a in raekker:
                 c.execute("INSERT INTO linje (modtagelse_id, levvarenr, dessin, farve, stoerrelse, antal, kost_oere, "
                           "salg_oere, varegruppe, sortiment, status, besked) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",

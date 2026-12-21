@@ -17,9 +17,12 @@ from ..liv_og_stiil.brugere import kraev_rolle
 from ..web import besked, tjek_csrf, vis
 from .robot import LoginKraevet, RobotFejl
 from .vare_robot import VareResultat, VareRobot
-from .varemodtagelse import STATUS_TEKST, Fejl, Varemodtagelser, saml_varer
+from .varemodtagelse import STATUS_TEKST, Fejl, Varemodtagelser, kr_tekst, saml_varer
 
 log = logging.getLogger(__name__)
+
+STANDARD_FAKTOR = 2.5      # som DDD's faktor 250 og "Opret produkter" i Sitoo-portalen
+MIN_BRUTTOAVANCE = 30.0    # % - under det spørger siden, om prisen er rigtig (som i Sitoo-portalen)
 
 router = APIRouter(prefix="/butiksdata/varemodtagelse",
                    dependencies=[Depends(kraev_rolle("ejer", "personale")), Depends(tjek_csrf)])
@@ -257,11 +260,26 @@ def modtagelse(request: Request, mid: int):
     if not m:
         besked(request, "Modtagelsen findes ikke.", "fejl")
         return _tilbage()
-    return vis(request, "butiksdata/vm_modtagelse.html", m=m, varer=saml_varer(m["linjer"]) if m["linjer"] else [],
+    varer = saml_varer(m["linjer"]) if m["linjer"] else []
+    return vis(request, "butiksdata/vm_modtagelse.html", m=m, varer=varer, ret_data=[_ret_data(v) for v in varer],
                varegrupper=t.vm.varegrupper(), sortimenter=t.vm.sortimenter(), maskiner=t.vm.maskiner(),
                status_tekst=STATUS_TEKST, koerer=t.koerer, faktura=t.faktura_info(mid), har_ai=bool(t.ai_noegle),
                vg_navn={g["nr"]: g["navn"] for g in t.vm.varegrupper()},
-               so_navn={s["nr"]: s["navn"] for s in t.vm.sortimenter()})
+               so_navn={s["nr"]: s["navn"] for s in t.vm.sortimenter()},
+               standard_faktor=STANDARD_FAKTOR, min_ba=MIN_BRUTTOAVANCE)
+
+
+def _ret_data(v) -> dict:
+    """En vare som data til "Ret vare" og oversigten pr. vare (pris, faktor og bruttoavance)."""
+    farver = list(dict.fromkeys(x.farve for x in v.varianter))
+    stoerrelser = list(dict.fromkeys(x.stoerrelse for x in v.varianter))
+    salg_ex = v.salg_oere / 1.25
+    return {"noegle": v.levvarenr.strip().lower() or "d:" + v.dessin.strip().lower(), "levvarenr": v.levvarenr,
+            "dessin": v.dessin, "kost": kr_tekst(v.kost_oere), "salg": kr_tekst(v.salg_oere),
+            "faktor": f"{v.salg_oere / v.kost_oere:.2f}".replace(".", ",") if v.kost_oere else "",
+            "ba": round((salg_ex - v.kost_oere) / salg_ex * 100, 1) if salg_ex and v.kost_oere else None,
+            "varegruppe": v.varegruppe, "sortiment": v.sortiment, "farver": farver, "stoerrelser": stoerrelser,
+            "antal": {f"{x.farve}|{x.stoerrelse}": x.antal for x in v.varianter}, "stk": v.stk}
 
 
 @router.get("/{mid}/forslag")
@@ -290,8 +308,8 @@ async def vare(request: Request, mid: int):
             mid, levvarenr=str(form.get("levvarenr") or ""), dessin=str(form.get("dessin") or ""),
             farver=farver, stoerrelser=stoerrelser, antal=antal, kost=str(form.get("kost") or ""),
             salg=str(form.get("salg") or ""), varegruppe=int(form.get("varegruppe") or 0) or None,
-            sortiment=int(form.get("sortiment") or 0) or None)
-        besked(request, f"{n} linje(r) er lagt i modtagelsen.")
+            sortiment=int(form.get("sortiment") or 0) or None, erstat=str(form.get("erstat") or "").strip())
+        besked(request, f"{n} linje(r) er {'rettet' if form.get('erstat') else 'lagt i modtagelsen'}.")
     except Fejl as e:
         besked(request, str(e), "fejl")
     return _tilbage(f"{STI}/{mid}")
