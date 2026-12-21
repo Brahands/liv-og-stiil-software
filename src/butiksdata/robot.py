@@ -145,12 +145,25 @@ class DddRobot:
     def _vaelg_menu(self, page, tekst: str, gruppe: str = "Udskrifter") -> None:
         """Klikker et menupunkt med rigtige museklik. (Et klik via JavaScript fik DDD til at kræve
         nyt master-login.) DDD's menu kan være klappet sammen: så åbnes menupanelet og gruppen først."""
-        menu = self._ramme(page, "Menubar", "a")
+        # Menu-rammen genindlæses efter login; vent op til 20 sekunder på, at menupunktet er der
+        slut = time.time() + 20
+        menu = links = None
+        while time.time() < slut:
+            menu = self._ramme(page, "Menubar", "a", sekunder=5)
+            if menu is not None:
+                try:
+                    links = menu.locator("a", has_text=tekst)
+                    if links.count() > 0:
+                        break
+                except Exception:  # noqa: BLE001  rammen blev skiftet ud undervejs
+                    pass
+            links = None
+            page.wait_for_timeout(1000)
         if menu is None:
             raise RobotFejl("DDD's menu kom ikke frem.")
-        links = menu.locator("a", has_text=tekst)
-        if links.count() == 0:
-            raise RobotFejl(f"Menupunktet '{tekst}' findes ikke i DDD-portalen. Har DDD ændret menuen?")
+        if links is None:
+            raise RobotFejl(f"Menupunktet '{tekst}' findes ikke i DDD-menuen for robottens bruger. "
+                            f"Har brugeren adgang til det i DDD (Vedligeholdelse → Systembrugere)?")
         def menufanen():  # "MENU"-fanen; kun hvis panelet er lukket (ellers lukker klikket det)
             if self._foerste_synlige(menu.get_by_text(gruppe, exact=True)):
                 return menu.locator("a.findes-ikke")
