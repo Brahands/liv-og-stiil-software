@@ -85,8 +85,9 @@ Robotten kender aldrig adgangskoden. Beder DDD om login igen, viser siden en adv
    og skriver antal i kladden. Efter hver vare tjekker den kolonnen *Kladde* i DDD og stopper ved afvigelser.
    Den ajourfører aldrig: det gør du selv i DDD. Ingen billeder (DDD kan ikke have dem).
 
-Ikke færdigt: siden i DDD, hvor farverne skrives på en ny vare, er ikke kortlagt endnu. Robotten stopper
-dér med en besked. Farver/størrelser, som en eksisterende vare ikke har i DDD, markeres og tastes manuelt.
+Nye farver (også på en vare, der findes) oprettes af robotten: DDD laver farven i alle sortimentets
+størrelser med EAN. Størrelser uden for sortimentet markeres og tastes manuelt. Sortimenterne i DDD hører
+til varegruppen; vælges et sortiment, der ikke findes for gruppen, stopper robotten med en besked.
 
 ## GDPR
 

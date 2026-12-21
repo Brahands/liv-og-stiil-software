@@ -7,8 +7,10 @@ Sider i DDD (set 21-12-2026):
                                      frame Right: søgeresultat (Lev. varenr., Dessin, ..., Kladde, pil)
                                      eller form katalog_opret_form (KATPARAM1-4, KOST1, SALG1, UPARAM1 farve,
                                      UPARAM4 + SORT4 størrelsessortiment, OUTTOWEB1 Botex Randers webshop)
-  Pil ud for en vare                 frame Center, form VAREMODT_VAR: én række pr. farve/størrelse med
-                                     TIL_KLADDE_ANTAL<n>, knapperne OK / Beregn / Tilbage
+  Pil ud for en vare / efter Opret   frame Center, form VAREMODT_VAR: én række pr. farve/størrelse med
+                                     TIL_KLADDE_ANTAL<n>, knapperne OK / Beregn / Tilbage. Øverst VARIANT1
+                                     (farve), VARIANT4 (størrelse) og ANTAL (kun ved ny farve): en ny farve +
+                                     en størrelse + antal 0 + OK opretter farven i hele sortimentet med EAN.
 
 Robotten trykker aldrig "Ajourfør varemodtagelse". Efter hver vare søges den frem igen, og kolonnen "Kladde"
 skal være steget med det antal, der blev tastet. Ellers stopper robotten.
@@ -167,22 +169,53 @@ class VareRobot(DddRobot):
         if not el or el.as_element() is None:
             raise RobotFejl("Kunne ikke åbne varen i søgeresultatet.")
         el.as_element().click()
-        self._vent(page, "Center", "input[name^='TIL_KLADDE_ANTAL']")
+        self._vent(page, "Center", "input[name='VARIANT1']")
 
-    def _tast_antal(self, page, vare: Vare) -> list:
-        f = self._vent(page, "Center", "input[name^='TIL_KLADDE_ANTAL']")
-        raekker = f.evaluate("""() => [...document.querySelectorAll("input[name^='TIL_KLADDE_ANTAL']")].map(i => {
+    @staticmethod
+    def _varianter(f) -> list[dict]:
+        return f.evaluate("""() => [...document.querySelectorAll("input[name^='TIL_KLADDE_ANTAL']")]
+            .filter(i => i.type != 'hidden').map(i => {
             const tr = i.closest('tr'); const t = [...tr.querySelectorAll('td')].filter(td => !td.querySelector('input'))
                 .map(td => td.textContent.trim()).filter(Boolean);
             return {navn: i.name, farve: t[0] || '', stoerrelse: t[1] || ''} })""")
+
+    def _ny_farve(self, page, farve: str, stoerrelse: str) -> None:
+        """Ny farve på varen (set 21-12-2026): skriv farven og en størrelse fra sortimentet i boksen øverst,
+        antal 0 og OK. DDD opretter så farven i alle sortimentets størrelser, med EAN, uden at røre kladden."""
+        f = self._vent(page, "Center", "input[name='VARIANT1']")
+        self._udfyld(f, "VARIANT1", farve)
+        if stoerrelse and f.query_selector("input[name='VARIANT4']"):
+            self._udfyld(f, "VARIANT4", stoerrelse)
+        page.wait_for_timeout(500)
+        if f.query_selector("input[name='ANTAL']"):
+            self._udfyld(f, "ANTAL", "0")
+        self._knap(f, "OK")
+        page.wait_for_timeout(2500)
+        g = self._vent(page, "Center", "input[name='VARIANT1']")
+        if not any(r["farve"].strip().upper() == farve.strip().upper() for r in self._varianter(g)):
+            raise RobotFejl(f"Farven {farve} blev ikke oprettet i DDD.")
+
+    def _tast_antal(self, page, vare: Vare) -> list:
+        f = self._vent(page, "Center", "input[name='VARIANT1']")
+        raekker = self._varianter(f)
+        kendte = {r["farve"].strip().upper() for r in raekker}
+        for farve in vare.farver:
+            if farve.strip().upper() not in kendte:
+                st = next((v.stoerrelse for v in vare.varianter if v.farve == farve and v.stoerrelse), "")
+                self._ny_farve(page, farve, st)
+                kendte.add(farve.strip().upper())
+        f = self._vent(page, "Center", "input[name='VARIANT1']")
+        raekker = self._varianter(f)
         fundet, mangler = fordel_antal(raekker, vare.varianter)
         for i, antal in fundet.items():
             self._udfyld(f, raekker[i]["navn"], str(antal))
         if fundet:
             self._knap(f, "OK")
             page.wait_for_timeout(2500)
-        else:
-            self._knap(f, "Tilbage")
+        if self._ramme(page, "Left", "input[name='KATALOG1']", 5) is None:
+            g = self._ramme(page, "Center", "input[name='VARIANT1']", 3)
+            if g is not None:
+                self._knap(g, "Tilbage")
         self._vent(page, "Left", "input[name='KATALOG1']")
         return mangler
 
@@ -212,12 +245,11 @@ class VareRobot(DddRobot):
         web = r.query_selector("input[name='OUTTOWEB1']")
         if web and not web.is_checked():
             web.check()  # deltager i Botex Randers webshop
+        if med_str and r.eval_on_selector("select[name='SORT4']", "s => s.value") != str(vare.sortiment):
+            raise RobotFejl(f"{vare.dessin}: sortimentet hører ikke til varegruppen i DDD. Vælg et andet.")
         self._knap(r, "Opret")
-        page.wait_for_timeout(3000)
-        if med_farve:
-            # Næste side i DDD (farverne skrives som fri tekst) er ikke kortlagt endnu: stop sikkert her.
-            raise RobotFejl(f"{vare.dessin}: varen er sendt til oprettelse, men siden, hvor farverne "
-                            f"({', '.join(vare.farver)}) skrives, er ikke lært endnu. Gør den færdig i DDD.")
+        # DDD går direkte til variantsiden for den nye vare (uden varianter endnu)
+        self._vent(page, "Center", "input[name='VARIANT1']")
 
     def modtag(self, levnr: int, fakturanr: str, dato: date, varer: list[Vare], maskine: str = "",
                fremdrift: Callable[[VareResultat], None] | None = None) -> list[VareResultat]:
@@ -249,14 +281,11 @@ class VareRobot(DddRobot):
         i = find_hit(hits, vare.levvarenr, vare.dessin)
         oprettet = False
         if i is None:
-            self._opret(page, vare)
-            oprettet = True
-            hits = self._soeg(page, vare)
-            i = find_hit(hits, vare.levvarenr, vare.dessin)
-            if i is None:
-                raise RobotFejl(f"{vare.dessin or vare.levvarenr}: varen blev ikke fundet efter oprettelse.")
-        foer = hits[i]["kladde"]
-        self._aabn_hit(page, hits[i]["raekke"])
+            self._opret(page, vare)  # står bagefter på den nye vares variantside
+            oprettet, foer = True, 0
+        else:
+            foer = hits[i]["kladde"]
+            self._aabn_hit(page, hits[i]["raekke"])
         mangler = self._tast_antal(page, vare)
         forventet = foer + vare.stk - sum(v.antal for v in mangler)
         efter = self._soeg(page, vare)
