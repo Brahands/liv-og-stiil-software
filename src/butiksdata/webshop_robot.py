@@ -359,10 +359,11 @@ class WebshopRobot(VareRobot):
     def laes_flueben(self, varer: list[KatalogVare], modtag: Callable[[KatalogVare, Flueben], None],
                      fejl: Callable[[KatalogVare, str], None] | None = None,
                      modtag_ean: Callable[[KatalogVare, list], None] | None = None) -> None:
-        """Læser fluebenene på varerne og ændrer intet. Med fejl() fortsætter den efter en vare, der ikke kan læses.
+        """Læser fluebenene på varerne og ændrer intet. Med fejl() fortsætter den efter en vare, der ikke kan læses (men stopper efter fem i træk).
         Med modtag_ean() læses EAN-numrene også."""
         def arbejde(_robot, page):
             self._aabn_katalog(page)
+            i_traek = 0
             for v in varer:
                 try:
                     f = self._laes(page, v)
@@ -371,7 +372,12 @@ class WebshopRobot(VareRobot):
                     if fejl is None:
                         raise
                     fejl(v, str(e))
+                    i_traek += 1
+                    if i_traek >= 5:
+                        raise
+                    self._aabn_katalog(page)
                     continue
+                i_traek = 0
                 modtag(v, f)
                 if ean is not None:
                     modtag_ean(v, ean)

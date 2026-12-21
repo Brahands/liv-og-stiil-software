@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS sumo_vare (  -- varer i SUMOshop, typisk én pr. farv
     id INTEGER PRIMARY KEY, titel TEXT NOT NULL, aktiv INTEGER NOT NULL, billede INTEGER NOT NULL DEFAULT 0, tjekket TEXT);
 CREATE TABLE IF NOT EXISTS sumo_variant (edbnr INTEGER PRIMARY KEY, sumo_id INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS sumo_variant_vare ON sumo_variant (sumo_id);
+CREATE TABLE IF NOT EXISTS nat_status (noegle TEXT PRIMARY KEY, vaerdi TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sumo_status (noegle TEXT PRIMARY KEY, vaerdi TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS indlaesning (
     id INTEGER PRIMARY KEY, tid TEXT NOT NULL, listedato TEXT NOT NULL, varer INTEGER NOT NULL,
@@ -88,7 +89,8 @@ class Produkter:
             varianter = sum(len(x.varianter) for x in liste.varer)
             c.execute("INSERT INTO indlaesning (tid, listedato, varer, varianter, nye, leverandoerer) VALUES (?,?,?,?,?,?)",
                       (nu_iso(), dato, len(liste.varer), varianter, nye, ",".join(map(str, liste.leverandoerer))))
-        return {"varer": len(liste.varer), "varianter": varianter, "nye": nye, "leverandoerer": liste.leverandoerer}
+        return {"varer": len(liste.varer), "varianter": varianter, "nye": nye, "leverandoerer": liste.leverandoerer,
+                "sprunget_over": len(liste.sprunget)}
 
     def saet_web(self, pid: int, status: str) -> None:
         """Webshop-fluebenene, som de sidst blev læst i DDD: 'ja', 'delvis', 'nej' eller 'fejl' (kunne ikke læses)."""
@@ -121,18 +123,41 @@ class Produkter:
         return sorted(varer, key=lambda v: (v["web_tid"] or "", not v["paa_lager"]))[:antal]
 
     def saet_opslag(self, pid: int, b) -> None:
-        """Gemmer datoerne fra DDD's opslag (webshop_robot.Bevaegelser)."""
+        """Gemmer datoerne fra DDD's opslag (webshop_robot.Bevaegelser). b=None: varen kunne ikke læses."""
         with self.db.forbindelse() as c:
             c.execute("UPDATE produkt SET koeb_foerst=?, koeb_sidst=?, salg_foerst=?, salg_sidst=?, opslag_lager=?, "
                       "opslag_tid=? WHERE id=?",
                       (*(d.isoformat() if d else None for d in (b.koeb_foerst, b.koeb_sidst, b.salg_foerst, b.salg_sidst)),
-                       b.lager, nu_iso(), pid))
+                       b.lager, nu_iso(), pid) if b else (None, None, None, None, None, nu_iso(), pid))
 
     def naeste_uden_opslag(self, levnr: int, antal: int) -> list[dict]:
         """Udsolgte varer, hvis datoer mangler eller er for gamle. Dobbelte varer springes over."""
         graense = iso(nu() - timedelta(days=OPSLAG_GYLDIG_DAGE - 5))
         varer = [v for v in self.liste(levnr, lager="nej") if v["ens"] == 1 and (v["opslag_tid"] or "") < graense]
         return sorted(varer, key=lambda v: v["opslag_tid"] or "")[:antal]
+
+    def naeste_til_natten(self, antal: int) -> tuple[str, list[dict]]:
+        """Hvad robotten skal læse nu: ('status' eller 'datoer', varer). Se rækkefølgen i natkoersel.py."""
+        gammel = iso(nu() - timedelta(days=OPSLAG_GYLDIG_DAGE - 5))
+        uge = iso(nu() - timedelta(days=7))
+        varer = [v for v in self.liste() if v["ens"] == 1]
+        for art, valgt in (
+                ("status", [v for v in varer if v["paa_lager"] and (v["web_tid"] or "") < gammel]),
+                ("datoer", [v for v in varer if not v["paa_lager"] and v["sumo"] == "ja" and (v["opslag_tid"] or "") < gammel]),
+                ("status", [v for v in varer if v["stille"] and v["web"] != "nej" and (v["web_tid"] or "") < uge]),
+                ("datoer", [v for v in varer if not v["paa_lager"] and (v["opslag_tid"] or "") < gammel])):
+            if valgt:
+                return art, sorted(valgt, key=lambda v: (v["web_tid"] if art == "status" else v["opslag_tid"]) or "")[:antal]
+        return "", []
+
+    def fremdrift(self) -> dict:
+        with self.db.forbindelse() as c:
+            r = c.execute("SELECT COUNT(*) AS varer, COALESCE(SUM(web NOT IN ('', 'fejl')),0) AS status, "
+                          "COALESCE(SUM(opslag_lager IS NOT NULL),0) AS datoer FROM produkt").fetchone()
+            b = c.execute("SELECT COUNT(DISTINCT v.produkt_id) FROM variant v JOIN sumo_variant k ON k.edbnr=v.edbnr "
+                          "JOIN sumo_vare s ON s.id=k.sumo_id WHERE s.billede=1").fetchone()[0]
+            e = c.execute("SELECT COUNT(*) FROM variant_ean").fetchone()[0]
+        return {**dict(r), "billeder": b, "ean": e}
 
     # ---------- visning ----------
     _VARE = ("SELECT p.*, COUNT(v.edbnr) AS varianter, COALESCE(SUM(v.antal),0) AS antal, "

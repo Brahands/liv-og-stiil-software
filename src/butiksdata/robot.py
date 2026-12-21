@@ -278,6 +278,21 @@ class DddRobot:
         log.info("DDD: artikelrapport %s-%s bestilt", fra, til)
         return navne
 
+    def bestil_vareliste(self, page) -> None:
+        """Udskrifter -> Vareliste for alle leverandører og varegrupper (formularens forvalg), med varer på 0."""
+        self._vaelg_menu(page, "Vareliste")
+        form = self._ramme(page, "UPPER", 'input[name="NULSKIP"]')
+        if form is None:
+            raise RobotFejl("Varelistens formular kom ikke frem. Har DDD ændret siden?")
+        fra, til = (int(form.input_value(f'input[name="{n}"]') or 0) for n in ("LEVNRFRA", "LEVNRTIL"))
+        if fra > 1 or til < 900:
+            raise RobotFejl(f"Varelisten står til leverandør {fra}-{til} og ikke til alle. Har DDD ændret siden?")
+        if form.is_checked('input[name="NULSKIP"]'):
+            form.uncheck('input[name="NULSKIP"]')
+        form.click("#submitbutton")
+        page.wait_for_timeout(2000)
+        log.info("DDD: vareliste bestilt")
+
     def bestil_finansrapporter(self, datoer: list[date], er_modtaget: Callable[[date, float], bool],
                                vent_sekunder: int = 180) -> list[date]:
         """Bestiller én finansrapport ad gangen og venter, til SaClient har leveret den.

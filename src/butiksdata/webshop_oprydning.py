@@ -55,7 +55,8 @@ class WebshopOprydning:
         self.robot = robot
         self.produkter = produkter
         self.arbejder = threading.Lock()
-        self.status_besked = ""  # fra seneste læsning af webshop-status
+        self.status_besked = ""  # fra seneste læsning i DDD
+        self.efter_session = None  # sættes af natkørslen: (robot, fejl) efter hver læsning
         # Blev appen genstartet midt i en kørsel, skal det kunne ses, og kørslen skal kunne fortrydes.
         with self.db.forbindelse() as c:
             c.execute("UPDATE koersel SET status='stoppet', besked='Appen blev genstartet, mens robotten arbejdede.' "
@@ -95,66 +96,63 @@ class WebshopOprydning:
                 "SELECT produkt_id, status FROM koersel_vare WHERE status IN ('fjernet','fortrudt','i_gang') ORDER BY id")}
         return [{**v, "sidst": sidst.get(v["id"])} for v in self.produkter.liste(levnr, lager=lager)]
 
-    # ---------- webshop-status ----------
-    def laes_status(self, varer: list[dict]) -> None:
-        """Læser "i webshoppen eller ej" for varerne i baggrunden. Ændrer intet i DDD."""
+    # ---------- læsning fra DDD (ændrer intet) ----------
+    def laes_status(self, varer: list[dict], faerdig=None) -> None:
+        """Læser "i webshoppen eller ej" og EAN for varerne i baggrunden."""
+        self._start_laesning(varer, "Webshop-status og EAN er læst", self._laes_status, faerdig)
+
+    def laes_datoer(self, varer: list[dict], faerdig=None) -> None:
+        """Slår varerne op i DDD og gemmer datoerne for køb og salg."""
+        self._start_laesning(varer, "Datoerne er læst", self._laes_datoer, faerdig)
+
+    def _start_laesning(self, varer: list[dict], tekst: str, laes, faerdig) -> None:
         if not varer:
-            raise OprydningFejl("Der er ingen varer at læse.")
+            raise OprydningFejl("Der er ingen varer, der mangler at blive læst.")
         self._tag_laas()
-        self._i_baggrund(self._laes_status, varer)
+        self._i_baggrund(self._laesning, varer, tekst, laes, faerdig)
 
-    def _laes_status(self, varer: list[dict]) -> None:
+    def _laesning(self, varer: list[dict], tekst: str, laes, faerdig) -> None:
         pid = {KatalogVare(v["levnr"], v["vgr"], v["varenr"], v["dessin"]): v["id"] for v in varer}
-        self.status_besked = f"Læser webshop-status og EAN for {len(pid)} varer."
-        taeller = {"laest": 0, "fejl": 0}
+        self.status_besked = f"Læser {len(pid)} varer i DDD."
+        laest, fejlet, gik_galt = [], [], None
 
+        def fejl(vare, besked):
+            log.warning("Læsning: %s", besked)
+            fejlet.append(pid[vare])
+        try:
+            marker = laes(pid, laest, fejl)
+            # Kun hvis DDD ellers svarer, er det varens skyld. Så prøves den først igen senere.
+            for p in fejlet if laest else []:
+                marker(p)
+            self.status_besked = f"{tekst} for {len(laest)} varer." + (
+                f" {len(fejlet)} kunne ikke læses." if fejlet else "")
+        except Exception as e:  # noqa: BLE001
+            gik_galt = e
+            self.status_besked = f"Læsningen stoppede efter {len(laest)} varer: {self._fejltekst(e)}"
+        if self.efter_session:
+            self.efter_session(self.robot, gik_galt)
+        if faerdig:
+            faerdig(len(laest))
+
+    def _laes_status(self, pid: dict, laest: list, fejl):
         def modtag(vare, f):
             self.produkter.saet_web(pid[vare], f.status)
-            taeller["laest"] += 1
+            laest.append(pid[vare])
 
         def modtag_ean(vare, raekker):
             try:
                 self.produkter.saet_ean(pid[vare], raekker)
             except ValueError as e:
                 log.warning("EAN: %s: %s", vare.navn, e)
+        self.robot.laes_flueben(list(pid), modtag, fejl, modtag_ean)
+        return lambda p: self.produkter.saet_web(p, "fejl")
 
-        def fejl(vare, besked):
-            log.warning("Webshop-status: %s", besked)
-            self.produkter.saet_web(pid[vare], "fejl")
-            taeller["fejl"] += 1
-        try:
-            self.robot.laes_flueben(list(pid), modtag, fejl, modtag_ean)
-            self.status_besked = f"Webshop-status og EAN er læst for {taeller['laest']} varer." + (
-                f" {taeller['fejl']} kunne ikke læses." if taeller["fejl"] else "")
-        except Exception as e:  # noqa: BLE001
-            self.status_besked = f"Læsningen stoppede efter {taeller['laest']} varer: {self._fejltekst(e)}"
-
-    # ---------- købs- og salgsdatoer ----------
-    def laes_datoer(self, varer: list[dict]) -> None:
-        """Slår varerne op i DDD og gemmer datoerne for køb og salg. Ændrer intet i DDD."""
-        if not varer:
-            raise OprydningFejl("Datoerne er allerede læst for alle udsolgte varer.")
-        self._tag_laas()
-        self._i_baggrund(self._laes_datoer, varer)
-
-    def _laes_datoer(self, varer: list[dict]) -> None:
-        pid = {KatalogVare(v["levnr"], v["vgr"], v["varenr"], v["dessin"]): v["id"] for v in varer}
-        self.status_besked = f"Slår {len(pid)} varer op i DDD."
-        taeller = {"laest": 0, "fejl": 0}
-
+    def _laes_datoer(self, pid: dict, laest: list, fejl):
         def modtag(vare, b):
             self.produkter.saet_opslag(pid[vare], b)
-            taeller["laest"] += 1
-
-        def fejl(_vare, besked):
-            log.warning("Opslag: %s", besked)
-            taeller["fejl"] += 1
-        try:
-            self.robot.slaa_op(list(pid), modtag, fejl)
-            self.status_besked = f"Datoerne er læst for {taeller['laest']} varer." + (
-                f" {taeller['fejl']} kunne ikke læses." if taeller["fejl"] else "")
-        except Exception as e:  # noqa: BLE001
-            self.status_besked = f"Læsningen stoppede efter {taeller['laest']} varer: {self._fejltekst(e)}"
+            laest.append(pid[vare])
+        self.robot.slaa_op(list(pid), modtag, fejl)
+        return lambda p: self.produkter.saet_opslag(p, None)
 
     # ---------- loft ----------
     def loft(self) -> int:

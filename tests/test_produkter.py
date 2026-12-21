@@ -46,6 +46,12 @@ def test_afviser_usikre_lister():
         laes_pdf(b"hej")
 
 
+def test_enkelt_usikker_linje_springes_over():
+    mange = "".join(f"9 2 {n}/vare {n}/ja\n{50000 + n} RØD{PRIK}DKK 1,00 2,00 0\n" for n in range(300))
+    l = laes_sider([SIDER[0] + "noget andet\n", SIDER[1].replace("* * * * * * * *\n", mange + "* * * * * * * *\n")])
+    assert "vagna pants" not in [x.dessin for x in l.varer] and len(l.varer) == 302 and len(l.sprunget) == 1
+
+
 def vare(varenr, *varianter, lev=1):
     return ListeVare(lev, 2, varenr, "bluse", "ja", [ListeVariant(e, t, 1, 2, a) for e, t, a in varianter])
 

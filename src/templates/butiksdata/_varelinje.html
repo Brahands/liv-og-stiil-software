@@ -7,7 +7,7 @@
 <span class="varetekst"><b>{{ v.dessin or v.varenr }}</b>
 <span class="lille">{{ v.varenr }} · {{ v.varianter }} {{ 'variant' if v.varianter == 1 else 'varianter' }} · {{ levnavn }}</span>
 <span class="lille">{{ 'På lager' if v.paa_lager else '0 på lager' }} på varelisten {{ v.sidst_set|dkdato }}</span>
-{% if v.opslag_tid %}<span class="lille">Sidst købt hjem: {{ v.koeb_sidst|dkdato if v.koeb_sidst else 'aldrig' }} · Sidst solgt: {{ v.salg_sidst|dkdato if v.salg_sidst else 'aldrig' }}</span>{% endif %}
+{% if v.opslag_lager is not none %}<span class="lille">Sidst købt hjem: {{ v.koeb_sidst|dkdato if v.koeb_sidst else 'aldrig' }} · Sidst solgt: {{ v.salg_sidst|dkdato if v.salg_sidst else 'aldrig' }}</span>{% endif %}
 {% if note %}<span class="lille">{{ note }}</span>{% endif %}</span>
 <span class="varemaerker"><span class="maerke {{ 'aktiv' if v.paa_lager }}">{{ v.antal }} på lager</span><span class="maerke {{ 'aktiv' if v.web == 'ja' else 'afventer' if v.web not in ('', 'nej') }}">DDD-flueben: {{ web_tekst[v.web]|lower }}</span>{% if v.sumo %}<span class="maerke {{ 'aktiv' if v.sumo == 'ja' }}">SUMOshop: {{ 'vises' if v.sumo == 'ja' else 'skjult' }}</span>{% endif %}</span>
 <span class="varepris"><b>{{ v.salg_oere|kr2 }} kr</b><span class="lille">kost {{ v.kost_oere|kr2 }}</span></span>

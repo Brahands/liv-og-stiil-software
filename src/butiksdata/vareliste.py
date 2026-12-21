@@ -4,11 +4,13 @@ Listen har to slags linjer:
   <lev> <vgr> <lev. varenr.>/<dessin>[/<kampagne>]/<i webshop>       katalogvaren (den grå linje)
   <edb-nr.> <farve>[/<størrelse>] ... DKK <kost> <salg> <antal>      én variant, unik på EDB-nummeret
 En vare kan fortsætte på næste side. Uden "Nulskip" er varer med 0 på lager med.
-Alt efter en linje, der ikke kan forstås, er usikkert, så læsningen afviser hele filen frem for at gætte.
+En linje, der ikke kan forstås, gør varen før den og resten af linjerne frem til næste katalogvare usikre. De varer
+springes over. Er det mere end 1 % af varerne, afvises hele filen.
 """
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
@@ -53,6 +55,7 @@ class ListeVare:
 class Vareliste:
     dato: date
     varer: list[ListeVare]
+    sprunget: list[str] = field(default_factory=list)  # linjer, der ikke kunne læses sikkert
 
     @property
     def leverandoerer(self) -> list[int]:
@@ -73,33 +76,60 @@ def laes_sider(sider: list[str]) -> Vareliste:
         raise IkkeVareliste("Varelisten slutter ikke med DDD's slutmærke. Er den hentet helt?")
     butik = re.search(r"^(?:Side \d+ )?(.+)$", _linje_foer(sider[0], "Lev. varenr./Dessin"))
     varer: list[ListeVare] = []
+    sprunget: list[str] = []
+    usikker = False
     for nr, side in enumerate(sider, 1):
         for linje in side.splitlines():
             linje = " ".join(linje.split())
             if not linje or HOVED.match(linje) or (butik and linje == butik.group(1)):
                 continue
             if (v := VARIANT.match(linje)):
+                if usikker:
+                    continue
                 if not varer:
                     raise IkkeVareliste(f"Side {nr}: en variant står uden en vare over sig.")
                 varer[-1].varianter.append(ListeVariant(int(v.group(1)), v.group(2).strip(), _oere(v.group(3)),
                                                         _oere(v.group(4)), int(v.group(5).replace(".", ""))))
             elif (k := KATALOG.match(linje)):
+                usikker = False
                 varenr, _, dessin = k.group(3).partition("/")
                 varer.append(ListeVare(int(k.group(1)), int(k.group(2)), varenr.strip(), dessin.strip(), k.group(4).lower()))
             else:
-                raise IkkeVareliste(f"Side {nr}: linjen kan ikke forstås: {linje[:90]}")
-    edb = [v.edbnr for x in varer for v in x.varianter]
-    if len(edb) != len(set(edb)):
-        raise IkkeVareliste("Det samme EDB-nummer står to gange på listen.")
+                sprunget.append(f"Side {nr}: linjen kan ikke forstås: {linje[:90]}")
+                if varer and not usikker:
+                    varer.pop()
+                usikker = True
+    antal = Counter(v.edbnr for x in varer for v in x.varianter)
+    dobbelte = [x for x in varer if any(antal[v.edbnr] > 1 for v in x.varianter)]
+    if dobbelte:
+        sprunget += [f"{x.varenr} {x.dessin}: samme EDB-nummer står to gange på listen." for x in dobbelte]
+        varer = [x for x in varer if x not in dobbelte]
+    if len(sprunget) > len(varer) / 100:
+        raise IkkeVareliste(f"{len(sprunget)} linjer er usikre. {sprunget[0]}")
     if not varer:
         raise IkkeVareliste("Der er ingen varer på listen.")
-    return Vareliste(datetime.strptime(m.group(1), "%d/%m/%Y").date(), varer)
+    return Vareliste(datetime.strptime(m.group(1), "%d/%m/%Y").date(), varer, sprunget)
 
 
 def _linje_foer(side: str, tekst: str) -> str:
     linjer = [" ".join(x.split()) for x in side.splitlines() if x.strip()]
     i = next((i for i, x in enumerate(linjer) if x.startswith(tekst)), 0)
     return linjer[i - 1] if i else ""
+
+
+def er_vareliste(data: bytes) -> bool:
+    """Ser kun på første side, så store rapporter af andre slags hurtigt kan springes over."""
+    import pypdfium2
+
+    try:
+        pdf = pypdfium2.PdfDocument(data)
+        try:
+            tekst = pdf[0].get_textpage().get_text_range()
+        finally:
+            pdf.close()
+    except Exception:  # noqa: BLE001  ikke en læsbar PDF
+        return False
+    return "Vareliste" in tekst and "Edb-numre" in tekst
 
 
 def laes_pdf(data: bytes) -> Vareliste:

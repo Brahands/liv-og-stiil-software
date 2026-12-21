@@ -42,21 +42,24 @@ class Produktbilleder:
         return True
 
     def tik(self) -> None:
-        """Kaldes jævnligt: henter én gang i døgnet, når der er varer i kataloget."""
+        """Kaldes jævnligt: læser SUMOshop én gang i døgnet og henter billeder, så længe der mangler nogen."""
         t = nu().astimezone(DK)
         with self.db.forbindelse() as c:
             sidst = c.execute("SELECT vaerdi FROM sumo_status WHERE noegle='forsoegt'").fetchone()
             varer = c.execute("SELECT EXISTS (SELECT 1 FROM produkt)").fetchone()[0]
-        if self.sumo.klar and varer and t.hour >= TIDLIGST_KL and (not sidst or sidst[0] != t.date().isoformat()):
+        if self.sumo.klar and varer and (
+                t.hour >= TIDLIGST_KL and (not sidst or sidst[0] != t.date().isoformat()) or self.mangler(1)):
             self.start()
 
     def _koer(self) -> None:
         try:
+            dag = nu().astimezone(DK).date().isoformat()
             with self.db.forbindelse() as c:
-                c.execute("INSERT OR REPLACE INTO sumo_status VALUES ('forsoegt', ?)",
-                          (nu().astimezone(DK).date().isoformat(),))
-            self.besked = "Læser varerne i SUMOshop."
-            self.hent_varer()
+                sidst = c.execute("SELECT vaerdi FROM sumo_status WHERE noegle='forsoegt'").fetchone()
+                c.execute("INSERT OR REPLACE INTO sumo_status VALUES ('forsoegt', ?)", (dag,))
+            if not sidst or sidst[0] != dag or not self.mangler(1):
+                self.besked = "Læser varerne i SUMOshop."
+                self.hent_varer()
             self.besked = "Henter billeder."
             nye, uden = self.hent_billeder()
             self.besked = f"{nye} nye billeder er hentet. {uden} varer har ikke et billede i webshoppen endnu."

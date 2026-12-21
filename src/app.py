@@ -15,6 +15,7 @@ from .db import Database
 from .butiksdata import web as butiksdata_web
 from .butiksdata.tjeneste import DddHentning
 from .butiksdata import produkter_web, varemodtagelse_web, webshop_web
+from .butiksdata.natkoersel import Natkoersel
 from .butiksdata.produktbilleder import Produktbilleder
 from .butiksdata.produkter import Produkter
 from .butiksdata.webshop_oprydning import WebshopOprydning
@@ -72,13 +73,23 @@ async def faktura_indbakke(app: FastAPI):
 
 
 async def produktbilleder(app: FastAPI):
-    """Én gang i døgnet: læs varerne i SUMOshop, og hent de billeder, der mangler."""
+    """Læs varerne i SUMOshop én gang i døgnet, og hent de billeder, der mangler."""
     while True:
         try:
             await asyncio.to_thread(app.state.produktbilleder.tik)
         except Exception:  # noqa: BLE001
             log.exception("Produktbilleder fejlede")
-        await asyncio.sleep(1800)
+        await asyncio.sleep(600)
+
+
+async def natkoersel(app: FastAPI):
+    """Hvert andet minut: læs nye varelister, og lad om natten robotten læse varerne i DDD."""
+    while True:
+        await asyncio.sleep(120)
+        try:
+            await asyncio.to_thread(app.state.natkoersel.tik)
+        except Exception:  # noqa: BLE001
+            log.exception("Natkørslen fejlede")
 
 
 def lav_app(ind: Indstillinger | None = None) -> FastAPI:
@@ -87,7 +98,8 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     @asynccontextmanager
     async def livsforloeb(app: FastAPI):
         opgaver = [asyncio.create_task(daglig_oprydning(app)), asyncio.create_task(ddd_hentning(app)),
-                   asyncio.create_task(faktura_indbakke(app)), asyncio.create_task(produktbilleder(app))]
+                   asyncio.create_task(faktura_indbakke(app)), asyncio.create_task(produktbilleder(app)),
+                   asyncio.create_task(natkoersel(app))]
         yield
         for o in opgaver:
             o.cancel()
@@ -107,6 +119,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.state.webshop_oprydning = WebshopOprydning(ind.data_dir, WebshopRobot(
         ind.ddd_chrome_profil, ind.ddd_butik_id, bruger=ind.ddd_bruger, kode=ind.ddd_kode,
         tilladt=not ind.er_test or ind.ddd_i_test), app.state.produkter)
+    app.state.natkoersel = Natkoersel(app.state.produkter, app.state.webshop_oprydning, app.state.ddd)
     billeder.registrer(app)
 
     app.add_middleware(SessionMiddleware, secret_key=ind.secret_key, session_cookie="ls_session",

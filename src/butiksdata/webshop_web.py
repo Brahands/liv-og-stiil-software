@@ -46,7 +46,16 @@ def levnavne(request: Request) -> dict[int, str]:
 def forside(request: Request):
     w = wo(request)
     return vis(request, "butiksdata/wo_oversigt.html", koerer=w.koerer, koersler=w.koersler(), navne=levnavne(request),
-               leverandoerer=w.produkter.leverandoerer(), loft=w.loft(), status_tekst=STATUS_TEKST)
+               leverandoerer=w.produkter.leverandoerer(), loft=w.loft(), status_tekst=STATUS_TEKST,
+               nat=request.app.state.natkoersel.status())
+
+
+@router.post("/natkoersel")
+async def natkoersel(request: Request):
+    form = await request.form()
+    request.app.state.natkoersel.saet(form.get("til") == "1")
+    besked(request, "Natkørslen er slået til." if form.get("til") == "1" else "Natkørslen er slået fra.")
+    return RedirectResponse(STI, 303)
 
 
 @router.get("/leverandoer/{levnr}")

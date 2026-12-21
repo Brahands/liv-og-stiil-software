@@ -7,6 +7,11 @@
 {% if leverandoerer %}<table><tr><th>Leverandør</th><th class="tal">Varer</th><th class="tal">Helt udsolgt</th><th>Vareliste fra</th></tr>
 {% for l in leverandoerer %}<tr><td><a href="/butiksdata/webshop-oprydning/leverandoer/{{ l.levnr }}">{{ navne.get(l.levnr, 'Leverandør ' ~ l.levnr) }}</a></td><td class="tal">{{ l.varer }}</td><td class="tal">{{ l.varer - l.paa_lager }}</td><td>{{ l.sidst_set|dkdato }}</td></tr>{% endfor %}</table>
 {% else %}<p>Indlæs først en vareliste under <a href="/butiksdata/produkter">Produkter</a>.</p>{% endif %}</div>
+<div class="kort"><h2>Natkørsel</h2>
+<p>Om natten henter robotten varelisten og læser webshop-flueben, EAN og købs- og salgsdatoer i DDD. Den ændrer aldrig noget.</p>
+<p>Læst indtil nu: {{ nat.varer }} varer, {{ nat.status }} med webshop-status, {{ nat.datoer }} med datoer, {{ nat.billeder }} med billede.</p>
+{% if nat.besked %}<p class="lille">Senest: {{ nat.besked }}</p>{% endif %}{% if not nat.robot_til %}<p class="lille">DDD-robotten er slået fra under DDD-rapporter, så natkørslen venter.</p>{% endif %}
+<form method="post" action="/butiksdata/webshop-oprydning/natkoersel"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="til" value="{{ 0 if nat.til else 1 }}"><button class="sekundaer">{{ 'Slå natkørslen fra' if nat.til else 'Slå natkørslen til' }}</button></form></div>
 <div class="kort"><h2>Kørsler</h2>
 {% if koersler %}<table><tr><th>Kørsel</th><th>Leverandør</th><th class="tal">Varer</th><th>Status</th></tr>
 {% for k in koersler %}<tr><td><a href="/butiksdata/webshop-oprydning/koersel/{{ k.id }}">Nr. {{ k.id }}</a> <span class="lille">{{ k.oprettet|tid }}, {{ k.oprettet_af }}</span></td><td>{{ k.levnavn }}</td><td class="tal">{{ k.antal }}</td><td>{{ status_tekst[k.status] }}</td></tr>{% endfor %}</table>
