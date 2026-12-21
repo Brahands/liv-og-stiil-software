@@ -112,6 +112,21 @@ class DddRobot:
             return
         raise RobotFejl("DDD's menu kom frem uden menupunkter. Har DDD ændret siden?")
 
+    def _log_af(self, page) -> None:
+        """Log af i DDD (knappen "Logout" i toppen). Ellers hænger brugeren i DDD i op til 15 minutter,
+        og ingen kan logge ind med den imens."""
+        try:
+            top = self._ramme(page, "Top", "a", sekunder=5)
+            if top is None:
+                return
+            ud = self._foerste_synlige(top.get_by_text("Logout", exact=True))
+            if ud:
+                ud.click()
+                page.wait_for_timeout(2500)
+                log.info("DDD: logget af")
+        except Exception:  # noqa: BLE001  log af må aldrig skjule den egentlige fejl
+            log.warning("DDD: kunne ikke logge af", exc_info=True)
+
     @staticmethod
     def _foerste_synlige(locator):
         for i in range(locator.count()):
@@ -205,11 +220,14 @@ class DddRobot:
             try:
                 page = ctx.pages[0] if ctx.pages else ctx.new_page()
                 self._aabn_portal(page)
-                for h in handlinger:
-                    h(self, page)
-                slut = time.time() + max_sekunder
-                while time.time() < slut and not faerdig():
-                    page.wait_for_timeout(3000)
+                try:
+                    for h in handlinger:
+                        h(self, page)
+                    slut = time.time() + max_sekunder
+                    while time.time() < slut and not faerdig():
+                        page.wait_for_timeout(3000)
+                finally:
+                    self._log_af(page)
             finally:
                 ctx.close()
 
