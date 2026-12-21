@@ -123,3 +123,8 @@ flyttes mailen til `Faktura/Behandlet`. Leverandøren huskes pr. afsenderadresse
 ```
 .venv\Scripts\python -m pytest
 ```
+
+## Automatisk start på MSI'en
+
+`autostart_skjult.vbs` starter `autostart.bat` uden vindue. En genvej til den ligger i Windows' Startup-mappe, så appen starter, når man logger på. `autostart.bat` holder øje med port 8870 og starter appen igen 15 sekunder efter, at den er stoppet. Output skrives til `data\app.log`.
+For at slå det fra: slet genvejen "Liv og Stiil Software" i Startup-mappen (Win+R, `shell:startup`), og stop `cmd`/`python`-processerne for appen.
