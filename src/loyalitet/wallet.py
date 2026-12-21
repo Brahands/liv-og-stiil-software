@@ -347,8 +347,8 @@ class Wallet:
             "passTypeIdentifier": info.get("pass_type_id", ""),
             "teamIdentifier": info.get("team_id", ""),
             "serialNumber": pas["serial"],
-            "organizationName": "Liv & Stiil",
-            "description": "Klippekort i Liv & Stiils kundeklub",
+            "organizationName": "Liv & Stiil TEST" if self.ind.er_test else "Liv & Stiil",
+            "description": "Klippekort i Liv & Stiils kundeklub" + (" (testmiljø)" if self.ind.er_test else ""),
             "backgroundColor": _rgb("offwhite"),
             "foregroundColor": _rgb("sort"),
             "labelColor": _rgb("daempet"),
@@ -490,13 +490,14 @@ class Wallet:
         return f"{data}.{_b64url(noegle.sign(data.encode(), padding.PKCS1v15(), hashes.SHA256()))}"
 
     def _google_klasse_id(self) -> str:
-        return f"{self.ops.google_issuer}.livogstiil_kundeklub"
+        # Testmiljøet får sin egen klasse, så en test aldrig ændrer de rigtige kunders kort hos Google
+        return f"{self.ops.google_issuer}.livogstiil_kundeklub" + ("_test" if self.ind.er_test else "")
 
     def _google_klasse(self) -> dict:
         return {
             "id": self._google_klasse_id(),
             "issuerName": "Liv & Stiil",
-            "programName": "Kundeklub",
+            "programName": "Kundeklub (TEST)" if self.ind.er_test else "Kundeklub",
             "programLogo": {"sourceUri": {"uri": f"{self.ind.base_url}/wallet/billeder/ikon-660.png"},
                             "contentDescription": {"defaultValue": {"language": "da", "value": "Liv & Stiil"}}},
             "hexBackgroundColor": _hex("sandbeige"),

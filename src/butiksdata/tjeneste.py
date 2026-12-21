@@ -35,7 +35,8 @@ class DddHentning:
         self.ind = ind
         self.bd = bd or Butiksdata(ind.data_dir, ind.ddd_kassebilag, ind.saclient_mappe)
         self.robot = robot or DddRobot(ind.ddd_chrome_profil, ind.ddd_butik_id,
-                                       bruger=ind.ddd_bruger, kode=ind.ddd_kode)
+                                       bruger=ind.ddd_bruger, kode=ind.ddd_kode,
+                                       tilladt=not ind.er_test or ind.ddd_i_test)
         self.afsender = Afsender(ind, Database(ind.data_dir / "butiksdata.db", UDBAKKE_SKEMA))
         self.laas = threading.Lock()
 
@@ -195,8 +196,8 @@ class DddHentning:
             self.scan()
         except Exception:  # noqa: BLE001
             log.exception("Scan af SaClient fejlede")
-        if not self.robot_til:
-            return
+        if not self.robot_til or self.ind.er_test:
+            return  # i testmiljøet kører robotten aldrig af sig selv (DDD-brugeren låses ved to samtidige logins)
         if self.bd.indstilling("login_mangler") == "1":
             return  # ingen automatiske loginforsøg, før nogen har trykket "Hent manglende nu" (undgår låst bruger)
         if (n := self.bd.udloeb_gamle(timer=3)):

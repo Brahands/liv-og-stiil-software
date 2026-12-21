@@ -26,6 +26,29 @@ Hvert område har sin egen databasefil i `data/` (fx `loyalitet.db`).
 Appen starter i **testtilstand** (`TESTTILSTAND=1` i `.env`). Så sendes ingen sms eller mail.
 Alt vises i stedet under **Udbakke**, også sms-koden ved tilmelding.
 
+## Test og produktion
+
+Appen kører i to kopier på MSI'en:
+
+| | Mappe | Port | Adresse | Data |
+|---|---|---|---|---|
+| Produktion | `C:\Udvikling\liv-og-stiil-software` | 8870 | ls-software.closio.cloud | de rigtige kunder |
+| Test | `C:\Udvikling\liv-og-stiil-test` | 8871 | ls-test.closio.cloud | egne testdata |
+
+Testen har `MILJOE=test` i `.env`. Så står der et rødt TESTMILJØ-bånd på alle sider, intet sms eller mail
+sendes (alt lander i Udbakken), Wallet-kortene hedder "Liv & Stiil TEST", og robotten arbejder aldrig i DDD
+(DDD har intet testmiljø, og to samtidige logins låser DDD-brugeren i 15 minutter).
+
+Arbejdsgangen:
+1. Ny kode lægges på `main` på GitHub.
+2. **Opdater test.bat** (i testmappen eller produktionsmappen) henter den nyeste `main` til test og genstarter test.
+3. Du prøver det af på ls-test.closio.cloud.
+4. **Udgiv.bat** i produktionsmappen viser ændringerne, tager en sikkerhedskopi af produktionens databaser
+   (`data\udgivelser\<tid>\`), sætter præcis testens version i produktion og genstarter den.
+5. Går noget galt: **Fortryd udgivelse.bat** sætter den forrige version tilbage (data beholdes, medmindre du vælger andet).
+
+Testmiljøet oprettes én gang med **Opsaet test.bat** i produktionsmappen.
+
 ## Kundeklubben
 
 Regler:

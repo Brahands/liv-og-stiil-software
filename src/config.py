@@ -36,6 +36,8 @@ def _mappe(vaerdi: str | None, standard: str) -> Path | None:
     """En mappe fra .env. Uden værdi bruges standardstien på MSI'en, men kun hvis den findes."""
     if vaerdi:
         return Path(vaerdi)
+    if not standard:
+        return None
     return Path(standard) if os.name == "nt" and Path(standard).is_dir() else None
 
 
@@ -64,18 +66,29 @@ class Indstillinger:
     ddd_bruger: str
     ddd_kode: str
     anthropic_noegle: str = ""
+    miljoe: str = "produktion"   # "test" eller "produktion" (MILJOE i .env)
+    ddd_i_test: bool = False     # DDD_I_TEST=1: robotten må arbejde i DDD fra testmiljøet
+
+    @property
+    def er_test(self) -> bool:
+        return self.miljoe == "test"
 
 
 def hent_indstillinger() -> Indstillinger:
     _laes_env_fil(ROD / ".env")
     _sikr_secret_key(ROD / ".env")
     e = os.environ.get
+    miljoe = "test" if e("MILJOE", "produktion").strip().lower() == "test" else "produktion"
+    # I test bruges standardmapperne på MSI'en aldrig af sig selv: testen må ikke skrive i Brians OneDrive-bilag
+    # eller tage rapporter fra produktionens SaClient. De kan sættes med vilje i testens .env.
+    def std(sti: str) -> str:
+        return "" if miljoe == "test" else sti
     return Indstillinger(
         base_url=e("BASE_URL", "http://localhost:8870").rstrip("/"),
         port=int(e("PORT", "8870")),
         secret_key=e("SECRET_KEY", "udvikling-ikke-hemmelig"),
         data_dir=Path(e("DATA_DIR", str(ROD / "data"))),
-        testtilstand=e("TESTTILSTAND", "1") != "0",
+        testtilstand=miljoe == "test" or e("TESTTILSTAND", "1") != "0",  # testmiljøet sender aldrig rigtigt
         gatewayapi_token=e("GATEWAYAPI_TOKEN", ""),
         gatewayapi_url=e("GATEWAYAPI_URL", "https://messaging.gatewayapi.eu/mobile/single"),
         sms_afsender=e("SMS_AFSENDER", "Liv & Stiil"),
@@ -87,11 +100,13 @@ def hent_indstillinger() -> Indstillinger:
         slet_inaktive_efter_maaneder=int(e("SLET_INAKTIVE_EFTER_MAANEDER", "24")),
         ddd_hent_kl=e("DDD_HENT_KL", "06:15"),
         ddd_butik_id=e("DDD_BUTIK_ID", "125001"),
-        ddd_kassebilag=_mappe(e("DDD_KASSEBILAG"), STANDARD_KASSEBILAG),
-        saclient_mappe=_mappe(e("SACLIENT_MAPPE"), r"C:\SaClient"),
+        ddd_kassebilag=_mappe(e("DDD_KASSEBILAG"), std(STANDARD_KASSEBILAG)),
+        saclient_mappe=_mappe(e("SACLIENT_MAPPE"), std(r"C:\SaClient")),
         ddd_chrome_profil=Path(e("DDD_CHROME_PROFIL", str(Path(e("DATA_DIR", str(ROD / "data"))) / "ddd-chrome"))),
         advarsel_mail=e("ADVARSEL_MAIL", ""),
         ddd_bruger=e("DDD_BRUGER", ""),
         ddd_kode=e("DDD_KODE", ""),
         anthropic_noegle=e("ANTHROPIC_API_KEY", ""),
+        miljoe=miljoe,
+        ddd_i_test=e("DDD_I_TEST", "0") == "1",
     )
