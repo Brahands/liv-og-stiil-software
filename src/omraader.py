@@ -52,6 +52,18 @@ OMRAADER = [
         ],
     },
     {
+        "noegle": "rapporter", "navn": "Rapporter",
+        "tekst": "Omsætning mod sidste år, leverandører, avance og lager.",
+        "start": "/rapporter", "roller": ("ejer",), "stier": ("/rapporter",),
+        "menu": [("Leverandørrapport", "/rapporter/leverandoer")],
+        "undersider": [
+            {"navn": "Leverandørrapport", "tekst": "Salg, bruttoavance og lager pr. leverandør, varegruppe eller vare.",
+             "href": "/rapporter/leverandoer"},
+            {"navn": "Omsætning", "tekst": "Måned, kvartal og regnskabsår til dato mod sidste år.", "href": None},
+            {"navn": "Udskrifter", "tekst": "Dagsrapport, månedsrapport og år mod år til print.", "href": None},
+        ],
+    },
+    {
         "noegle": "finans", "navn": "Finans",
         "tekst": "Fakturaer, el-afregninger, kontoudtog og bogføring. Kun for ejere.",
         "start": "/finans/el", "roller": ("ejer",), "stier": ("/finans",),
