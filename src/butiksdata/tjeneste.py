@@ -168,6 +168,21 @@ class DddHentning:
             self.laas.release()
         return False
 
+    def maa_arbejde(self) -> bool:
+        """Om andre dele af appen må bruge DDD uden, at nogen har trykket på en knap."""
+        return self.robot_til and self.bd.indstilling("login_mangler") != "1" and not self._pause()
+
+    def koer_session(self, handlinger: list, faerdig, max_sekunder: int) -> bool:
+        return self._session(handlinger, faerdig, max_sekunder)
+
+    def efter_session(self, robot, fejl: Exception | None) -> None:
+        """Kaldes, når en anden robot har brugt DDD-brugeren, så den ikke låses af nye forsøg."""
+        if getattr(robot, "logget_af", True) is False:
+            self.bd.gem_indstilling("pause_til", (datetime.now(DK) + timedelta(minutes=20)).isoformat())
+        if isinstance(fejl, LoginKraevet):
+            self.bd.gem_indstilling("login_mangler", "1")
+            self._fejl(str(fejl), "login")
+
     def bestil_artikel(self, fra: date, til: date) -> bool:
         def bestil(robot, page):
             navne = robot.bestil_artikelrapport(page, fra, til)

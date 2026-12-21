@@ -42,7 +42,8 @@ OMRAADER = [
         "tekst": "Kassesystemet: daglige salgstal, rapporter og varemodtagelse.",
         "start": "/butiksdata", "roller": ("ejer",), "stier": ("/butiksdata",),
         "menu": [("Daglige salgstal", "/butiksdata/salg"), ("DDD-rapporter", "/butiksdata/rapporter"),
-                 ("Varemodtagelse", "/butiksdata/varemodtagelse")],
+                 ("Varemodtagelse", "/butiksdata/varemodtagelse"),
+                 ("Produkter", "/butiksdata/produkter"), ("Webshop-oprydning", "/butiksdata/webshop-oprydning")],
         # Knapperne på områdets forside. href None = kommer senere.
         "undersider": [
             {"navn": "Daglige salgstal", "tekst": "Omsætning og bruttoavance dag for dag fra kassen.",
@@ -51,6 +52,10 @@ OMRAADER = [
              "href": "/butiksdata/rapporter"},
             {"navn": "Varemodtagelse", "tekst": "Opret og modtag varer i DDD.",
              "href": "/butiksdata/varemodtagelse"},
+            {"navn": "Produkter", "tekst": "Alle varer fra DDD's vareliste med farver, størrelser, priser og lager.",
+             "href": "/butiksdata/produkter"},
+            {"navn": "Webshop-oprydning", "tekst": "Fjern en leverandørs varer fra webshoppen, med kopi og fortryd.",
+             "href": "/butiksdata/webshop-oprydning"},
         ],
     },
     {

@@ -1,0 +1,20 @@
+{# Én vare med hele familien. Linjen foldes ud til farver og størrelser. valg=True giver et flueben for hele varen. #}
+{% macro varelinje(v, levnavn, web_tekst, valg=False, note="") %}
+<div class="varelinje">
+{% if valg %}<input type="checkbox" name="vare" value="{{ v.id }}" aria-label="Vælg {{ v.varenr }} {{ v.dessin }} med alle farver og størrelser" {{ 'disabled' if v.ens > 1 }} {{ 'data-rest' if v.sidst != 'fjernet' and v.web != 'nej' and v.ens == 1 }}>{% endif %}
+<details><summary>
+{% if v.billeder %}<img src="/butiksdata/produkter/billede/{{ v.billeder[0] }}" alt="" loading="lazy">{% else %}<span class="varebillede-tom" aria-hidden="true"></span>{% endif %}
+<span class="varetekst"><b>{{ v.dessin or v.varenr }}</b>
+<span class="lille">{{ v.varenr }} · {{ v.varianter }} {{ 'variant' if v.varianter == 1 else 'varianter' }} · {{ levnavn }}</span>
+<span class="lille">{{ 'På lager' if v.paa_lager else '0 på lager' }} på varelisten {{ v.sidst_set|dkdato }}</span>
+{% if v.opslag_lager is not none %}<span class="lille">Sidst købt hjem: {{ v.koeb_sidst|dkdato if v.koeb_sidst else 'aldrig' }} · Sidst solgt: {{ v.salg_sidst|dkdato if v.salg_sidst else 'aldrig' }}</span>{% endif %}
+{% if note %}<span class="lille">{{ note }}</span>{% endif %}</span>
+<span class="varemaerker"><span class="maerke {{ 'aktiv' if v.paa_lager }}">{{ v.antal }} på lager</span><span class="maerke {{ 'aktiv' if v.web == 'ja' else 'afventer' if v.web not in ('', 'nej') }}">DDD-flueben: {{ web_tekst[v.web]|lower }}</span>{% if v.sumo %}<span class="maerke {{ 'aktiv' if v.sumo == 'ja' }}">SUMOshop: {{ 'vises' if v.sumo == 'ja' else 'skjult' }}</span>{% endif %}</span>
+<span class="varepris"><b>{{ v.salg_oere|kr2 }} kr</b><span class="lille">kost {{ v.kost_oere|kr2 }}</span></span>
+</summary>
+<div class="varefamilie">{% if v.billeder|length > 1 %}<div class="farvebilleder">{% for b in v.billeder %}<img src="/butiksdata/produkter/billede/{{ b }}" alt="" loading="lazy">{% endfor %}</div>{% endif %}<div class="tabelboks"><table><tr><th>Farve og størrelse</th><th>EDB-nr.</th><th>EAN</th><th class="tal">Lager</th><th class="tal">Kost</th><th class="tal">Salg</th></tr>
+{% for x in v.variantliste %}<tr><td>{{ x.tekst }}</td><td>{{ x.edbnr }}</td><td>{{ x.ean }}{% if not x.laest_ean %} *{% endif %}</td><td class="tal">{{ x.antal }}</td><td class="tal">{{ x.kost_oere|kr2 }}</td><td class="tal">{{ x.salg_oere|kr2 }}</td></tr>{% endfor %}</table></div>
+{% if v.variantliste|selectattr('laest_ean', 'none')|list %}<p class="lille">* Beregnet ud fra EDB-nummeret og ikke læst i DDD endnu. Har varen leverandørens eget EAN, kan nummeret være et andet.</p>{% endif %}
+<p><a href="/butiksdata/produkter/{{ v.id }}">Åbn varen</a></p></div>
+</details></div>
+{% endmacro %}
