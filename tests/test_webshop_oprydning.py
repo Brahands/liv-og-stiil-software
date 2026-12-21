@@ -16,7 +16,7 @@ from src.butiksdata.produkter import Produkter
 from src.butiksdata.robot import RobotFejl
 from src.butiksdata.vareliste import ListeVare, ListeVariant, Vareliste
 from src.butiksdata.webshop_oprydning import OprydningFejl, WebshopOprydning
-from src.butiksdata.webshop_robot import Flueben, KatalogVare, WebshopRobot
+from src.butiksdata.webshop_robot import Bevaegelser, Flueben, KatalogVare, WebshopRobot
 from src.config import hent_indstillinger
 
 
@@ -233,12 +233,27 @@ class FalskDdd:
         if sti == "/":
             return "<frameset cols='20%,40%,40%'><frame name=Menubar src=/menu><frame name=Left src=/tom><frame name=Right src=/tom></frameset>"
         if sti == "/menu":
-            return "<a href=# onclick=\"parent.frames['Left'].location='/katalog'\">Katalogvarer</a><a>Finansrapport</a><a href=#>Logout</a>"
-        if sti == "/katalog":
+            return "<a href=# onclick=\"parent.frames['Left'].location='/katalog'\">Katalogvarer</a><a href=# onclick=\"parent.frames['Left'].location='/opslag'\">Vare staminformationer</a><a>Finansrapport</a><a href=#>Logout</a>"
+        if sti in ("/katalog", "/opslag"):
             felter = "".join(f"<input name={n}>" for n in ("LEVNR", "VAREGRUPPENR", "KATALOG1", "KATALOG2", "KATALOG3", "KATALOG4", "EANCODE"))
-            return ("<form name=katalogform action=/soeg target=Right>" + felter + "<select name=LEVVALG><option value=0><option value='4 '>Bubetti</select>"
+            return ("<form name=katalogform action=" + ("/soeg" if sti == "/katalog" else "/slaaop") + " target=Right>" + felter + "<select name=LEVVALG><option value=0><option value='4 '>Bubetti</select>"
                     "<select name=VAREGRUPPEVALG><option value=0><option value=7>Div<option value=219>Dame Sko</select>"
                     "<input type=button value=Søg onclick=\"this.form.submit()\"></form>")
+        if sti == "/slaaop":
+            hits = [(i, v) for i, v in enumerate(self.varer) if v["vgr"] == int(g("VAREGRUPPENR")) and g("KATALOG1").lower()
+                    in v["varenr"] and g("KATALOG2").lower() in v["dessin"].lower()]
+            return "<table><tr><td>Lev. varenr.</td><td>Dessin</td><td>Kampagne</td><td>Er vare i webshop</td><td>Eks.</td><td></td></tr>" + "".join(
+                f"<tr><td>{v['varenr']}</td><td>{html.escape(v['dessin'])}</td><td>{v.get('kamp', '')}</td><td>ja</td><td></td>"
+                f"<td><a href=/stam?i={i}>p</a></td></tr>" for i, v in hits[:15]) + "</table>"
+        if sti == "/stam":
+            v = self.varer[int(g("i"))]
+            d = v.get("datoer", ["30/09/2022", "30/09/2022", "21/10/2022", "20/02/2024"])
+            return (f"<table><tr><td>Lev. varenr.</td><td>{v['varenr']}</td></tr><tr><td>Dessin</td><td>{html.escape(v['dessin'])}</td></tr>"
+                    f"<tr><td>Kampagne</td><td>{v.get('kamp', '')}</td></tr><tr><td>Lagerantal</td><td>0</td></tr></table>"
+                    "<table><tr><td></td><td colspan=2>Varens levetid</td></tr><tr><td>Køb</td><td>8</td><td>1280,00</td></tr><tr><td>Salg</td><td>8</td><td>2750,00</td></tr></table>"
+                    "<table><tr><td><table><tr><td colspan=2>Køb</td></tr><tr><td>Første</td><td>Seneste</td></tr>"
+                    f"<tr><td>{d[0]}</td><td>{d[1]}</td></tr></table></td><td><table><tr><td colspan=2>Salg</td></tr>"
+                    f"<tr><td>Første</td><td>Seneste</td></tr><tr><td>{d[2]}</td><td>{d[3]}</td></tr></table></td></tr></table>")
         if sti == "/soeg":
             hits = [(i, v) for i, v in enumerate(self.varer) if v["vgr"] == int(g("VAREGRUPPENR")) and g("KATALOG1").lower()
                     in v["varenr"] and g("KATALOG2").lower() in v["dessin"].lower()]
@@ -365,3 +380,31 @@ def test_webshop_status_foelger_med(w):
     vent(w)
     assert sum(v["web"] != "" for v in w.varer(4)) == 11 and "10 varer" in w.status_besked
     assert {v: f.som_dict() for v, f in w.robot.ddd.items()} == foer
+
+
+def test_robot_slaar_datoer_op(ddd):
+    sider, robot = ddd
+    sider.varer[21]["datoer"] = ["01/02/2025", "03/04/2025", "", ""]
+    ud, fejl = {}, []
+    varer = [KatalogVare(4, 219, "1001", "sko 1"), KatalogVare(4, 219, "9999", "findes ikke"),
+             KatalogVare(4, 219, "2047", "2047 støvle"), KatalogVare(4, 7, "0101", "effekt sko creme/jul")]
+    robot.slaa_op(varer, ud.__setitem__, lambda v, b: fejl.append(v.varenr))
+    assert ud[varer[0]] == Bevaegelser(0, date(2022, 9, 30), date(2022, 9, 30), date(2022, 10, 21), date(2024, 2, 20))
+    assert ud[varer[2]] == Bevaegelser(0, date(2025, 2, 1), date(2025, 4, 3), None, None)
+    assert varer[3] in ud and fejl == ["9999"] and not sider.slettet
+
+
+def test_kun_stille_varer_er_klar(w):
+    from src.db import DK, nu, plus_maaneder
+    t = nu().astimezone(DK)
+    foer, efter = (plus_maaneder(t, -m).date() for m in (14, 12))
+    p = {v["varenr"]: v["id"] for v in w.varer(4)}
+    for nr, b in {"1": Bevaegelser(0, foer, foer, foer, foer), "2": Bevaegelser(0, foer, foer, foer, efter),
+                  "3": Bevaegelser(0, foer, efter, None, None), "4": Bevaegelser(1, foer, foer, foer, foer),
+                  "5": Bevaegelser(0, None, None, None, None), "6": Bevaegelser(0, foer, foer, None, None),
+                  "7": Bevaegelser(0, foer, foer, foer, foer)}.items():
+        w.produkter.saet_opslag(p[nr], b)
+    with w.db.forbindelse() as c, w.produkter.db.forbindelse() as d:
+        d.execute("UPDATE produkt SET opslag_tid='2026-01-01T00:00:00+00:00' WHERE id=?", (p["7"],))  # for gammelt opslag
+    assert sorted(v["varenr"] for v in w.varer(4) if v["stille"]) == ["1", "6"]
+    assert len(w.produkter.naeste_uden_opslag(4, 999)) == 60 - 6

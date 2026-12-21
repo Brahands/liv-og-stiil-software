@@ -1,8 +1,10 @@
 {% extends "base.html" %}{% from "butiksdata/_varelinje.html" import varelinje %}{% block titel %}{{ levnavn }} · Webshop-oprydning{% endblock %}
 {% block indhold %}
 <div class="kort"><h1>{{ levnavn }}</h1>
-<p>{% if lager == 'nej' %}Viser {{ varer|length }} varer, hvor alle farver og størrelser er udsolgt. <a href="?lager=alle">Vis også varer på lager</a>{% else %}Viser alle {{ varer|length }} varer, også dem på lager. <a href="?lager=nej">Vis kun udsolgte</a>{% endif %}</p>
-<form method="post" action="/butiksdata/webshop-oprydning/leverandoer/{{ levnr }}/laes-status"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer" {{ 'disabled' if koerer }}>Læs webshop-status for de næste {{ laes_antal }} varer</button></form>
+<p class="undermenu">{% for v, t in (('nej', 'Alle udsolgte'), ('stille', 'Uden køb og salg i ' ~ maaneder ~ ' måneder'), ('alle', 'Også varer på lager')) %}<a href="?lager={{ v }}" {% if lager == v %}class="valgt" aria-current="page"{% endif %}>{{ t }}</a> {% endfor %}</p>
+<p>{{ varer|length }} varer{% if lager == 'stille' %}, som er helt udsolgte og hverken er købt hjem eller solgt i {{ maaneder }} måneder{% elif lager == 'nej' %}, hvor alle farver og størrelser er udsolgt{% endif %}.{% if mangler_datoer %} {{ mangler_datoer }} udsolgte varer mangler købs- og salgsdatoer fra DDD.{% endif %}</p>
+<div style="display:flex;gap:.6rem;flex-wrap:wrap">{% if mangler_datoer %}<form method="post" action="/butiksdata/webshop-oprydning/leverandoer/{{ levnr }}/laes-datoer"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer" {{ 'disabled' if koerer }}>Læs datoer for de næste {{ [laes_antal, mangler_datoer]|min }} varer</button></form>{% endif %}
+<form method="post" action="/butiksdata/webshop-oprydning/leverandoer/{{ levnr }}/laes-status"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer" {{ 'disabled' if koerer }}>Læs webshop-status for de næste {{ laes_antal }} varer</button></form></div>
 {% if koerer %}<p class="lille">Robotten arbejder. <a href="">Opdatér siden</a></p>{% endif %}{% if status_besked %}<p class="lille">{{ status_besked }}</p>{% endif %}</div>
 {% if varer %}<form method="post" action="/butiksdata/webshop-oprydning/leverandoer/{{ levnr }}/proev" class="kort" id="valg"><input type="hidden" name="csrf" value="{{ csrf }}">
 <h2>Vælg varer til prøvekørsel</h2>

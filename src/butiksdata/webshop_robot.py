@@ -12,6 +12,10 @@ Sider i DDD (set 21-12-2026 sammen med Brian):
   Knappen Varianter                 nyt vindue webshop_var: flueben "Til webshop" pr. farve/størrelse, "Alle",
                                     knapperne Tilbage og OK
 
+  Opslag -> Vare staminformationer  samme søgefelter i Left. Right har kun én pil, i sjette kolonne. Den åbner en side
+                                    med Lev. varenr., Dessin, Kampagne og Lagerantal, og en boks med Køb Første/Seneste
+                                    og Salg Første/Seneste (dd/mm/åååå)
+
 Robotten trykker aldrig på "Slet" og aldrig på OK i "Ret Katalogvare". Den bruger heller ikke "Alle":
 hvert flueben sættes for sig, så varen kan føres præcis tilbage til det, den var.
 """
@@ -20,6 +24,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import asdict, dataclass, field
+from datetime import date, datetime
 from typing import Callable
 
 from .robot import RobotFejl
@@ -77,20 +82,53 @@ class Flueben:
         return "ja" if self.kat and self.antal_til == len(self.varianter) else "delvis"
 
 
+@dataclass(frozen=True)
+class Bevaegelser:
+    """Datoerne fra Opslag, Vare staminformationer. None = varen er aldrig købt hjem eller solgt."""
+    lager: int
+    koeb_foerst: date | None
+    koeb_sidst: date | None
+    salg_foerst: date | None
+    salg_sidst: date | None
+
+
+def _ord(t: str) -> str:
+    return " ".join(t.split())
+
+
+# Læser opslagssiden i alle rammer: feltnavne med værdi, og datoerne under Første/Seneste i den rækkefølge, de står
+OPSLAG_JS = """() => { const felter = {}, datoer = [], hoved = [];
+    for (const tr of document.querySelectorAll('tr')) {
+        if (tr.querySelector('table')) continue;
+        const c = [...tr.cells].map(x => x.textContent.replace(/\\s+/g, ' ').trim());
+        if (c.length == 2) felter[c[0]] = c[1];
+        for (const x of c) if (x == 'Køb' || x == 'Salg') hoved.push([x, c.length]);
+        const t = c.filter(x => x == 'Første' || x == 'Seneste');
+        if (!t.length || t.length != c.filter(Boolean).length) continue;
+        let n = tr.nextElementSibling;
+        if (!n || n.cells.length != tr.cells.length) return {fejl: 'datoer'};
+        c.forEach((x, i) => { if (x) datoer.push([x, n.cells[i].textContent.trim()]) });
+    }
+    const tekst = document.body ? document.body.innerText : '';
+    return {gammel: !!window.__gammel, felter, datoer, koeb_foerst: tekst.search(/(^|\\s)Køb\\s/) >= 0
+        && tekst.search(/(^|\\s)Køb\\s/) < tekst.search(/(^|\\s)Salg\\s/)} }"""
+
+
 class WebshopRobot(VareRobot):
     # ---------- søgning ----------
     def _aabn_katalog(self, page):
         self._vaelg_menu(page, "Katalogvarer", "Vedligeholdelse")
         return self._vent(page, "Left", "input[name='EANCODE']")
 
-    def _katalogsoeg(self, page, levnr: int, vgr: int, varenr: str = "", dessin: str = "") -> tuple[list[dict], bool]:
+    def _katalogsoeg(self, page, levnr: int, vgr: int, varenr: str = "", dessin: str = "",
+                     pil: int = 4) -> tuple[list[dict], bool]:
         """Returnerer (rækker, afkortet). Venter på, at DDD har skiftet resultatet ud, så et gammelt ikke læses."""
         f = self._vent(page, "Left", "input[name='EANCODE']")
         if not f.evaluate("""([lev, vgr]) => {
                 const saet = (navn, v) => { const s = document.querySelector(`select[name="${navn}"]`);
                     const o = s && [...s.options].find(o => o.value.trim() == v); if (o) s.value = o.value; return !!o };
                 return saet('LEVVALG', lev) && (vgr == '0' || saet('VAREGRUPPEVALG', vgr)) }""", [str(levnr), str(vgr)]):
-            raise RobotFejl(f"Leverandør {levnr} eller varegruppe {vgr} findes ikke under Katalogvarer i DDD.")
+            raise RobotFejl(f"Leverandør {levnr} eller varegruppe {vgr} findes ikke i DDD's søgning.")
         self._udfyld(f, "LEVNR", str(levnr))
         self._udfyld(f, "VAREGRUPPENR", str(vgr))
         for navn, v in (("KATALOG1", varenr), ("KATALOG2", dessin), ("KATALOG3", ""), ("KATALOG4", ""), ("EANCODE", "")):
@@ -109,13 +147,13 @@ class WebshopRobot(VareRobot):
             except Exception:  # noqa: BLE001  rammen skiftes ud lige nu
                 continue
         else:
-            raise RobotFejl("DDD svarede ikke på søgningen under Katalogvarer.")
+            raise RobotFejl("DDD svarede ikke på søgningen.")
         page.wait_for_timeout(200)
-        raekker = r.evaluate("""() => [...document.querySelectorAll('tr')]
-            .filter(tr => tr.cells.length >= 6 && tr.cells[4].querySelector('a, img, input'))
+        raekker = r.evaluate("""pil => [...document.querySelectorAll('tr')]
+            .filter(tr => tr.cells.length >= 6 && tr.cells[pil].querySelector('a, img, input'))
             .map((tr, i) => ({varenr: tr.cells[0].textContent.trim(), raekke: i,
                               dessin: [tr.cells[1], tr.cells[2]].map(c => c.textContent.trim()).filter(Boolean).join('/'),
-                              har_varianter: !!tr.cells[5].querySelector('a, img, input')}))""")
+                              har_varianter: !!tr.cells[5].querySelector('a, img, input')}))""", pil)
         afkortet = len(raekker) >= MAKS_HITS
         for ramme in page.frames:
             try:
@@ -126,15 +164,12 @@ class WebshopRobot(VareRobot):
         return raekker, afkortet
 
     # ---------- vinduerne ----------
-    def _aabn_ret(self, page, vare: KatalogVare):
-        """Finder netop denne vare og åbner "Ret Katalogvare". Stopper, hvis der er to ens.
-        Returnerer (rammen, om varen har varianter)."""
-        def ord_(t):
-            return " ".join(t.split())
+    def _aabn_vare(self, page, vare: KatalogVare, kolonne: int = 4) -> dict:
+        """Finder netop denne vare og trykker på pilen i kolonnen. Stopper, hvis der er to ens."""
         ens, afkortet = [], False
         for soeg in ({"varenr": vare.varenr}, {"varenr": vare.varenr, "dessin": vare.dessin.split("/")[0]}):
-            raekker, afkortet = self._katalogsoeg(page, vare.levnr, vare.vgr, **soeg)
-            ens = [r for r in raekker if (ord_(r["varenr"]), ord_(r["dessin"])) == (ord_(vare.varenr), ord_(vare.dessin))]
+            raekker, afkortet = self._katalogsoeg(page, vare.levnr, vare.vgr, **soeg, pil=kolonne)
+            ens = [r for r in raekker if (_ord(r["varenr"]), _ord(r["dessin"])) == (_ord(vare.varenr), _ord(vare.dessin))]
             if not afkortet:
                 break
         if afkortet:
@@ -142,16 +177,57 @@ class WebshopRobot(VareRobot):
         if len(ens) != 1:
             raise RobotFejl(f"{vare.navn}: DDD viser {len(ens)} varer med det navn og varenr. Robotten rører den ikke.")
         r = self._ramme(page, "Right", "table", 10)
-        pil = r.evaluate_handle("""i => [...document.querySelectorAll('tr')]
-            .filter(tr => tr.cells.length >= 6 && tr.cells[4].querySelector('a, img, input'))[i]
-            .cells[4].querySelector('a, input, img')""", ens[0]["raekke"]).as_element()
-        pil.click()
+        r.evaluate_handle("""([i, k]) => [...document.querySelectorAll('tr')]
+            .filter(tr => tr.cells.length >= 6 && tr.cells[k].querySelector('a, img, input'))[i]
+            .cells[k].querySelector('a, input, img')""", [ens[0]["raekke"], kolonne]).as_element().click()
+        return ens[0]
+
+    def _aabn_ret(self, page, vare: KatalogVare):
+        """Åbner "Ret Katalogvare" på varen. Returnerer (rammen, om varen har varianter)."""
+        fundet = self._aabn_vare(page, vare)
         r = self._vent(page, "Right", "input[name='KATPARAM1']")
         nr, dessin, kampagne = (r.input_value(f"input[name='{n}']") or "" for n in ("KATPARAM1", "KATPARAM2", "KATPARAM3"))
-        paa_siden = (ord_(nr), "/".join(x for x in (ord_(dessin), ord_(kampagne)) if x))
-        if paa_siden != (ord_(vare.varenr), ord_(vare.dessin)):
+        paa_siden = (_ord(nr), "/".join(x for x in (_ord(dessin), _ord(kampagne)) if x))
+        if paa_siden != (_ord(vare.varenr), _ord(vare.dessin)):
             raise RobotFejl(f"{vare.navn}: DDD åbnede en anden vare ({' '.join(paa_siden)}). Robotten stopper.")
-        return r, ens[0]["har_varianter"]
+        return r, fundet["har_varianter"]
+
+    # ---------- opslag ----------
+    def _slaa_op(self, page, vare: KatalogVare) -> Bevaegelser:
+        self._vaelg_menu(page, "Vare staminformationer", "Opslag")
+        self._vent(page, "Left", "input[name='EANCODE']")
+        self._aabn_vare(page, vare, kolonne=5)
+        slut = time.time() + 25
+        while time.time() < slut:
+            page.wait_for_timeout(300)
+            felter, datoer = {}, []
+            for f in page.frames:
+                try:
+                    d = f.evaluate(OPSLAG_JS)
+                except Exception:  # noqa: BLE001  rammen skiftes ud lige nu
+                    continue
+                if d.get("fejl"):
+                    raise RobotFejl(f"{vare.navn}: datoerne kan ikke læses i DDD's opslag. Har DDD ændret siden?")
+                if d["gammel"]:
+                    continue
+                felter.update(d["felter"])
+                if d["datoer"]:
+                    datoer = d["datoer"] if d["koeb_foerst"] else []
+            if "Lagerantal" in felter and datoer:
+                break
+        else:
+            raise RobotFejl(f"{vare.navn}: DDD's opslag kom ikke frem. Har DDD ændret siden?")
+        paa_siden = (_ord(felter.get("Lev. varenr.", "")),
+                     "/".join(x for x in (_ord(felter.get("Dessin", "")), _ord(felter.get("Kampagne", ""))) if x))
+        if paa_siden != (_ord(vare.varenr), _ord(vare.dessin)):
+            raise RobotFejl(f"{vare.navn}: DDD åbnede en anden vare ({' '.join(paa_siden)}).")
+        if [n for n, _ in datoer] != ["Første", "Seneste"] * 2:
+            raise RobotFejl(f"{vare.navn}: datoerne står ikke som ventet i DDD's opslag.")
+        try:
+            tal = [datetime.strptime(v, "%d/%m/%Y").date() if v else None for _, v in datoer]
+            return Bevaegelser(int(felter["Lagerantal"].replace(".", "")), *tal)
+        except ValueError as e:
+            raise RobotFejl(f"{vare.navn}: DDD's opslag har en værdi, der ikke kan læses ({e}).") from e
 
     def _vindue(self, fra, ramme, knap: str, tekst: str):
         """Trykker på en knap, der åbner et nyt vindue, og venter på, at teksten står i det."""
@@ -276,6 +352,25 @@ class WebshopRobot(VareRobot):
                     fejl(v, str(e))
                     continue
                 modtag(v, f)
+
+        self.session([arbejde], lambda: True, 0)
+
+    def slaa_op(self, varer: list[KatalogVare], modtag: Callable[[KatalogVare, Bevaegelser], None],
+                fejl: Callable[[KatalogVare, str], None]) -> None:
+        """Læser lager og datoer for køb og salg. Ændrer intet. Stopper efter fem fejl i træk."""
+        def arbejde(_robot, page):
+            i_traek = 0
+            for v in varer:
+                try:
+                    b = self._slaa_op(page, v)
+                except RobotFejl as e:
+                    i_traek += 1
+                    fejl(v, str(e))
+                    if i_traek >= 5:
+                        raise
+                    continue
+                i_traek = 0
+                modtag(v, b)
 
         self.session([arbejde], lambda: True, 0)
 

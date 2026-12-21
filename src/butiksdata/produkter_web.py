@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
 
 from ..liv_og_stiil.brugere import kraev_rolle
 from ..web import besked, tjek_csrf, vis
@@ -24,7 +24,8 @@ def oversigt(request: Request, lev: str = "", soeg: str = "", lager: str = "", w
     p = request.app.state.produkter
     varer = p.liste(int(lev) if lev.isdigit() else None, soeg[:60], lager, web, MAKS_VIST + 1)
     return vis(request, "butiksdata/produkter.html", varer=varer[:MAKS_VIST], flere=len(varer) > MAKS_VIST, lev=lev,
-               soeg=soeg, lager=lager, web=web, web_tekst=WEB_TEKST, leverandoerer=p.leverandoerer(), navne=levnavne(request), seneste=p.seneste())
+               soeg=soeg, lager=lager, web=web, web_tekst=WEB_TEKST, leverandoerer=p.leverandoerer(), navne=levnavne(request), seneste=p.seneste(),
+               billeder=request.app.state.produktbilleder)
 
 
 @router.post("/indlaes")
@@ -41,6 +42,26 @@ async def indlaes(request: Request):
     except IkkeVareliste as e:
         besked(request, str(e), "fejl")
     return RedirectResponse(STI, 303)
+
+
+@router.post("/hent-billeder")
+def hent_billeder(request: Request):
+    b = request.app.state.produktbilleder
+    if not b.sumo.klar:
+        besked(request, "SUMOSHOP_BRUGER og SUMOSHOP_NOEGLE mangler i .env.", "fejl")
+    elif b.start():
+        besked(request, "Billederne hentes fra webshoppen. Det tager nogle minutter.")
+    else:
+        besked(request, "Billederne er allerede ved at blive hentet.")
+    return RedirectResponse(STI, 303)
+
+
+@router.get("/billede/{sumo_id}")
+def billede(request: Request, sumo_id: int):
+    fil = request.app.state.produktbilleder.fil(sumo_id)
+    if not fil.is_file():
+        raise HTTPException(404, "Billedet findes ikke.")
+    return FileResponse(fil, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
 
 @router.get("/{pid}")

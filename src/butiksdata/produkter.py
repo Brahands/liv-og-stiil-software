@@ -7,9 +7,10 @@ leverandør. sidst_set og sidst_paa_lager viser, hvornår varen sidst var på en
 """
 from __future__ import annotations
 
+from datetime import timedelta
 from pathlib import Path
 
-from ..db import Database, nu_iso
+from ..db import DK, Database, iso, nu, nu_iso, plus_maaneder
 from .vareliste import IkkeVareliste, Vareliste, laes_pdf
 
 SKEMA = """
@@ -17,18 +18,26 @@ CREATE TABLE IF NOT EXISTS produkt (
     id INTEGER PRIMARY KEY, levnr INTEGER NOT NULL, vgr INTEGER NOT NULL, varenr TEXT NOT NULL, dessin TEXT NOT NULL,
     webshop TEXT NOT NULL, foerst_set TEXT NOT NULL, sidst_set TEXT NOT NULL, sidst_paa_lager TEXT,
     web TEXT NOT NULL DEFAULT '', web_tid TEXT,
-    billede TEXT NOT NULL DEFAULT '');
+    -- fra DDD's opslag "Vare staminformationer" (datoer) og lageret, da det blev læst
+    koeb_foerst TEXT, koeb_sidst TEXT, salg_foerst TEXT, salg_sidst TEXT, opslag_lager INTEGER, opslag_tid TEXT);
 CREATE INDEX IF NOT EXISTS produkt_lev ON produkt (levnr, varenr);
 CREATE TABLE IF NOT EXISTS variant (
     edbnr INTEGER PRIMARY KEY, produkt_id INTEGER NOT NULL REFERENCES produkt(id), nr INTEGER NOT NULL,
     tekst TEXT NOT NULL, kost_oere INTEGER NOT NULL, salg_oere INTEGER NOT NULL, antal INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS variant_produkt ON variant (produkt_id);
+CREATE TABLE IF NOT EXISTS sumo_vare (  -- varer i SUMOshop, typisk én pr. farve (se produktbilleder.py)
+    id INTEGER PRIMARY KEY, titel TEXT NOT NULL, aktiv INTEGER NOT NULL, billede INTEGER NOT NULL DEFAULT 0, tjekket TEXT);
+CREATE TABLE IF NOT EXISTS sumo_variant (edbnr INTEGER PRIMARY KEY, sumo_id INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS sumo_variant_vare ON sumo_variant (sumo_id);
+CREATE TABLE IF NOT EXISTS sumo_status (noegle TEXT PRIMARY KEY, vaerdi TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS indlaesning (
     id INTEGER PRIMARY KEY, tid TEXT NOT NULL, listedato TEXT NOT NULL, varer INTEGER NOT NULL,
     varianter INTEGER NOT NULL, nye INTEGER NOT NULL, leverandoerer TEXT NOT NULL);
 """
 
 
+STILLE_MAANEDER = 13    # Brians regel: ingen køb eller salg så længe, og intet på lager
+OPSLAG_GYLDIG_DAGE = 30  # derefter skal datoerne læses igen, før reglen må bruge dem
 WEB_TEKST = {"": "Ikke læst", "ja": "Ja", "delvis": "Delvist", "nej": "Nej", "fejl": "Kunne ikke læses"}
 
 
@@ -84,12 +93,45 @@ class Produkter:
         varer = [v for v in self.liste(levnr) if v["ens"] == 1]
         return sorted(varer, key=lambda v: v["web_tid"] or "")[:antal]
 
+    def saet_opslag(self, pid: int, b) -> None:
+        """Gemmer datoerne fra DDD's opslag (webshop_robot.Bevaegelser)."""
+        with self.db.forbindelse() as c:
+            c.execute("UPDATE produkt SET koeb_foerst=?, koeb_sidst=?, salg_foerst=?, salg_sidst=?, opslag_lager=?, "
+                      "opslag_tid=? WHERE id=?",
+                      (*(d.isoformat() if d else None for d in (b.koeb_foerst, b.koeb_sidst, b.salg_foerst, b.salg_sidst)),
+                       b.lager, nu_iso(), pid))
+
+    def naeste_uden_opslag(self, levnr: int, antal: int) -> list[dict]:
+        """Udsolgte varer, hvis datoer mangler eller er for gamle. Dobbelte varer springes over."""
+        graense = iso(nu() - timedelta(days=OPSLAG_GYLDIG_DAGE - 5))
+        varer = [v for v in self.liste(levnr, lager="nej") if v["ens"] == 1 and (v["opslag_tid"] or "") < graense]
+        return sorted(varer, key=lambda v: v["opslag_tid"] or "")[:antal]
+
     # ---------- visning ----------
     _VARE = ("SELECT p.*, COUNT(v.edbnr) AS varianter, COALESCE(SUM(v.antal),0) AS antal, "
              "COALESCE(MAX(v.antal),0) > 0 AS paa_lager, MIN(v.salg_oere) AS salg_oere, MIN(v.kost_oere) AS kost_oere, "
              "(SELECT COUNT(*) FROM produkt d WHERE d.levnr=p.levnr AND d.vgr=p.vgr AND d.varenr=p.varenr "
              " AND d.dessin=p.dessin) AS ens "
              "FROM produkt p LEFT JOIN variant v ON v.produkt_id=p.id ")
+
+    _VARIANT = ("SELECT v.*, s.id AS sumo_id, s.aktiv AS sumo_aktiv, COALESCE(s.billede,0) AS har_billede FROM variant v "
+                "LEFT JOIN sumo_variant k ON k.edbnr=v.edbnr LEFT JOIN sumo_vare s ON s.id=k.sumo_id ")
+
+    @staticmethod
+    def _med_billeder(p: dict) -> dict:
+        """billeder: SUMOshop-varer med billede, på lager og aktive først. sumo: '' (findes ikke), 'ja' eller 'nej' (vises)."""
+        v = p["variantliste"]
+        p["billeder"] = list(dict.fromkeys(x["sumo_id"] for x in sorted(
+            (x for x in v if x["har_billede"]), key=lambda x: (x["antal"] <= 0, not x["sumo_aktiv"]))))
+        # Klar til oprydning: 0 på lager i både vareliste og opslag, og ingen køb eller salg i 13 måneder. En vare helt
+        # uden datoer er ikke med: den kan være nyoprettet og på vej hjem.
+        p["sidst_aktiv"] = max(filter(None, (p["koeb_sidst"], p["salg_sidst"])), default=None)
+        p["stille"] = bool(
+            p["sidst_aktiv"] and p["opslag_lager"] == 0 and all(x["antal"] == 0 for x in v)
+            and p["opslag_tid"] >= iso(nu() - timedelta(days=OPSLAG_GYLDIG_DAGE))
+            and p["sidst_aktiv"] < plus_maaneder(nu().astimezone(DK), -STILLE_MAANEDER).date().isoformat())
+        p["sumo"] = "ja" if any(x["sumo_aktiv"] for x in v) else "nej" if any(x["sumo_id"] for x in v) else ""
+        return p
 
     def leverandoerer(self) -> list[dict]:
         with self.db.forbindelse() as c:
@@ -117,18 +159,18 @@ class Produkter:
             sql += f" LIMIT {int(maks)}"
         with self.db.forbindelse() as c:
             varer = {r["id"]: {**dict(r), "variantliste": []} for r in c.execute(sql, arg)}
-            for r in c.execute("SELECT * FROM variant ORDER BY produkt_id, nr"):
+            for r in c.execute(self._VARIANT + "ORDER BY v.produkt_id, v.nr"):
                 if r["produkt_id"] in varer:
                     varer[r["produkt_id"]]["variantliste"].append(dict(r))
-        return list(varer.values())
+        return [self._med_billeder(v) for v in varer.values()]
 
     def hent(self, pid: int) -> dict | None:
         with self.db.forbindelse() as c:
             p = c.execute(self._VARE + "WHERE p.id=? GROUP BY p.id", (pid,)).fetchone()
             if not p:
                 return None
-            v = [dict(r) for r in c.execute("SELECT * FROM variant WHERE produkt_id=? ORDER BY nr", (pid,))]
-        return {**dict(p), "variantliste": v}
+            v = [dict(r) for r in c.execute(self._VARIANT + "WHERE v.produkt_id=? ORDER BY v.nr", (pid,))]
+        return self._med_billeder({**dict(p), "variantliste": v})
 
     def seneste(self, antal: int = 5) -> list[dict]:
         with self.db.forbindelse() as c:

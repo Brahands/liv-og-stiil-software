@@ -179,6 +179,7 @@ table.rapport td:nth-child(2){min-width:12rem}
 .varelinje b{font-weight:400}
 .varelinje img,.varebillede-tom{width:64px;height:80px;flex:none;object-fit:cover;border-radius:8px;background:var(--offwhite)}
 .varebillede-tom{border:1px dashed var(--sandbeige)}
+.farvebilleder{display:flex;gap:.5rem;flex-wrap:wrap;padding:.5rem 0}
 .varetekst{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.4}
 .varemaerker{display:flex;flex-direction:column;gap:.3rem;align-items:flex-end}
 .varepris{min-width:6.5rem;display:flex;flex-direction:column;text-align:right}

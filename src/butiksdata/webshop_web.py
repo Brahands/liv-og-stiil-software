@@ -6,7 +6,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 
 from ..liv_og_stiil.brugere import kraev_rolle
 from ..web import besked, tjek_csrf, vis
-from .produkter import WEB_TEKST
+from .produkter import STILLE_MAANEDER, WEB_TEKST
 from .webshop_oprydning import STATUS_TEKST, VARE_TEKST, OprydningFejl, WebshopOprydning
 
 STI = "/butiksdata/webshop-oprydning"
@@ -51,9 +51,12 @@ def forside(request: Request):
 
 @router.get("/leverandoer/{levnr}")
 def leverandoer(request: Request, levnr: int, lager: str = "nej"):
+    """lager: 'nej' = helt udsolgte, 'stille' = udsolgte uden køb eller salg i 13 måneder, 'alle' = også dem på lager."""
     w = wo(request)
+    alle = w.varer(levnr, "" if lager == "alle" else "nej")
     return vis(request, "butiksdata/wo_leverandoer.html", levnr=levnr, levnavn=levnavne(request).get(levnr, f"Leverandør {levnr}"),
-               varer=w.varer(levnr, "nej" if lager == "nej" else ""), lager=lager, loft=w.loft(), koerer=w.koerer,
+               varer=[v for v in alle if lager != "stille" or v["stille"]], lager=lager, maaneder=STILLE_MAANEDER,
+               mangler_datoer=len(w.produkter.naeste_uden_opslag(levnr, 100_000)), loft=w.loft(), koerer=w.koerer,
                vare_tekst=VARE_TEKST, web_tekst=WEB_TEKST, laes_antal=LAES_ANTAL, status_besked=w.status_besked)
 
 
@@ -62,6 +65,14 @@ def laes_status(request: Request, levnr: int):
     w = wo(request)
     if _proev(request, w.laes_status, w.produkter.naeste_uden_web(levnr, LAES_ANTAL)):
         besked(request, "Robotten læser webshop-status. Den ændrer intet i DDD.")
+    return RedirectResponse(f"{STI}/leverandoer/{levnr}", 303)
+
+
+@router.post("/leverandoer/{levnr}/laes-datoer")
+def laes_datoer(request: Request, levnr: int):
+    w = wo(request)
+    if _proev(request, w.laes_datoer, w.produkter.naeste_uden_opslag(levnr, LAES_ANTAL)):
+        besked(request, "Robotten læser købs- og salgsdatoer. Den ændrer intet i DDD.")
     return RedirectResponse(f"{STI}/leverandoer/{levnr}", 303)
 
 

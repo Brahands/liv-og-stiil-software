@@ -1,0 +1,86 @@
+import io
+from datetime import date
+
+import httpx
+import pytest
+from PIL import Image
+
+from src.butiksdata.produktbilleder import Produktbilleder
+from src.butiksdata.produkter import Produkter
+from src.butiksdata.vareliste import ListeVare, ListeVariant, Vareliste
+from src.integrationer import sumoshop
+from src.integrationer.sumoshop import SumoFejl, SumoShop
+
+
+def jpg():
+    b = io.BytesIO()
+    Image.new("RGB", (20, 20), "navy").save(b, "PNG")
+    return b.getvalue()
+
+
+class Shop:
+    """Efterligner webshoppen. Andet end GET er en fejl."""
+    def __init__(self):
+        def vare(i, aktiv, *edb):
+            return {"id": i, "title": f"vare {i}", "enabled": aktiv, "items": [{"id": 1, "externalid": e} for e in edb]}
+        self.varer = [vare(100, True, "1", "2"), vare(101, False, "3"), vare(102, True, "9"), vare(103, True, "")]
+        self.med_billede = {100}
+        self.sider = []
+
+    def __call__(self, r):
+        assert r.method == "GET"
+        if r.url.path == "/restapi/commodities":
+            assert r.headers["authorization"].startswith("Basic ")
+            o, l = int(r.url.params["offset"]), int(r.url.params["limit"])
+            return httpx.Response(200, json=self.varer[o:o + l])
+        assert "authorization" not in r.headers  # nøglen sendes kun til API'et
+        if r.url.path.startswith("/vare/"):
+            i = int(r.url.path.split("/")[2])
+            self.sider.append(i)
+            html = '<img src="https://www.livogstiil.dk/shared/1/2/anden-vare_560x560c.jpg">'
+            if i in self.med_billede:
+                html += f'<img src="https://www.livogstiil.dk/shared/3/{i}/b.young-vare_580x580c.jpg">'
+            return httpx.Response(200, text=html)
+        assert r.url.path == "/shared/3/100/b.young-vare_580x580c.jpg" or "/shared/3/101/" in r.url.path
+        return httpx.Response(200, content=jpg())
+
+
+@pytest.fixture
+def b(tmp_path, monkeypatch):
+    monkeypatch.setattr(sumoshop, "SIDE", 2)
+    p = Produkter(tmp_path)
+    p.indlaes(Vareliste(date(2026, 12, 1), [ListeVare(1, 2, "10", "bluse", "ja", [
+        ListeVariant(e, f, 1, 2, a) for e, f, a in ((1, "SORT/S", 0), (2, "SORT/M", 1), (3, "HVID/S", 0))])]))
+    shop = Shop()
+    b = Produktbilleder(tmp_path, p, SumoShop("b", "n", httpx.Client(transport=httpx.MockTransport(shop)), pause=0))
+    b.produkter, b.shop = p, shop
+    return b
+
+
+def test_billeder_kobles_paa_edb_nummeret(b):
+    assert b.hent_varer() == 4
+    assert b.hent_billeder() == (1, 1)
+    assert sorted(b.shop.sider) == [100, 101]  # kun varer, der er i kataloget
+    v = b.produkter.liste()[0]
+    assert v["billeder"] == [100] and v["sumo"] == "ja" and b.fil(100).is_file()
+    assert b.hent_billeder() == (0, 0)  # 101 prøves først igen om en uge
+    with b.db.forbindelse() as c:
+        c.execute("UPDATE sumo_vare SET tjekket='2020-01-01T00:00:00+00:00' WHERE id=101")
+    b.shop.med_billede.add(101)
+    assert b.hent_billeder() == (1, 0) and b.produkter.liste()[0]["billeder"] == [100, 101]
+
+
+def test_billedet_bliver_naar_varen_forsvinder_fra_webshoppen(b):
+    b.hent_varer(), b.hent_billeder()
+    b.shop.varer = b.shop.varer[1:]
+    b.hent_varer()
+    v = b.produkter.hent(1)
+    assert v["billeder"] == [100] and v["sumo"] == "nej"
+
+
+def test_halv_liste_afvises(b):
+    b.hent_varer()
+    b.shop.varer = b.shop.varer[3:]
+    with pytest.raises(SumoFejl, match="Den gamle liste er beholdt"):
+        b.hent_varer()
+    assert b.produkter.hent(1)["sumo"] == "ja"

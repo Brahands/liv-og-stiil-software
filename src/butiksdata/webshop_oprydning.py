@@ -123,6 +123,33 @@ class WebshopOprydning:
         except Exception as e:  # noqa: BLE001
             self.status_besked = f"Læsningen stoppede efter {taeller['laest']} varer: {self._fejltekst(e)}"
 
+    # ---------- købs- og salgsdatoer ----------
+    def laes_datoer(self, varer: list[dict]) -> None:
+        """Slår varerne op i DDD og gemmer datoerne for køb og salg. Ændrer intet i DDD."""
+        if not varer:
+            raise OprydningFejl("Datoerne er allerede læst for alle udsolgte varer.")
+        self._tag_laas()
+        self._i_baggrund(self._laes_datoer, varer)
+
+    def _laes_datoer(self, varer: list[dict]) -> None:
+        pid = {KatalogVare(v["levnr"], v["vgr"], v["varenr"], v["dessin"]): v["id"] for v in varer}
+        self.status_besked = f"Slår {len(pid)} varer op i DDD."
+        taeller = {"laest": 0, "fejl": 0}
+
+        def modtag(vare, b):
+            self.produkter.saet_opslag(pid[vare], b)
+            taeller["laest"] += 1
+
+        def fejl(_vare, besked):
+            log.warning("Opslag: %s", besked)
+            taeller["fejl"] += 1
+        try:
+            self.robot.slaa_op(list(pid), modtag, fejl)
+            self.status_besked = f"Datoerne er læst for {taeller['laest']} varer." + (
+                f" {taeller['fejl']} kunne ikke læses." if taeller["fejl"] else "")
+        except Exception as e:  # noqa: BLE001
+            self.status_besked = f"Læsningen stoppede efter {taeller['laest']} varer: {self._fejltekst(e)}"
+
     # ---------- loft ----------
     def loft(self) -> int:
         with self.db.forbindelse() as c:
