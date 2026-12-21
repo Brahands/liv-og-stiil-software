@@ -29,9 +29,11 @@ CREATE TABLE IF NOT EXISTS faktura (
     fakturanr TEXT NOT NULL DEFAULT '', dato TEXT NOT NULL DEFAULT '', stk INTEGER NOT NULL DEFAULT 0,
     data TEXT NOT NULL DEFAULT '', besked TEXT NOT NULL DEFAULT '', modtagelse_id INTEGER,
     behandlet TEXT, behandlet_af TEXT);
+CREATE TABLE IF NOT EXISTS efaktura (
+    levnr INTEGER PRIMARY KEY, adresser TEXT NOT NULL DEFAULT '', kendetegn TEXT NOT NULL DEFAULT '');
 """
 
-STATUS_TEKST = {"ny": "Ikke læst", "laest": "Venter", "fejl": "Kunne ikke læses", "indlaest": "Indlæst",
+STATUS_TEKST = {"ukendt": "Ikke godkendt afsender", "ny": "Ikke læst", "laest": "Venter", "fejl": "Kunne ikke læses", "indlaest": "Indlæst",
                 "slettet": "Slettet"}
 
 
@@ -52,6 +54,37 @@ def find_leverandoer(navn: str, leverandoerer: list[dict], husket: dict[str, int
     kandidater = [l for l in leverandoerer if len(_norm(l["navn"])) >= 3 and (_norm(l["navn"]) in n or n in _norm(l["navn"]))]
     kandidater.sort(key=lambda l: (not l.get("aktiv"), -len(_norm(l["navn"]))))
     return kandidater[0]["nr"] if kandidater else None
+
+
+def _liste(tekst: str) -> list[str]:
+    return [x.strip().lower() for x in re.split(r"[,;\n]", tekst or "") if x.strip()]
+
+
+def pdf_tekst(data: bytes, sider: int = 2) -> str:
+    """Teksten på de første sider (tom for billed-PDF'er). Gratis, bruges kun til filteret."""
+    try:
+        import io
+        import pdfplumber
+        with pdfplumber.open(io.BytesIO(data)) as pdf:
+            return "\n".join((s.extract_text() or "") for s in pdf.pages[:sider])
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def match_filter(regler: list[dict], afsender: str, tekst: str) -> int | None:
+    """Første leverandør, hvis afsenderadresse (eller @domæne) passer, eller hvis et kendetegn står i
+    emne/filnavn/PDF-tekst. regler: [{'levnr', 'adresser', 'kendetegn'}]."""
+    afs = (afsender or "").strip().lower()
+    t = _norm(tekst)
+    for r in regler:
+        for a in _liste(r["adresser"]):
+            if afs and (afs == a or (a.startswith("@") and afs.endswith(a))):
+                return r["levnr"]
+    for r in regler:
+        for k in _liste(r["kendetegn"]):
+            if len(_norm(k)) >= 3 and _norm(k) in t:
+                return r["levnr"]
+    return None
 
 
 def dato_iso(tekst: str) -> str:
@@ -96,7 +129,7 @@ class FakturaIndbakke:
     # ---------- data ----------
     def liste(self, vis_alle: bool = False) -> list[dict]:
         with self.db.forbindelse() as c:
-            sql = "SELECT * FROM faktura" + ("" if vis_alle else " WHERE status NOT IN ('slettet','indlaest')")
+            sql = "SELECT * FROM faktura" + ("" if vis_alle else " WHERE status NOT IN ('slettet','indlaest','ukendt')")
             return [dict(r) for r in c.execute(sql + " ORDER BY modtaget DESC LIMIT 200")]
 
     def hent(self, fid: int) -> dict | None:
@@ -107,6 +140,10 @@ class FakturaIndbakke:
     def pdf(self, fid: int) -> bytes | None:
         sti = self.mappe / f"{fid}.pdf"
         return sti.read_bytes() if sti.exists() else None
+
+    def ukendte(self) -> list[dict]:
+        with self.db.forbindelse() as c:
+            return [dict(r) for r in c.execute("SELECT * FROM faktura WHERE status='ukendt' ORDER BY modtaget DESC LIMIT 100")]
 
     def antal_venter(self) -> int:
         with self.db.forbindelse() as c:
@@ -145,6 +182,52 @@ class FakturaIndbakke:
         with self.db.forbindelse() as c:
             c.execute("UPDATE faktura SET besked=? WHERE noegle LIKE ?", (besked, mail_id + "/%"))
 
+    # ---------- filter: hvilke leverandører der må komme igennem ----------
+    @property
+    def filter_aktiv(self) -> bool:
+        return self.vm.indstilling("efaktura_filter", "1") == "1"
+
+    def regler(self) -> list[dict]:
+        with self.db.forbindelse() as c:
+            return [dict(r) for r in c.execute("SELECT * FROM efaktura ORDER BY levnr")]
+
+    def gem_regler(self, regler: dict[int, tuple[str, str]], filter_aktiv: bool) -> None:
+        """regler: levnr -> (adresser, kendetegn). Leverandører, der ikke er med, slås fra."""
+        with self.db.transaktion() as c:
+            c.execute("DELETE FROM efaktura")
+            for levnr, (adr, ken) in regler.items():
+                c.execute("INSERT INTO efaktura VALUES (?,?,?)", (levnr, ", ".join(_liste(adr)), ", ".join(_liste(ken))))
+        self.vm.gem_indstilling("efaktura_filter", "1" if filter_aktiv else "0")
+
+    def godkend_afsender(self, fid: int, levnr: int) -> None:
+        """Fra et ikke-godkendt bilag: leverandøren slås til, afsenderadressen tilføjes, og bilaget læses."""
+        fk = self.hent(fid)
+        if not fk:
+            raise Fejl("Bilaget findes ikke.")
+        with self.db.forbindelse() as c:
+            r = c.execute("SELECT * FROM efaktura WHERE levnr=?", (levnr,)).fetchone()
+            adr = _liste(r["adresser"]) if r else []
+            ken = r["kendetegn"] if r else (self.vm.leverandoer(levnr) or {}).get("navn", "")
+            if fk["afsender"] and fk["afsender"].lower() not in adr:
+                adr.append(fk["afsender"].lower())
+            c.execute("INSERT INTO efaktura VALUES (?,?,?) ON CONFLICT(levnr) DO UPDATE SET adresser=excluded.adresser",
+                      (levnr, ", ".join(adr), ken))
+            c.execute("UPDATE faktura SET levnr=? WHERE id=?", (levnr, fid))
+        self.laes_igen(fid)
+
+    def _filtrer(self, fid: int, afsender: str, emne: str, filnavn: str, data: bytes) -> bool:
+        """True hvis bilaget må læses af AI. Ellers markeres det 'ukendt' og koster intet."""
+        if not self.filter_aktiv:
+            return True
+        levnr = match_filter(self.regler(), afsender, f"{emne}\n{filnavn}\n{pdf_tekst(data)}")
+        with self.db.forbindelse() as c:
+            if levnr:
+                c.execute("UPDATE faktura SET levnr=? WHERE id=?", (levnr, fid))
+            else:
+                c.execute("UPDATE faktura SET status='ukendt', besked='Afsenderen er ikke valgt under Opsætning. "
+                          "Bilaget er ikke læst.' WHERE id=?", (fid,))
+        return bool(levnr)
+
     # ---------- hent fra postkassen ----------
     def tilfoej(self, noegle: str, modtaget: str, afsender: str, emne: str, filnavn: str, data: bytes) -> int | None:
         with self.db.forbindelse() as c:
@@ -172,11 +255,16 @@ class FakturaIndbakke:
         except PostkasseFejl as e:
             self.vm.gem_indstilling("indbakke_status", f"Fejl: {e}")
             return str(e)
-        nye_id = [fid for b in reversed(nye) if (fid := self.tilfoej(b.noegle, b.modtaget, b.afsender, b.emne,
-                                                                     b.filnavn, b.data))]
-        for fid in nye_id:
-            self.laes(fid)
-        status = f"Tjekket {datetime.now():%d-%m-%Y %H:%M}: {len(nye_id)} nye bilag."
+        nye_id, laest = [], 0
+        for b in reversed(nye):
+            fid = self.tilfoej(b.noegle, b.modtaget, b.afsender, b.emne, b.filnavn, b.data)
+            if fid:
+                nye_id.append(fid)
+                if self._filtrer(fid, b.afsender, b.emne, b.filnavn, b.data):
+                    self.laes(fid)
+                    laest += 1
+        status = f"Tjekket {datetime.now():%d-%m-%Y %H:%M}: {len(nye_id)} nye bilag" + \
+            (f", {laest} læst, {len(nye_id) - laest} fra ikke godkendte afsendere." if len(nye_id) - laest else ".")
         self.vm.gem_indstilling("indbakke_status", status)
         return status
 
@@ -191,7 +279,7 @@ class FakturaIndbakke:
                 c.execute("UPDATE faktura SET status='fejl', besked=? WHERE id=?", (str(e), fid))
             return
         fk = self.hent(fid)
-        levnr = self._husket().get("@" + (fk["afsender"] or "").lower()) or \
+        levnr = fk["levnr"] or self._husket().get("@" + (fk["afsender"] or "").lower()) or \
             find_leverandoer(f.leverandoer, self.vm.leverandoerer(), self._husket())
         with self.db.forbindelse() as c:
             c.execute("UPDATE faktura SET status='laest', dokumenttype=?, leverandoer=?, levnr=?, fakturanr=?, dato=?, "
@@ -202,7 +290,7 @@ class FakturaIndbakke:
 
     def laes_igen(self, fid: int) -> None:
         with self.db.forbindelse() as c:
-            c.execute("UPDATE faktura SET status='ny', besked='' WHERE id=? AND status IN ('ny','laest','fejl')", (fid,))
+            c.execute("UPDATE faktura SET status='ny', besked='' WHERE id=? AND status IN ('ny','laest','fejl','ukendt')", (fid,))
         self.laes(fid)
 
     # ---------- godkendelse ----------
@@ -236,5 +324,5 @@ class FakturaIndbakke:
     def fortryd(self, fid: int) -> None:
         """En slettet faktura tilbage i listen (mailen bliver i Behandlet)."""
         with self.db.forbindelse() as c:
-            c.execute("UPDATE faktura SET status=CASE WHEN data='' THEN 'ny' ELSE 'laest' END, behandlet=NULL, "
+            c.execute("UPDATE faktura SET status=CASE WHEN data='' THEN 'ukendt' ELSE 'laest' END, behandlet=NULL, "
                       "behandlet_af=NULL WHERE id=? AND status='slettet'", (fid,))

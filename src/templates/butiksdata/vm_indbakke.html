@@ -6,7 +6,9 @@
 {% if not klar %}<p class="besked advarsel">Microsoft 365 er ikke sat op i .env (GRAPH_*).</p>{% endif %}
 {% if not har_ai %}<p class="besked advarsel">Der er ingen AI-nøgle (ANTHROPIC_API_KEY), så bilagene bliver hentet, men ikke læst.</p>{% endif %}
 {% if status %}<p class="lille">{{ status }}</p>{% endif %}
+{% if filter_aktiv and not antal_regler %}<p class="besked advarsel">Der er ikke valgt nogen leverandører, så intet bliver læst. Gå til <a href="/butiksdata/varemodtagelse/indbakke/opsaetning">Opsætning</a>.</p>{% endif %}
 <form method="post" action="/butiksdata/varemodtagelse/indbakke/tjek" class="linje"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer">Tjek postkassen nu</button>
+<a class="lille" href="/butiksdata/varemodtagelse/indbakke/opsaetning">Opsætning: vælg leverandører</a>
 <a class="lille" href="/butiksdata/varemodtagelse/indbakke{{ '' if alle else '?alle=1' }}">{{ 'Skjul behandlede' if alle else 'Vis også indlæste og slettede' }}</a></form></div>
 <div class="kort">{% if fakturaer %}<div class="tabelboks"><table><tr><th>Modtaget</th><th>Type</th><th>Leverandør</th><th>Fakturanr.</th><th>Dato</th><th class="tal">Stk.</th><th>Status</th><th>Fil</th></tr>
 {% for f in fakturaer %}<tr><td><a href="/butiksdata/varemodtagelse/indbakke/{{ f.id }}">{{ f.modtaget|tid }}</a><br><span class="lille">{{ f.afsender }}</span></td>
@@ -16,4 +18,9 @@
 <td><span class="maerke {{ 'aktiv' if f.status == 'indlaest' else 'afventer' }}">{{ fstatus[f.status] }}</span></td>
 <td><a class="lille" href="/butiksdata/varemodtagelse/indbakke/{{ f.id }}/pdf" target="_blank" rel="noopener">{{ f.filnavn }}</a></td></tr>{% endfor %}</table></div>
 {% else %}<p class="lille">Ingen bilag{{ '' if alle else ', der venter' }}.</p>{% endif %}</div>
+{% if ukendte %}<div class="kort"><h2>Ikke godkendte afsendere ({{ ukendte|length }})</h2>
+<p class="lille">Disse bilag er ikke læst og har ikke kostet noget. Åbn et bilag for at godkende afsenderen eller slette det.</p>
+<div class="tabelboks"><table><tr><th>Modtaget</th><th>Afsender</th><th>Emne</th><th>Fil</th></tr>
+{% for f in ukendte %}<tr><td><a href="/butiksdata/varemodtagelse/indbakke/{{ f.id }}">{{ f.modtaget|tid }}</a></td><td>{{ f.afsender }}</td><td>{{ f.emne }}</td>
+<td><a class="lille" href="/butiksdata/varemodtagelse/indbakke/{{ f.id }}/pdf" target="_blank" rel="noopener">{{ f.filnavn }}</a></td></tr>{% endfor %}</table></div></div>{% endif %}
 {% endblock %}

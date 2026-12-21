@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.butiksdata import faktura_ai
-from src.butiksdata.faktura_indbakke import FakturaIndbakke, dato_iso, find_leverandoer
+from src.butiksdata.faktura_indbakke import FakturaIndbakke, dato_iso, find_leverandoer, match_filter
 from src.butiksdata.varemodtagelse import Fejl, Varemodtagelser
 from src.config import hent_indstillinger
 from src.integrationer.postkasse import Postkasse, PostkasseFejl
@@ -76,6 +76,7 @@ def opsaet(ind, graph, svar_fra_ai):
     vm.gem_liste("sortiment", [(4, "us str. XS-XXL")])
     pk = Postkasse("t", "c", "s", "info@livogstiil.dk", "Faktura", klient=httpx.Client(transport=httpx.MockTransport(graph)))
     ib = FakturaIndbakke(vm, ind.data_dir, pk, "sk-ant-test")
+    ib.gem_regler({}, filter_aktiv=False)  # filteret testes for sig
     kø = list(svar_fra_ai)
     faktura_ai_laes = lambda pdf, n, vg, so: faktura_ai.tilpas(kø.pop(0), {212}, {4})  # noqa: E731
     return vm, ib, faktura_ai_laes
@@ -147,3 +148,42 @@ def test_siderne(ind, monkeypatch):
             "csrf": csrf(r.text), "levnr": "67", "fakturanr": "20556686", "dato": "2026-12-03", "maskine": "Back office Kontor"})
         assert "Fakturaen er indlæst" in r.text and "b.young · 20556686" in r.text
         assert ib.hent(fid)["behandlet_af"] == "Ansat"
+        vm.saet_aktiv(67, True)
+        r = c.get("/butiksdata/varemodtagelse/indbakke/opsaetning")
+        assert "b.young" in r.text and "Continue" not in r.text  # kun aktive leverandører
+        r = c.post("/butiksdata/varemodtagelse/indbakke/opsaetning", data={
+            "csrf": csrf(r.text), "filter": "1", "modtag_67": "1", "adresser_67": "faktura@dkcompany.dk; @dk.dk",
+            "kendetegn_67": "b.young"})
+        assert "1 leverandør(er)" in r.text and ib.filter_aktiv
+        assert ib.regler() == [{"levnr": 67, "adresser": "faktura@dkcompany.dk, @dk.dk", "kendetegn": "b.young"}]
+
+
+def test_match_filter():
+    regler = [{"levnr": 67, "adresser": "faktura@dkcompany.dk, @bestseller.com", "kendetegn": "DK Company, 25788420"},
+              {"levnr": 3, "adresser": "", "kendetegn": "Continue"}]
+    assert match_filter(regler, "Faktura@DKCompany.dk", "") == 67
+    assert match_filter(regler, "noreply@bestseller.com", "") == 67
+    assert match_filter(regler, "betaling@corpay.com", "Faktura 39103 fra CONTINUE ApS") == 3
+    assert match_filter(regler, "betaling@corpay.com", "CVR 25 78 84 20") == 67  # mellemrum ignoreres
+    assert match_filter(regler, "nyhed@shop.dk", "Nyhedsbrev december") is None
+
+
+def test_filter_springer_ukendte_over(ind, monkeypatch):
+    g = FalskGraph([mail("M1", "faktura@dkcompany.dk", "f1.pdf"), mail("M2", "nyhed@shop.dk", "tilbud.pdf")])
+    vm, ib, laes = opsaet(ind, g, [svar()])
+    kald = []
+    monkeypatch.setattr(faktura_ai, "laes", lambda *a: kald.append(1) or laes(*a))
+    ib.gem_regler({67: ("faktura@dkcompany.dk", "b.young")}, filter_aktiv=True)
+    assert "1 læst, 1 fra ikke godkendte" in ib.hent_nye()
+    assert len(kald) == 1  # kun den godkendte afsender koster et AI-kald
+    (f1,) = ib.liste()
+    assert f1["afsender"] == "faktura@dkcompany.dk" and f1["levnr"] == 67 and f1["status"] == "laest"
+    (u,) = ib.ukendte()
+    assert u["afsender"] == "nyhed@shop.dk" and u["data"] == ""
+    # godkend afsenderen fra bilaget: adressen huskes og bilaget læses
+    monkeypatch.setattr(faktura_ai, "laes", lambda *a: faktura_ai.tilpas(svar(lev="Continue", nr="9"), {212}, {4}))
+    ib.godkend_afsender(u["id"], 3)
+    assert ib.hent(u["id"])["status"] == "laest" and ib.hent(u["id"])["levnr"] == 3
+    assert {r["levnr"]: r["adresser"] for r in ib.regler()}[3] == "nyhed@shop.dk"
+    ib.slet(u["id"], "test")
+    assert g.flyttet[-1] == ("M2", "B1")

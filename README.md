@@ -124,6 +124,9 @@ AI'en læser dem (faktura/kreditnota/andet, leverandør, varer), og de venter un
 **Indlæs** laver en varemodtagelse (kun fakturaer), **Slet** fjerner bilaget. Når alle PDF'er i en mail er behandlet,
 flyttes mailen til `Faktura/Behandlet`. Leverandøren huskes pr. afsenderadresse. Kræver applikationstilladelsen
 `Mail.ReadWrite` med admin-samtykke på app-registreringen (begræns den helst til info@ med en Exchange-politik).
+Under *Faktura-indbakke → Opsætning* vælges de leverandører, hvis fakturaer skal læses (afsenderadresse eller
+`@domæne`, eller kendetegn som navn/CVR i emne, filnavn eller PDF-tekst). Andre bilag læses ikke af AI'en (koster
+intet) og ligger under "Ikke godkendte afsendere", hvor de kan godkendes for en leverandør eller slettes.
 
 ## GDPR
 
