@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block titel %}Billeder · Liv og Stiil{% endblock %}
+{% block indhold %}<div class="kort"><h1>Billeder</h1>
+<p>Her skifter du billederne på forsiden og på områdernes forsider. Vælg et billede fra computeren eller telefonen. Det bliver skaleret ned og vist med det samme.</p>
+<div class="billede-pladser">
+{% for p in pladser %}<div class="billede-plads">
+<h2>{{ p.navn }}</h2><p class="lille">{{ p.tekst }}{% if not p.eget %} Viser standardbilledet.{% endif %}</p>
+<img src="{{ p.url }}" alt="Billedet til {{ p.navn }}">
+<form method="post" action="/indstillinger/billeder/{{ p.slot }}" enctype="multipart/form-data" class="linje">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="file" name="billede" accept="image/*" required><button>Skift billede</button></form>
+{% if p.eget %}<form method="post" action="/indstillinger/billeder/{{ p.slot }}/nulstil"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer lille-knap">Brug standardbilledet</button></form>{% endif %}
+</div>{% endfor %}
+</div></div>{% endblock %}

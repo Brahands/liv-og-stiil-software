@@ -9,8 +9,15 @@ OMRAADER = [
     {
         "noegle": "liv-og-stiil", "navn": "Liv og Stiil",
         "tekst": "Det fælles fundament: brugere, varer, kunder og indstillinger.",
-        "start": "/brugere", "roller": ("ejer",), "stier": ("/brugere",),
-        "menu": [("Brugere", "/brugere")],
+        "start": "/liv-og-stiil", "roller": ("ejer",), "stier": ("/liv-og-stiil", "/brugere", "/indstillinger"),
+        "menu": [("Brugere", "/brugere"), ("Billeder", "/indstillinger/billeder")],
+        "undersider": [
+            {"navn": "Brugere", "tekst": "Opret brugere, og bestem hvad de har adgang til.", "href": "/brugere"},
+            {"navn": "Billeder", "tekst": "Skift billederne på forsiden og på områdernes forsider.",
+             "href": "/indstillinger/billeder"},
+            {"navn": "Integrationer", "tekst": "API-adgange til e-conomic, SUMOshop, DDD, Meta og sms.",
+             "href": None},
+        ],
     },
     {
         "noegle": "sociale-medier", "navn": "Sociale medier",
@@ -67,6 +74,20 @@ def aktuelt(sti: str) -> dict | None:
         if any(sti == s or sti.startswith(s + "/") for s in o["stier"]):
             return o
     return None
+
+
+def tilbage(sti: str) -> str | None:
+    """Ét skridt op: fra en underside til menupunktet over den, derfra til områdets forside,
+    og fra områdets forside til velkomstsiden. None på velkomstsiden."""
+    if sti in ("/", ""):
+        return None
+    o = aktuelt(sti)
+    if not o:
+        return "/"
+    menu = [h for _, h in o["menu"] if sti != h and sti.startswith(h + "/")]
+    if menu:
+        return max(menu, key=len)
+    return o["start"] if o.get("start") and sti != o["start"] else "/"
 
 
 def menupunkt_valgt(sti: str, href: str, menu: list) -> bool:

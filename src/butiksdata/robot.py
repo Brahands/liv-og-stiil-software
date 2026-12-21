@@ -47,6 +47,7 @@ class DddRobot:
         self.synlig = synlig
         self.bruger = bruger    # DDD-bruger til brugerlogin (DDD_BRUGER i .env)
         self.kode = kode        # DDD_KODE i .env; Brian skriver den selv, den vises og logges aldrig
+        self.logget_af = True
 
     # ---------- browser ----------
     def _browser(self, p):
@@ -116,6 +117,24 @@ class DddRobot:
             return
         raise RobotFejl("DDD's menu kom frem uden menupunkter. Har DDD ændret siden?")
 
+    def _log_af(self, page) -> bool:
+        """Log af i DDD med knappen "Logout". Ellers hænger brugeren i DDD i op til 15 minutter,
+        og ingen kan logge ind med den imens. Returnerer True, hvis der blev logget af."""
+        for forsoeg in range(2):
+            try:
+                for f in page.frames:
+                    ud = self._foerste_synlige(f.get_by_text("Logout", exact=True))
+                    if ud:
+                        ud.click()
+                        page.wait_for_timeout(3000)
+                        log.info("DDD: logget af")
+                        return True
+            except Exception:  # noqa: BLE001  log af må aldrig skjule den egentlige fejl
+                log.warning("DDD: fejl under log af", exc_info=True)
+            page.wait_for_timeout(2000)
+        log.warning("DDD: fandt ikke Logout-knappen; brugeren kan hænge i DDD i op til 15 minutter")
+        return False
+
     @staticmethod
     def _foerste_synlige(locator):
         for i in range(locator.count()):
@@ -130,12 +149,25 @@ class DddRobot:
     def _vaelg_menu(self, page, tekst: str, gruppe: str = "Udskrifter") -> None:
         """Klikker et menupunkt med rigtige museklik. (Et klik via JavaScript fik DDD til at kræve
         nyt master-login.) DDD's menu kan være klappet sammen: så åbnes menupanelet og gruppen først."""
-        menu = self._ramme(page, "Menubar", "a")
+        # Menu-rammen genindlæses efter login; vent op til 20 sekunder på, at menupunktet er der
+        slut = time.time() + 20
+        menu = links = None
+        while time.time() < slut:
+            menu = self._ramme(page, "Menubar", "a", sekunder=5)
+            if menu is not None:
+                try:
+                    links = menu.locator("a", has_text=tekst)
+                    if links.count() > 0:
+                        break
+                except Exception:  # noqa: BLE001  rammen blev skiftet ud undervejs
+                    pass
+            links = None
+            page.wait_for_timeout(1000)
         if menu is None:
             raise RobotFejl("DDD's menu kom ikke frem.")
-        links = menu.locator("a", has_text=tekst)
-        if links.count() == 0:
-            raise RobotFejl(f"Menupunktet '{tekst}' findes ikke i DDD-portalen. Har DDD ændret menuen?")
+        if links is None:
+            raise RobotFejl(f"Menupunktet '{tekst}' kom ikke frem i DDD-menuen inden for 20 sekunder. "
+                            f"Robotten prøver igen ved næste kørsel.")
         def menufanen():  # "MENU"-fanen; kun hvis panelet er lukket (ellers lukker klikket det)
             if self._foerste_synlige(menu.get_by_text(gruppe, exact=True)):
                 return menu.locator("a.findes-ikke")
@@ -208,12 +240,15 @@ class DddRobot:
             ctx = self._browser(p)
             try:
                 page = ctx.pages[0] if ctx.pages else ctx.new_page()
-                self._aabn_portal(page)
-                for h in handlinger:
-                    h(self, page)
-                slut = time.time() + max_sekunder
-                while time.time() < slut and not faerdig():
-                    page.wait_for_timeout(3000)
+                try:
+                    self._aabn_portal(page)
+                    for h in handlinger:
+                        h(self, page)
+                    slut = time.time() + max_sekunder
+                    while time.time() < slut and not faerdig():
+                        page.wait_for_timeout(3000)
+                finally:
+                    self.logget_af = self._log_af(page)
             finally:
                 ctx.close()
 

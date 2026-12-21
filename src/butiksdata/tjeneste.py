@@ -68,8 +68,10 @@ class DddHentning:
     def hent(self, datoer: list[date] | None = None, i_dag: date | None = None) -> str:
         """Bestiller de manglende dage i DDD. Returnerer en kort tekst til siden/loggen."""
         i_dag = i_dag or datetime.now(DK).date()
+        if self._pause():
+            return "Robotten holder pause i op til 20 minutter, fordi den sidst ikke kunne logge af i DDD."
         if not self.laas.acquire(timeout=1):
-            return "Robotten kører allerede."
+            return "Robotten kører allerede. Prøv igen om et par minutter."
         try:
             self.bd.scan_saclient()  # tag først det, der allerede ligger
             datoer = datoer if datoer is not None else self.bd.manglende(i_dag)
@@ -86,6 +88,7 @@ class DddHentning:
 
             try:
                 hentet = self.robot.bestil_finansrapporter(datoer, modtaget)
+                self._tjek_log_af()
             except LoginKraevet as e:
                 self.bd.gem_indstilling("login_mangler", "1")
                 self._fejl(str(e), "login")
@@ -106,7 +109,13 @@ class DddHentning:
         finally:
             self.laas.release()
 
+    def _tjek_log_af(self) -> None:
+        if getattr(self.robot, "logget_af", True) is False:
+            self.bd.gem_indstilling("pause_til", (datetime.now(DK) + timedelta(minutes=20)).isoformat())
+            self.bd.log("robot", "fejl", "Robotten kunne ikke logge af i DDD. Brugeren kan være låst i op til 15 minutter.")
+
     def _fejl(self, besked: str, status: str) -> None:
+        self._tjek_log_af()
         self.bd.log("robot", status, besked)
         self.bd.gem_indstilling("sidste_fejl", f"{nu_iso()}|{besked}")
         i_dag = datetime.now(DK).date().isoformat()
@@ -133,11 +142,17 @@ class DddHentning:
                 ud.append(d)
         return ud
 
+    def _pause(self) -> bool:
+        """Efter et mislykket log af venter robotten 20 minutter, så DDD-brugeren ikke låses igen og igen."""
+        til = self.bd.indstilling("pause_til")
+        return bool(til) and datetime.now(DK) < datetime.fromisoformat(til)
+
     def _session(self, handlinger: list, faerdig, max_sekunder: int) -> bool:
-        if not self.laas.acquire(timeout=1):
+        if self._pause() or not self.laas.acquire(timeout=1):
             return False
         try:
             self.robot.session(handlinger, faerdig, max_sekunder)
+            self._tjek_log_af()
             self.bd.gem_indstilling("login_mangler", "0")
             return True
         except LoginKraevet as e:
@@ -182,6 +197,8 @@ class DddHentning:
             log.exception("Scan af SaClient fejlede")
         if not self.robot_til:
             return
+        if self.bd.indstilling("login_mangler") == "1":
+            return  # ingen automatiske loginforsøg, før nogen har trykket "Hent manglende nu" (undgår låst bruger)
         if (n := self.bd.udloeb_gamle(timer=3)):
             self.bd.log("robot", "fejl", f"{n} artikelrapport(er) kom ikke frem inden for 3 timer. De bestilles igen.")
         i_dag = nu.date()

@@ -169,17 +169,23 @@ def test_tidsplan_og_advarsel(ind, mapper):
     h.tik(datetime(2026, 12, 21, 7, 0, tzinfo=DK))
     assert robot.bestilt == []  # robotten er slået fra
     h.saet_robot(True)
+    h.bd.gem_indstilling("sidste_historik", datetime(2026, 12, 21, 4, 0, tzinfo=DK).isoformat())
     h.tik(datetime(2026, 12, 21, 5, 0, tzinfo=DK))
     assert h.bd.indstilling("forsoeg_2026-12-21") == ""  # før klokken 06:15
     h.tik(datetime(2026, 12, 21, 6, 20, tzinfo=DK))
     assert h.status()["login_mangler"] and h.bd.indstilling("forsoeg_2026-12-21") == "1"
-    h.tik(datetime(2026, 12, 21, 6, 40, tzinfo=DK))
-    assert h.bd.indstilling("forsoeg_2026-12-21") == "1"  # venter en time før næste forsøg
+    h.tik(datetime(2026, 12, 21, 7, 40, tzinfo=DK))
+    h.tik(datetime(2026, 12, 21, 9, 40, tzinfo=DK))
+    assert h.bd.indstilling("forsoeg_2026-12-21") == "1"  # ingen nye automatiske loginforsøg efter login-fejl
+    assert h.bd.indstilling("sidste_historik").startswith("2026-12-21T04")  # heller ikke historik
     with h.afsender.db.forbindelse() as c:
         mails = c.execute("SELECT * FROM udbakke").fetchall()
     assert len(mails) == 1 and mails[0]["modtager"] == "ejer@example.com"
     robot.fejl = None
     h.bd.manglende = lambda i_dag: [date(2026, 12, 19)]  # den dag, testfilen har
+    assert h.hent().startswith("Hentet")  # Brian trykker "Hent manglende nu"; så må robotten igen selv
+    h.bd.gem_indstilling("koert_dato", "")
+    h.bd.gem_indstilling("sidste_forsoeg", "")
     h.tik(datetime(2026, 12, 21, 7, 45, tzinfo=DK))
     assert robot.bestilt and h.bd.indstilling("koert_dato") == "2026-12-21" and not h.status()["login_mangler"]
     assert robot.artikler == [(date(2026, 12, 1), date(2026, 12, 20))]  # måned til og med i går
@@ -264,3 +270,14 @@ def test_siden(ind, mapper):
         assert "Daglige salgstal" in r2.text and "26.742,00" in r2.text and "lør 19-12-2026" in r2.text
         r = c.get("/butiksdata/rapporter")
         assert "331.478 kr" in r.text and "venter" in r.text and "Mangler endnu (" in r.text
+
+
+def test_pause_naar_log_af_fejler(ind, mapper):
+    sa, kb = mapper
+    robot = FalskRobot(sa)
+    robot.logget_af = False
+    h = DddHentning(ind, robot=robot)
+    assert h.hent(datoer=[date(2026, 12, 19)]).startswith("Hentet")
+    assert any("logge af" in k["besked"] for k in h.bd.koersler(3))
+    assert "pause" in h.hent(datoer=[date(2026, 12, 19)])  # ingen nyt login, mens DDD-brugeren kan være låst
+    assert robot.bestilt == [date(2026, 12, 19)]
