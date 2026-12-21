@@ -64,6 +64,8 @@ class Indstillinger:
     ddd_bruger: str
     ddd_kode: str
     anthropic_noegle: str = ""
+    faktura_postkasse: str = ""
+    faktura_mappe: str = "Faktura"
 
 
 def hent_indstillinger() -> Indstillinger:
@@ -94,4 +96,6 @@ def hent_indstillinger() -> Indstillinger:
         ddd_bruger=e("DDD_BRUGER", ""),
         ddd_kode=e("DDD_KODE", ""),
         anthropic_noegle=e("ANTHROPIC_API_KEY", ""),
+        faktura_postkasse=e("FAKTURA_POSTKASSE", e("MAIL_FRA", "info@livogstiil.dk")),
+        faktura_mappe=e("FAKTURA_MAPPE", "Faktura"),
     )

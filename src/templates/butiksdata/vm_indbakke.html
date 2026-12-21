@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block titel %}Faktura-indbakke · Varemodtagelse{% endblock %}
+{% block indhold %}
+<div class="undermenu"><a href="/butiksdata/varemodtagelse">Modtagelser</a><a href="/butiksdata/varemodtagelse/indbakke" class="valgt">Faktura-indbakke</a><a href="/butiksdata/varemodtagelse/leverandoerer">Leverandører</a></div>
+<div class="kort"><h1>Faktura-indbakke</h1>
+<p>Fakturaer og kreditnotaer, der videresendes til <b>{{ postkasse }}</b> i mappen <b>{{ mappe }}</b>, hentes hvert 10. minut og læses af AI. Du godkender hver enkelt: <b>Indlæs</b> laver en varemodtagelse, <b>Slet</b> fjerner bilaget (fx kreditnota på defekte varer). Behandlede mails flyttes til {{ mappe }}/Behandlet.</p>
+{% if not klar %}<p class="besked advarsel">Microsoft 365 er ikke sat op i .env (GRAPH_*).</p>{% endif %}
+{% if not har_ai %}<p class="besked advarsel">Der er ingen AI-nøgle (ANTHROPIC_API_KEY), så bilagene bliver hentet, men ikke læst.</p>{% endif %}
+{% if status %}<p class="lille">{{ status }}</p>{% endif %}
+<form method="post" action="/butiksdata/varemodtagelse/indbakke/tjek" class="linje"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer">Tjek postkassen nu</button>
+<a class="lille" href="/butiksdata/varemodtagelse/indbakke{{ '' if alle else '?alle=1' }}">{{ 'Skjul behandlede' if alle else 'Vis også indlæste og slettede' }}</a></form></div>
+<div class="kort">{% if fakturaer %}<div class="tabelboks"><table><tr><th>Modtaget</th><th>Type</th><th>Leverandør</th><th>Fakturanr.</th><th>Dato</th><th class="tal">Stk.</th><th>Status</th><th>Fil</th></tr>
+{% for f in fakturaer %}<tr><td><a href="/butiksdata/varemodtagelse/indbakke/{{ f.id }}">{{ f.modtaget|tid }}</a><br><span class="lille">{{ f.afsender }}</span></td>
+<td>{{ {'faktura': 'Faktura', 'kreditnota': 'Kreditnota', 'andet': 'Andet'}.get(f.dokumenttype, '') }}</td>
+<td>{{ lev.get(f.levnr) or f.leverandoer }}{% if f.leverandoer and not f.levnr %}<br><span class="lille">ikke koblet til DDD</span>{% endif %}</td>
+<td>{{ f.fakturanr }}</td><td>{{ f.dato|dkdato if f.dato else '' }}</td><td class="tal">{{ f.stk or '' }}</td>
+<td><span class="maerke {{ 'aktiv' if f.status == 'indlaest' else 'afventer' }}">{{ fstatus[f.status] }}</span></td>
+<td><a class="lille" href="/butiksdata/varemodtagelse/indbakke/{{ f.id }}/pdf" target="_blank" rel="noopener">{{ f.filnavn }}</a></td></tr>{% endfor %}</table></div>
+{% else %}<p class="lille">Ingen bilag{{ '' if alle else ', der venter' }}.</p>{% endif %}</div>
+{% endblock %}

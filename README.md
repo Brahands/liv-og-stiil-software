@@ -95,6 +95,13 @@ vejl. udsalgspris og lægger dem som linjer mærket "tjek". Mangler udsalgsprise
 faktor 250). Varegruppen tages fra det, appen har lært af jer, ellers AI'ens forslag (huskes ikke). Fragt og
 andet usikkert vises som advarsler. Intet sendes til DDD, før man trykker Send. PDF'en gemmes i `data/fakturaer`.
 
+**Faktura-indbakke**: betalingssystemet videresender fakturaer og kreditnotaer til info@ (`FAKTURA_POSTKASSE`),
+og en regel i Outlook lægger dem i mappen `Faktura` (`FAKTURA_MAPPE`). Appen henter nye PDF'er hvert 10. minut,
+AI'en læser dem (faktura/kreditnota/andet, leverandør, varer), og de venter under *Faktura-indbakke*.
+**Indlæs** laver en varemodtagelse (kun fakturaer), **Slet** fjerner bilaget. Når alle PDF'er i en mail er behandlet,
+flyttes mailen til `Faktura/Behandlet`. Leverandøren huskes pr. afsenderadresse. Kræver applikationstilladelsen
+`Mail.ReadWrite` med admin-samtykke på app-registreringen (begræns den helst til info@ med en Exchange-politik).
+
 ## GDPR
 
 - Kunden giver selv samtykke: via QR-tilmelding med sms-kode, eller via et bekræftelseslink, når personalet opretter dem.
