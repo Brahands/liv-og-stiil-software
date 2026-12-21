@@ -24,6 +24,7 @@ fc /b "requirements.txt" ".venv\requirements.installed" >nul 2>&1 || (
   copy /y "requirements.txt" ".venv\requirements.installed" >nul
 )
 if not exist ".env" copy ".env.example" ".env" >nul
-echo Appen koerer paa http://localhost:8870  (luk vinduet for at stoppe)
+findstr /b /c:"MILJOE=test" .env >nul && (title Liv og Stiil TEST & echo TESTMILJOE: appen koerer paa http://localhost:8871) || (title Liv og Stiil & echo Appen koerer paa http://localhost:8870)
+echo Luk vinduet for at stoppe appen.
 ".venv\Scripts\python" -m src.app
 pause

@@ -159,3 +159,4 @@ table.rapport td,table.rapport th{padding:.45rem .4rem;font-size:.88rem}
 body.bred main{max-width:1320px}
 table.rapport th{letter-spacing:.06em;font-size:.66rem}
 table.rapport td:nth-child(2){min-width:12rem}
+.testbaand{background:#b3261e;color:#fff;text-align:center;font-size:.78rem;letter-spacing:.14em;text-transform:uppercase;padding:.35rem .6rem;position:sticky;top:0;z-index:50}

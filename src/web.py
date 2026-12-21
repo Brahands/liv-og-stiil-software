@@ -14,7 +14,29 @@ skabeloner.env.globals["aktuelt_omraade"] = omraader.aktuelt
 skabeloner.env.globals["menupunkt_valgt"] = omraader.menupunkt_valgt
 skabeloner.env.globals["tilbage"] = omraader.tilbage
 skabeloner.env.filters["dato"] = lambda v: dansk_tid(v, kun_dato=True)
+skabeloner.env.globals["version"] = lambda: version()
 skabeloner.env.filters["kr"] = lambda oere: f"{oere / 100:,.0f} kr".replace(",", ".")
+
+
+ROD = Path(__file__).resolve().parent.parent
+
+
+def version() -> str:
+    """Den kodeversion (git-commit), der kører. Vises i testbåndet, så man kan se, hvad der bliver udgivet."""
+    try:
+        head = (ROD / ".git" / "HEAD").read_text().strip()
+        if head.startswith("ref: "):
+            ref = head[5:]
+            fil = ROD / ".git" / ref
+            if fil.exists():
+                return fil.read_text().strip()[:7]
+            for linje in (ROD / ".git" / "packed-refs").read_text().splitlines():
+                if linje.endswith(" " + ref):
+                    return linje[:7]
+            return ""
+        return head[:7]
+    except OSError:
+        return ""
 
 
 def kr_med_oere(oere: int) -> str:
