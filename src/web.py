@@ -46,6 +46,7 @@ def kr_med_oere(oere: int) -> str:
 
 skabeloner.env.filters["kr2"] = kr_med_oere
 skabeloner.env.filters["kwh"] = lambda v: f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+skabeloner.env.filters["dkmaaned"] = lambda m: f"{m[5:7]}-{m[:4]}" if m else ""
 skabeloner.env.filters["dkdato"] = lambda d: d.strftime("%d-%m-%Y") if hasattr(d, "strftime") else (
     "-".join(reversed(str(d).split("-"))) if d else "")
 

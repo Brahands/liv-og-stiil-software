@@ -15,6 +15,7 @@ from .db import Database
 from .butiksdata import web as butiksdata_web
 from .butiksdata.tjeneste import DddHentning
 from .butiksdata import varemodtagelse_web
+from .rapporter import web as rapporter_web
 from .finans import web as finans_web
 from .finans.el import ElAfregninger
 from .liv_og_stiil import billeder, brugere
@@ -120,6 +121,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.include_router(finans_web.router)
     app.include_router(varemodtagelse_web.router)  # før /butiksdata, så stierne ikke blandes
     app.include_router(butiksdata_web.router)
+    app.include_router(rapporter_web.router)
     return app
 
 
