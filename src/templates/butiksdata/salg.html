@@ -17,6 +17,6 @@
 <tr class="sum"><td>I alt</td><td class="tal">{{ sum_i_aar|kr2 }}</td><td class="tal">{{ sum_sa|kr2 if sum_sa else '' }}</td><td class="tal">{{ sum_netto1|kr2 }}</td><td class="tal">{{ sum_ba|kr2 }}</td>
 <td class="tal">{{ "%.1f"|format(sum_ba / (sum_netto1 / 1.25) * 100)|replace(".", ",") if sum_netto1 > 0 else '' }}</td><td></td></tr>
 </table></div>
-<p class="lille">Netto 1 = varer, Netto 2 = varer + gavekort, begge inkl. moms. Bruttoavance er ekskl. moms; avance % er af netto 1 ekskl. moms. "Sidste år" er samme dato sidste år.</p>
+<p class="lille">Netto 1 = omsætning uden gavekort. Netto 2 = omsætning med gavekort og tilgodesedler. Begge er inkl. moms. Bruttoavance er ekskl. moms; avance % er af netto 1 ekskl. moms. "Sidste år" er samme dato sidste år.</p>
 {% else %}<p class="lille">Ingen tal for denne måned endnu.</p>{% endif %}</div>
 {% endblock %}
