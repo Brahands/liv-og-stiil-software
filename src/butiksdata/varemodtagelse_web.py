@@ -259,8 +259,45 @@ def indbakke(request: Request, alle: int = 0):
     from .faktura_indbakke import STATUS_TEKST as FS
     lev = {l["nr"]: l["navn"] for l in t.vm.leverandoerer()}
     return vis(request, "butiksdata/vm_indbakke.html", fakturaer=t.indbakke.liste(bool(alle)), alle=alle, lev=lev,
+               ukendte=t.indbakke.ukendte(), filter_aktiv=t.indbakke.filter_aktiv, antal_regler=len(t.indbakke.regler()),
                fstatus=FS, status=t.vm.indstilling("indbakke_status"), klar=t.indbakke.postkasse.klar,
                postkasse=t.indbakke.postkasse.postkasse, mappe=t.indbakke.postkasse.mappe, har_ai=bool(t.ai_noegle))
+
+
+@router.get("/indbakke/opsaetning")
+def indbakke_opsaetning(request: Request):
+    t = tj(request)
+    regler = {r["levnr"]: r for r in t.indbakke.regler()}
+    lev = [l for l in t.vm.leverandoerer() if l["aktiv"] or l["nr"] in regler]
+    return vis(request, "butiksdata/vm_indbakke_opsaetning.html", leverandoerer=lev, regler=regler,
+               filter_aktiv=t.indbakke.filter_aktiv)
+
+
+@router.post("/indbakke/opsaetning")
+async def indbakke_opsaetning_gem(request: Request):
+    form = await request.form()
+    regler = {}
+    for k in form.keys():
+        if k.startswith("modtag_"):
+            nr = int(k[7:])
+            regler[nr] = (str(form.get(f"adresser_{nr}") or ""), str(form.get(f"kendetegn_{nr}") or ""))
+    tj(request).indbakke.gem_regler(regler, form.get("filter") == "1")
+    besked(request, f"Opsætningen er gemt: {len(regler)} leverandør(er) sender fakturaer, der læses.")
+    return _tilbage(f"{STI}/indbakke/opsaetning")
+
+
+@router.post("/indbakke/{fid}/godkend")
+async def indbakke_godkend(request: Request, fid: int):
+    form = await request.form()
+    levnr = int(form.get("levnr") or 0)
+    t = tj(request)
+    if not t.vm.leverandoer(levnr):
+        besked(request, "Vælg en leverandør.", "fejl")
+        return _tilbage(f"{STI}/indbakke/{fid}")
+    t.vm.saet_aktiv(levnr, True)
+    threading.Thread(target=t.indbakke.godkend_afsender, args=(fid, levnr), daemon=True).start()
+    besked(request, "Afsenderen er godkendt for leverandøren, og bilaget læses nu. Opdatér siden om et minut.")
+    return _tilbage(f"{STI}/indbakke/{fid}")
 
 
 @router.post("/indbakke/tjek")

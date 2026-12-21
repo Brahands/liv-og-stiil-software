@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% block titel %}Opsætning · Faktura-indbakke{% endblock %}
+{% block indhold %}
+<div class="undermenu"><a href="/butiksdata/varemodtagelse">Modtagelser</a><a href="/butiksdata/varemodtagelse/indbakke" class="valgt">Faktura-indbakke</a><a href="/butiksdata/varemodtagelse/leverandoerer">Leverandører</a></div>
+<form class="kort" method="post" action="/butiksdata/varemodtagelse/indbakke/opsaetning"><input type="hidden" name="csrf" value="{{ csrf }}">
+<h1>Opsætning af faktura-indbakken</h1>
+<p>Vælg de leverandører, hvis fakturaer skal læses. Kun bilag fra dem bliver læst af AI'en, og det er kun dem, der koster noget. Alt andet lægges under "Ikke godkendte afsendere" uden at blive læst. Du kan godkende dem derfra med ét klik.</p>
+<p><label><input type="checkbox" name="filter" value="1" {{ 'checked' if filter_aktiv }}> Brug filteret (anbefales). Uden flueben læses alle PDF'er.</label></p>
+<p class="lille">Et bilag kommer igennem, hvis <b>afsenderadressen</b> passer (hel adresse, eller <code>@domæne.dk</code> for alle fra domænet), eller hvis et <b>kendetegn</b> står i mailens emne, filnavnet eller PDF'ens tekst (fx leverandørens navn eller CVR-nr.). Adskil flere med komma. Scannede PDF'er uden tekst kan kun genkendes på afsender, emne eller filnavn.</p>
+{% if leverandoerer %}<div class="tabelboks"><table><tr><th>Modtag</th><th>Leverandør</th><th>Afsenderadresser</th><th>Kendetegn</th></tr>
+{% for l in leverandoerer %}{% set r = regler.get(l.nr) %}<tr><td><input type="checkbox" name="modtag_{{ l.nr }}" value="1" {{ 'checked' if r }}></td><td>{{ l.navn }}</td>
+<td><input name="adresser_{{ l.nr }}" value="{{ r.adresser if r else '' }}" placeholder="faktura@leverandoer.dk"></td>
+<td><input name="kendetegn_{{ l.nr }}" value="{{ r.kendetegn if r else l.navn }}" placeholder="{{ l.navn }}"></td></tr>{% endfor %}</table></div>
+{% else %}<p class="besked advarsel">Der er ingen aktive leverandører. Vælg dem først under <a href="/butiksdata/varemodtagelse/leverandoerer">Leverandører</a>.</p>{% endif %}
+<p><button>Gem opsætning</button></p></form>
+{% endblock %}
