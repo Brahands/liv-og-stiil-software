@@ -61,6 +61,8 @@ class Indstillinger:
     saclient_mappe: Path | None
     ddd_chrome_profil: Path
     advarsel_mail: str
+    ddd_bruger: str
+    ddd_kode: str
 
 
 def hent_indstillinger() -> Indstillinger:
@@ -88,4 +90,6 @@ def hent_indstillinger() -> Indstillinger:
         saclient_mappe=_mappe(e("SACLIENT_MAPPE"), r"C:\SaClient"),
         ddd_chrome_profil=Path(e("DDD_CHROME_PROFIL", str(Path(e("DATA_DIR", str(ROD / "data"))) / "ddd-chrome"))),
         advarsel_mail=e("ADVARSEL_MAIL", ""),
+        ddd_bruger=e("DDD_BRUGER", ""),
+        ddd_kode=e("DDD_KODE", ""),
     )

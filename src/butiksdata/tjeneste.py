@@ -34,7 +34,8 @@ class DddHentning:
     def __init__(self, ind: Indstillinger, bd: Butiksdata | None = None, robot: DddRobot | None = None):
         self.ind = ind
         self.bd = bd or Butiksdata(ind.data_dir, ind.ddd_kassebilag, ind.saclient_mappe)
-        self.robot = robot or DddRobot(ind.ddd_chrome_profil, ind.ddd_butik_id)
+        self.robot = robot or DddRobot(ind.ddd_chrome_profil, ind.ddd_butik_id,
+                                       bruger=ind.ddd_bruger, kode=ind.ddd_kode)
         self.afsender = Afsender(ind, Database(ind.data_dir / "butiksdata.db", UDBAKKE_SKEMA))
         self.laas = threading.Lock()
 

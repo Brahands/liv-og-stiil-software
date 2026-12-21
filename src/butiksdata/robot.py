@@ -25,6 +25,7 @@ from typing import Callable
 log = logging.getLogger(__name__)
 
 PORTAL = "https://dddbackoffice.com/main_home.htm"
+LOGIN = "https://dddbackoffice.com/"  # main_home.htm er blank, hvis man ikke er logget ind
 
 # Robottens Chrome-profil kan kun være åben én gang: rapporter og varemodtagelse venter på hinanden.
 PROFIL_LAAS = threading.Lock()
@@ -39,17 +40,20 @@ class LoginKraevet(RobotFejl):
 
 
 class DddRobot:
-    def __init__(self, profil: Path, butik_id: str = "125001", synlig: bool = False):
+    def __init__(self, profil: Path, butik_id: str = "125001", synlig: bool = False,
+                 bruger: str = "", kode: str = ""):
         self.profil = profil
         self.butik_id = butik_id
         self.synlig = synlig
+        self.bruger = bruger    # DDD-bruger til brugerlogin (DDD_BRUGER i .env)
+        self.kode = kode        # DDD_KODE i .env; Brian skriver den selv, den vises og logges aldrig
 
     # ---------- browser ----------
     def _browser(self, p):
         self.profil.mkdir(parents=True, exist_ok=True)
         try:
             return p.chromium.launch_persistent_context(
-                str(self.profil), channel="chrome", headless=not self.synlig,
+                str(self.profil), channel="chrome", headless=not self.synlig, chromium_sandbox=True,
                 viewport={"width": 1400, "height": 900}, locale="da-DK")
         except Exception as e:  # noqa: BLE001
             raise RobotFejl(f"Kunne ikke starte Google Chrome: {e}") from e
@@ -69,25 +73,87 @@ class DddRobot:
             page.wait_for_timeout(500)
         return None
 
+    @staticmethod
+    def _er_logget_ind(menu) -> bool:
+        return menu.locator("a", has_text="Finansrapport").count() > 0
+
+    def _brugerlogin(self, page, menu) -> None:
+        """DDD's brugerlogin (vælg bruger + password) i menu-rammen. Kun med DDD_BRUGER og DDD_KODE i .env."""
+        if not (self.bruger and self.kode):
+            raise LoginKraevet("DDD beder om brugerlogin. Skriv DDD_BRUGER og DDD_KODE i .env på MSI'en "
+                               "(se README) og genstart appen.")
+        navne = [o.strip() for o in menu.locator('select[name="USER"] option').all_text_contents()]
+        if self.bruger not in navne:
+            raise LoginKraevet(f"DDD-brugeren '{self.bruger}' findes ikke i DDD's brugerliste. Ret DDD_BRUGER i .env.")
+        menu.select_option('select[name="USER"]', label=self.bruger)
+        menu.fill('input[name="PASSW"]', self.kode)
+        if menu.locator("#licenscheck").count() and not menu.is_checked("#licenscheck"):
+            menu.check("#licenscheck")
+        menu.click("#submitbutton")
+        slut = time.time() + 30
+        while time.time() < slut:
+            page.wait_for_timeout(1000)
+            m = self._ramme(page, "Menubar", "a", sekunder=5)
+            if m is not None and self._er_logget_ind(m):
+                log.info("DDD: brugerlogin som %s", self.bruger)
+                return
+        raise LoginKraevet("DDD afviste brugerloginet. Tjek DDD_BRUGER og DDD_KODE i .env.")
+
     def _aabn_portal(self, page) -> None:
-        page.goto(PORTAL, wait_until="load", timeout=60_000)
+        """Åbner DDD via forsiden, som husker maskinen (master-login). Kommer DDD's brugerlogin, logger
+        robotten ind med DDD_BRUGER/DDD_KODE. Beder DDD om master-login, stopper robotten."""
+        page.goto(LOGIN, wait_until="load", timeout=60_000)
         menu = self._ramme(page, "Menubar", "a", sekunder=25)
+        if menu is None:
+            page.goto(PORTAL, wait_until="load", timeout=60_000)
+            menu = self._ramme(page, "Menubar", "a", sekunder=15)
         if menu is None or any("LOGON" in f.url.upper() for f in page.frames):
-            raise LoginKraevet("DDD-portalen beder om login. Kør ddd_opsaet.bat på MSI'en og log ind igen.")
+            raise LoginKraevet("DDD-portalen beder om master-login. Kør ddd_opsaet.bat på MSI'en og log ind igen.")
+        if self._er_logget_ind(menu):
+            return
+        if menu.locator('input[name="PASSW"]').count():
+            self._brugerlogin(page, menu)
+            return
+        raise RobotFejl("DDD's menu kom frem uden menupunkter. Har DDD ændret siden?")
+
+    @staticmethod
+    def _foerste_synlige(locator):
+        for i in range(locator.count()):
+            el = locator.nth(i)
+            try:
+                if el.is_visible():
+                    return el
+            except Exception:  # noqa: BLE001
+                pass
+        return None
 
     def _vaelg_menu(self, page, tekst: str, gruppe: str = "Udskrifter") -> None:
-        """Klikker et menupunkt med et rigtigt museklik. (Et klik via JavaScript fik DDD til at kræve
-        nyt master-login.) Er menugruppen lukket, åbnes den først."""
+        """Klikker et menupunkt med rigtige museklik. (Et klik via JavaScript fik DDD til at kræve
+        nyt master-login.) DDD's menu kan være klappet sammen: så åbnes menupanelet og gruppen først."""
         menu = self._ramme(page, "Menubar", "a")
         if menu is None:
             raise RobotFejl("DDD's menu kom ikke frem.")
-        link = menu.locator("a", has_text=tekst).first
-        if menu.locator("a", has_text=tekst).count() == 0:
+        links = menu.locator("a", has_text=tekst)
+        if links.count() == 0:
             raise RobotFejl(f"Menupunktet '{tekst}' findes ikke i DDD-portalen. Har DDD ændret menuen?")
-        if not link.is_visible():
-            menu.get_by_text(gruppe, exact=True).first.click()
-            page.wait_for_timeout(800)
-        link.click()
+        def menufanen():  # "MENU"-fanen; kun hvis panelet er lukket (ellers lukker klikket det)
+            if self._foerste_synlige(menu.get_by_text(gruppe, exact=True)):
+                return menu.locator("a.findes-ikke")
+            return menu.locator('a[onclick*="toggleMenuPanel"], a[href*="toggleMenuPanel"]')
+
+        trin = [menufanen, lambda: menu.get_by_text(gruppe, exact=True)]
+        for find in [None] + trin:
+            if (link := self._foerste_synlige(links)):
+                link.click()
+                return
+            if find and (knap := self._foerste_synlige(find())):
+                knap.click()
+                page.wait_for_timeout(1000)
+        if (link := self._foerste_synlige(links)):
+            link.click()
+            return
+        log.warning("DDD: menupunktet %s er ikke synligt; klikker det uden at vise menuen", tekst)
+        links.first.dispatch_event("click")
 
     # ---------- rapporter ----------
     def _udfyld_finansrapport(self, page, d: date):
@@ -204,7 +270,7 @@ class DddRobot:
         with sync_playwright() as p:
             ctx = self._browser(p)
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
-            page.goto(PORTAL)
+            page.goto(LOGIN)
             print("\nLog ind i DDD i det Chrome-vindue, der er åbnet.")
             print("Vælg 'Laveste sikkerhed (180 dage)', så maskinen huskes længst muligt.")
             print("Når du ser DDD's forside med menuen, så luk Chrome-vinduet.\n")
@@ -224,7 +290,7 @@ def main(argv: list[str]) -> None:
 
     logging.basicConfig(level=logging.INFO)
     ind = hent_indstillinger()
-    robot = DddRobot(ind.ddd_chrome_profil, ind.ddd_butik_id, synlig=True)
+    robot = DddRobot(ind.ddd_chrome_profil, ind.ddd_butik_id, synlig=True, bruger=ind.ddd_bruger, kode=ind.ddd_kode)
     if not argv or argv[0] == "opsaet":
         robot.opsaet()
         print("Færdig. Robotten bruger nu dette login.")
