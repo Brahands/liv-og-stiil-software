@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block titel %}Produkter · DDD Retail{% endblock %}
+{% extends "base.html" %}{% from "butiksdata/_varelinje.html" import varelinje %}{% block titel %}Produkter · DDD Retail{% endblock %}
 {% block indhold %}
 <div class="kort"><h1>Produkter</h1>
 <form method="get" class="gitter"><div><label for="soeg">Varenr., navn eller EDB-nr.</label><input id="soeg" name="soeg" value="{{ soeg }}"></div>
@@ -6,8 +6,8 @@
 <div><label for="lager">Lager</label><select id="lager" name="lager"><option value="">Alle varer</option><option value="ja" {{ 'selected' if lager == 'ja' }}>På lager</option><option value="nej" {{ 'selected' if lager == 'nej' }}>Helt udsolgt</option></select></div>
 <div><label for="web">I webshoppen</label><select id="web" name="web"><option value="">Alle</option>{% for k, t in web_tekst.items() %}<option value="{{ k or 'ulaest' }}" {{ 'selected' if web == (k or 'ulaest') }}>{{ t }}</option>{% endfor %}</select></div>
 <div style="align-self:end"><button>Vis</button></div></form></div>
-{% if varer %}<div class="kort"><div class="tabelboks"><table><tr><th>Varenr.</th><th>Navn</th><th>Leverandør</th><th class="tal">Varianter</th><th class="tal">Lager</th><th>I webshoppen</th><th class="tal">Kost</th><th class="tal">Salg</th></tr>
-{% for v in varer %}<tr><td>{{ v.varenr }}</td><td><a href="/butiksdata/produkter/{{ v.id }}">{{ v.dessin or v.varenr }}</a></td><td>{{ navne.get(v.levnr, v.levnr) }}</td><td class="tal">{{ v.varianter }}</td><td class="tal">{{ v.antal }}</td><td>{{ web_tekst[v.web] }}</td><td class="tal">{{ v.kost_oere|kr2 }}</td><td class="tal">{{ v.salg_oere|kr2 }}</td></tr>{% endfor %}</table></div>
+{% if varer %}<div class="kort vareliste">
+{% for v in varer %}{{ varelinje(v, navne.get(v.levnr, 'Leverandør ' ~ v.levnr), web_tekst) }}{% endfor %}
 {% if flere %}<p class="lille">Viser de første {{ varer|length }}. Søg for at finde flere.</p>{% endif %}</div>
 {% elif leverandoerer %}<div class="kort"><p>Ingen varer passer til søgningen.</p></div>{% endif %}
 <div class="kort"><h2>Indlæs vareliste fra DDD</h2>

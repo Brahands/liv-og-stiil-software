@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block titel %}{{ levnavn }} · Webshop-oprydning{% endblock %}
+{% extends "base.html" %}{% from "butiksdata/_varelinje.html" import varelinje %}{% block titel %}{{ levnavn }} · Webshop-oprydning{% endblock %}
 {% block indhold %}
 <div class="kort"><h1>{{ levnavn }}</h1>
 <p>{% if lager == 'nej' %}Viser {{ varer|length }} varer, hvor alle farver og størrelser er udsolgt. <a href="?lager=alle">Vis også varer på lager</a>{% else %}Viser alle {{ varer|length }} varer, også dem på lager. <a href="?lager=nej">Vis kun udsolgte</a>{% endif %}</p>
@@ -8,8 +8,8 @@
 <h2>Vælg varer til prøvekørsel</h2>
 <p>Højst {{ loft }} {{ 'vare' if loft == 1 else 'varer' }} ad gangen. Prøvekørslen læser fluebenene og gemmer kopien. Den ændrer intet.</p>
 <p><button {{ 'disabled' if koerer }}>Start prøvekørsel (<span id="antal">0</span> valgt)</button> {% if loft > 1 %}<button type="button" class="sekundaer" id="naeste">Vælg de næste {{ loft }}</button>{% endif %}</p>
-<div class="tabelboks"><table><tr><th></th><th>Lev. varenr.</th><th>Navn</th><th class="tal">Lager</th><th>I webshoppen</th><th></th></tr>
-{% for v in varer %}<tr><td><input type="checkbox" name="vare" value="{{ v.id }}" style="width:auto" aria-label="Vælg {{ v.varenr }} {{ v.dessin }}" {{ 'disabled' if v.ens > 1 }} {{ 'data-rest' if v.sidst != 'fjernet' and v.web != 'nej' and v.ens == 1 }}></td><td>{{ v.varenr }}</td><td><a href="/butiksdata/produkter/{{ v.id }}">{{ v.dessin }}</a></td><td class="tal">{{ v.antal }}</td><td>{{ web_tekst[v.web] }}</td><td class="lille">{% if v.ens > 1 %}Findes {{ v.ens }} gange i DDD, tages i hånden{% elif v.sidst %}{{ vare_tekst[v.sidst] }}{% endif %}</td></tr>{% endfor %}</table></div></form>
+{% for v in varer %}{% set note = 'Findes ' ~ v.ens ~ ' gange i DDD med samme navn, tages i hånden' if v.ens > 1 else vare_tekst.get(v.sidst, '') %}{{ varelinje(v, levnavn, web_tekst, True, note) }}{% endfor %}
+</form>
 <script>(() => {
   const f = document.getElementById('valg'), b = [...f.querySelectorAll('input[name=vare]')], n = document.getElementById('naeste');
   const tael = () => document.getElementById('antal').textContent = b.filter(x => x.checked).length;

@@ -1,0 +1,18 @@
+{# Én vare med hele familien. Linjen foldes ud til farver og størrelser. valg=True giver et flueben for hele varen. #}
+{% macro varelinje(v, levnavn, web_tekst, valg=False, note="") %}
+<div class="varelinje">
+{% if valg %}<input type="checkbox" name="vare" value="{{ v.id }}" aria-label="Vælg {{ v.varenr }} {{ v.dessin }} med alle farver og størrelser" {{ 'disabled' if v.ens > 1 }} {{ 'data-rest' if v.sidst != 'fjernet' and v.web != 'nej' and v.ens == 1 }}>{% endif %}
+<details><summary>
+{% if v.billede %}<img src="/butiksdata/produkter/{{ v.id }}/billede" alt="" loading="lazy">{% else %}<span class="varebillede-tom" aria-hidden="true"></span>{% endif %}
+<span class="varetekst"><b>{{ v.dessin or v.varenr }}</b>
+<span class="lille">{{ v.varenr }} · {{ v.varianter }} {{ 'variant' if v.varianter == 1 else 'varianter' }} · {{ levnavn }}</span>
+<span class="lille">{% if v.paa_lager %}På lager på varelisten {{ v.sidst_set|dkdato }}{% elif v.sidst_paa_lager %}Sidst på lager {{ v.sidst_paa_lager|dkdato }}{% else %}0 på lager på varelisten {{ v.sidst_set|dkdato }}{% endif %}</span>
+{% if note %}<span class="lille">{{ note }}</span>{% endif %}</span>
+<span class="varemaerker"><span class="maerke {{ 'aktiv' if v.paa_lager }}">{{ v.antal }} på lager</span><span class="maerke {{ 'aktiv' if v.web == 'ja' else 'afventer' if v.web not in ('', 'nej') }}">Webshop: {{ web_tekst[v.web]|lower }}</span></span>
+<span class="varepris"><b>{{ v.salg_oere|kr2 }} kr</b><span class="lille">kost {{ v.kost_oere|kr2 }}</span></span>
+</summary>
+<div class="tabelboks"><table><tr><th>Farve og størrelse</th><th>EDB-nr.</th><th class="tal">Lager</th><th class="tal">Kost</th><th class="tal">Salg</th></tr>
+{% for x in v.variantliste %}<tr><td>{{ x.tekst }}</td><td>{{ x.edbnr }}</td><td class="tal">{{ x.antal }}</td><td class="tal">{{ x.kost_oere|kr2 }}</td><td class="tal">{{ x.salg_oere|kr2 }}</td></tr>{% endfor %}</table></div>
+<p><a href="/butiksdata/produkter/{{ v.id }}">Åbn varen</a></p>
+</details></div>
+{% endmacro %}

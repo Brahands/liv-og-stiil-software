@@ -16,7 +16,8 @@ SKEMA = """
 CREATE TABLE IF NOT EXISTS produkt (
     id INTEGER PRIMARY KEY, levnr INTEGER NOT NULL, vgr INTEGER NOT NULL, varenr TEXT NOT NULL, dessin TEXT NOT NULL,
     webshop TEXT NOT NULL, foerst_set TEXT NOT NULL, sidst_set TEXT NOT NULL, sidst_paa_lager TEXT,
-    web TEXT NOT NULL DEFAULT '', web_tid TEXT);
+    web TEXT NOT NULL DEFAULT '', web_tid TEXT,
+    billede TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS produkt_lev ON produkt (levnr, varenr);
 CREATE TABLE IF NOT EXISTS variant (
     edbnr INTEGER PRIMARY KEY, produkt_id INTEGER NOT NULL REFERENCES produkt(id), nr INTEGER NOT NULL,
@@ -115,7 +116,11 @@ class Produkter:
         if maks:
             sql += f" LIMIT {int(maks)}"
         with self.db.forbindelse() as c:
-            return [dict(r) for r in c.execute(sql, arg)]
+            varer = {r["id"]: {**dict(r), "variantliste": []} for r in c.execute(sql, arg)}
+            for r in c.execute("SELECT * FROM variant ORDER BY produkt_id, nr"):
+                if r["produkt_id"] in varer:
+                    varer[r["produkt_id"]]["variantliste"].append(dict(r))
+        return list(varer.values())
 
     def hent(self, pid: int) -> dict | None:
         with self.db.forbindelse() as c:

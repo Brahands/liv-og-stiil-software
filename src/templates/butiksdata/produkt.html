@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block titel %}{{ p.dessin }} · Produkter{% endblock %}
 {% block indhold %}
-<div class="kort"><h1>{{ p.dessin or p.varenr }}</h1>
+<div class="kort">{% if p.billede %}<img class="varebillede-stort" src="/butiksdata/produkter/{{ p.id }}/billede" alt="{{ p.dessin }}">{% endif %}<h1>{{ p.dessin or p.varenr }}</h1>
 <p>{{ navne.get(p.levnr, 'Leverandør ' ~ p.levnr) }}, varenr. {{ p.varenr }}, varegruppe {{ p.vgr }}. {{ p.antal }} på lager.</p>
 <p class="lille">Sidst på varelisten {{ p.sidst_set|dkdato }}.{% if p.sidst_paa_lager %} Sidst set på lager {{ p.sidst_paa_lager|dkdato }}.{% endif %}</p>
 <p><b>I webshoppen:</b> {{ web_tekst[p.web] }}{% if p.web_tid %} <span class="lille">(læst i DDD {{ p.web_tid|tid }})</span>{% endif %}</p>

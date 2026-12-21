@@ -68,3 +68,9 @@ def test_katalog_foelger_edb_numrene(tmp_path):
         p.indlaes(Vareliste(date(2026, 12, 3), [vare("10", (1, "S", 4))]))
     p.indlaes(Vareliste(date(2026, 12, 3), [vare("10", (7, "GRØN", 0))]))  # samme varenr., andre EDB-numre: en anden vare
     assert [v["ens"] for v in p.liste(soeg="10")] == [2, 2]
+
+
+def test_listen_har_hele_familien_med(tmp_path):
+    p = Produkter(tmp_path)
+    p.indlaes(Vareliste(date(2026, 12, 1), [vare("10", (1, "SORT/S", 0), (2, "SORT/M", 1)), vare("20", (5, "RØD", 0))]))
+    assert [[x["tekst"] for x in v["variantliste"]] for v in p.liste()] == [["SORT/S", "SORT/M"], ["RØD"]]
