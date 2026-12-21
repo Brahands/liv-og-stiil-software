@@ -25,8 +25,9 @@ class AiFejl(Exception):
 SKEMA = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["leverandoer", "fakturanr", "dato", "valuta", "fragt", "varer", "advarsler"],
+    "required": ["dokumenttype", "leverandoer", "fakturanr", "dato", "valuta", "fragt", "varer", "advarsler"],
     "properties": {
+        "dokumenttype": {"type": "string", "enum": ["faktura", "kreditnota", "andet"]},
         "leverandoer": {"type": "string"},
         "fakturanr": {"type": "string"},
         "dato": {"type": "string"},
@@ -67,6 +68,8 @@ SYSTEM = """Du læser leverandørfakturaer (tøj, sko og accessories) for en dan
 Butikken er KØBEREN - leverandøren er det firma, der har udstedt fakturaen.
 
 Udfyld felterne sådan:
+- dokumenttype: "faktura", "kreditnota" (kreditering/credit note, også hvis beløbene er negative) eller "andet"
+  (fx ordrebekræftelse, rykker, kontoudtog, reklame). Ved kreditnota skrives antal som positive tal.
 - leverandoer: leverandørens firmanavn. fakturanr: fakturanummeret. dato: fakturadatoen som DD-MM-YYYY.
 - valuta: fx DKK, EUR, SEK. fragt: fragt/forsendelse ekskl. moms (0 hvis ingen).
 - varer: én post pr. leverandørens varenr./style. Flere farver af samme style er STADIG én vare.
@@ -102,6 +105,7 @@ class FakturaVare:
 
 @dataclass
 class Faktura:
+    dokumenttype: str
     leverandoer: str
     fakturanr: str
     dato: str
@@ -149,7 +153,8 @@ def tilpas(r: dict, varegrupper: set[int], sortimenter: set[int]) -> Faktura:
     if fragt:
         fragt_tekst = f"{fragt:.2f}".replace(".", ",")
         adv.append(f"Fragt {fragt_tekst} står på fakturaen. Den kommer ikke med i varemodtagelsen.")
-    return Faktura(str(r.get("leverandoer") or "").strip(), str(r.get("fakturanr") or "").strip(),
+    dt = str(r.get("dokumenttype") or "faktura").strip().lower()
+    return Faktura(dt if dt in ("faktura", "kreditnota", "andet") else "faktura", str(r.get("leverandoer") or "").strip(), str(r.get("fakturanr") or "").strip(),
                    str(r.get("dato") or "").strip(), valuta, fragt, varer, adv)
 
 
@@ -204,3 +209,19 @@ def laes(pdf: bytes, noegle: str, varegrupper: list[dict], sortimenter: list[dic
 
 def laes_fil(sti: str | Path, noegle: str, varegrupper=(), sortimenter=()) -> Faktura:
     return laes(Path(sti).read_bytes(), noegle, list(varegrupper), list(sortimenter))
+
+
+def til_json(f: Faktura) -> dict:
+    """Til databasen: (farve, størrelse)-nøglerne bliver lister."""
+    d = {k: getattr(f, k) for k in ("dokumenttype", "leverandoer", "fakturanr", "dato", "valuta", "fragt", "advarsler")}
+    d["varer"] = [{"levvarenr": v.levvarenr, "dessin": v.dessin, "kost_oere": v.kost_oere, "salg_oere": v.salg_oere,
+                   "varegruppe": v.varegruppe, "sortiment": v.sortiment, "salg_beregnet": v.salg_beregnet,
+                   "antal": [[fa, st, n] for (fa, st), n in v.antal.items()]} for v in f.varer]
+    return d
+
+
+def fra_json(d: dict) -> Faktura:
+    varer = [FakturaVare(v["levvarenr"], v["dessin"], v["kost_oere"], v["salg_oere"], v["varegruppe"], v["sortiment"],
+                         {(fa, st): n for fa, st, n in v["antal"]}, v.get("salg_beregnet", False)) for v in d["varer"]]
+    return Faktura(d.get("dokumenttype", "faktura"), d["leverandoer"], d["fakturanr"], d["dato"], d["valuta"],
+                   d["fragt"], varer, list(d.get("advarsler") or []))
