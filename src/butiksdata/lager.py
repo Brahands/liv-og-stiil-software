@@ -4,7 +4,7 @@ Kilder til PDF'er:
 - 'saclient': DDD's lokale program SaClient lægger hver bestilt rapport i C:\\SaClient\\download
   (fx P750727.pdf) med en lille styrefil i C:\\SaClient\\script (P750727.SCR). Appen kopierer filen,
   men rører aldrig ved SaClients egne filer, så DDD-portalen virker som før.
-- 'upload': en PDF uploadet på siden Butiksdata.
+- 'upload': en PDF uploadet på siden DDD Retail.
 - 'arkiv': Brians eksisterende bilag i OneDrive (læses kun, kopieres ikke).
 
 Arkivet i OneDrive følger Brians system:

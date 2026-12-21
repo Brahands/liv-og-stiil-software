@@ -129,3 +129,17 @@ a.kasse:hover .kasse-pil{color:var(--sort);right:1.1rem}
 }
 @media print{header,.ikke-print{display:none}body{background:#fff}.kort{box-shadow:none}}
 .wallet-knapper{display:flex;gap:.6rem;flex-wrap:wrap;margin:1rem 0 .3rem}
+/* Områdets forside: billede i den ene side, knapper ned ad den anden (som velkomstsiden) */
+.omraade-titel{margin:.2rem 0 1.2rem}
+.omraade-gitter{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:1.6rem;align-items:stretch}
+.omraade-billede{position:relative;margin:0;border-radius:var(--runding);overflow:hidden;background:var(--sandbeige);min-height:420px}
+.omraade-billede img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.omraade-knapper{display:grid;gap:.9rem;grid-template-columns:1fr;align-content:start}
+.omraade-knap{position:relative;display:flex;flex-direction:column;gap:.2rem;padding:1.05rem 3.2rem 1.05rem 1.4rem;background:#8A7A6B;border:1px solid #8A7A6B;border-radius:var(--runding);text-decoration:none;color:#fff;transition:background .15s,transform .15s}
+a.omraade-knap:hover,a.omraade-knap:focus-visible{background:#74655A;border-color:#74655A;transform:translateY(-2px)}
+.omraade-knap-navn{font-family:var(--serif);font-weight:500;font-size:1.65rem;line-height:1.1}
+.omraade-knap-tekst{font-size:.95rem;line-height:1.45;opacity:.88}
+.omraade-knap-pil{position:absolute;right:1.3rem;top:50%;transform:translateY(-50%);font-size:1.2rem}
+.omraade-knap.kommer{background:var(--flade);border-style:dashed;border-color:var(--kalkgraa);color:var(--daempet)}
+.omraade-knap.kommer .maerke{align-self:flex-start;margin-top:.35rem;background:transparent;border:1px solid var(--kalkgraa);color:var(--daempet)}
+@media (max-width:760px){.omraade-gitter{grid-template-columns:1fr}.omraade-billede{min-height:220px}}

@@ -248,6 +248,8 @@ def test_siden(ind, mapper):
         r = c.get("/butiksdata")
         r = c.post("/login", data={"csrf": csrf(r.text), "brugernavn": "brian", "kodeord": "hemmeligt-kodeord",
                                    "videre": "/butiksdata"})
+        assert "DDD Retail" in r.text and 'href="/butiksdata/salg"' in r.text and "Varemodtagelse" in r.text
+        r = c.get("/butiksdata/rapporter")
         assert "DDD-rapporter" in r.text
         r = c.post("/butiksdata/upload", data={"csrf": csrf(r.text)},
                    files={"pdf": ("P1.pdf", DAG.read_bytes(), "application/pdf")})
@@ -258,4 +260,7 @@ def test_siden(ind, mapper):
         with app.state.ddd.bd.db.forbindelse() as db:
             db.execute("INSERT INTO artikel_rapport VALUES ('2026-11','2026-11-01','2026-11-30',2009,331478,'2026-12-21T09:00:00+00:00')")
         r = c.get("/butiksdata")
+        r2 = c.get("/butiksdata/salg?maaned=2026-12")
+        assert "Daglige salgstal" in r2.text and "26.742,00" in r2.text and "lør 19-12-2026" in r2.text
+        r = c.get("/butiksdata/rapporter")
         assert "331.478 kr" in r.text and "venter" in r.text and "Mangler endnu (" in r.text
