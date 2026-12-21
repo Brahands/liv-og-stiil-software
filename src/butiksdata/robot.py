@@ -75,13 +75,19 @@ class DddRobot:
         if menu is None or any("LOGON" in f.url.upper() for f in page.frames):
             raise LoginKraevet("DDD-portalen beder om login. Kør ddd_opsaet.bat på MSI'en og log ind igen.")
 
-    def _vaelg_menu(self, page, tekst: str) -> None:
+    def _vaelg_menu(self, page, tekst: str, gruppe: str = "Udskrifter") -> None:
+        """Klikker et menupunkt med et rigtigt museklik. (Et klik via JavaScript fik DDD til at kræve
+        nyt master-login.) Er menugruppen lukket, åbnes den først."""
         menu = self._ramme(page, "Menubar", "a")
-        fundet = menu.evaluate(
-            """t => { const a = [...document.querySelectorAll('a')].find(a => a.textContent.trim() === t);
-                      if (a) a.click(); return !!a; }""", tekst)
-        if not fundet:
+        if menu is None:
+            raise RobotFejl("DDD's menu kom ikke frem.")
+        link = menu.locator("a", has_text=tekst).first
+        if menu.locator("a", has_text=tekst).count() == 0:
             raise RobotFejl(f"Menupunktet '{tekst}' findes ikke i DDD-portalen. Har DDD ændret menuen?")
+        if not link.is_visible():
+            menu.get_by_text(gruppe, exact=True).first.click()
+            page.wait_for_timeout(800)
+        link.click()
 
     # ---------- rapporter ----------
     def _udfyld_finansrapport(self, page, d: date):
