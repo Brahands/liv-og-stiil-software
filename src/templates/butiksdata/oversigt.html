@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block titel %}DDD-rapporter · Butiksdata{% endblock %}
 {% block indhold %}
 <div class="kort"><h1>DDD-rapporter</h1>
-<p>Robotten bestiller hver morgen kl. {{ status.hent_kl }} gårsdagens finansrapport i DDD-portalen. DDD's program SaClient henter PDF'en, og appen gemmer tallene og lægger PDF'en i din bilagsmappe i OneDrive. Rapporter, du selv bestiller i DDD, bliver også gemt.</p>
+<p>Robotten bestiller hver morgen kl. {{ status.hent_kl }} gårsdagens finansrapport og månedens artikelrapport i DDD-portalen. DDD's program SaClient henter PDF'en, og appen gemmer tallene og lægger PDF'en i din bilagsmappe i OneDrive. Rapporter, du selv bestiller i DDD, bliver også gemt.</p>
 {% if status.login_mangler %}<p class="besked advarsel"><b>DDD beder om login.</b> Dobbeltklik <code>ddd_opsaet.bat</code> på MSI'en, log ind, og luk Chrome-vinduet.</p>{% endif %}
 {% if status.sidste_fejl %}<p class="besked advarsel">Sidste fejl ({{ status.sidste_fejl.split('|')[0]|tid }}): {{ status.sidste_fejl.split('|', 1)[1] }}</p>{% endif %}
 <div class="tabelboks"><table>
@@ -34,6 +34,17 @@
 <td>{{ d.kilde }}</td></tr>{% endfor %}</table></div>
 <p class="lille">Netto 1 og 2 er inkl. moms. Bruttoavance er ekskl. moms.</p>
 {% else %}<p class="lille">Ingen dage endnu. Tryk "Læs arkivet i OneDrive".</p>{% endif %}</div>
+
+<div class="kort"><h2>Artikelsalg pr. måned</h2>
+<p>Leverandør-report på katalogniveau: salg, bruttoavance og lager pr. artikel. Hentes hver nat for måneden til dato. Rapporten tager op til en time i DDD.</p>
+{% if historik_mangler %}<p class="lille">Mangler endnu ({{ historik_mangler|length }} måneder): {% for d in historik_mangler %}{{ d.strftime('%m-%Y') }}{% if not loop.last %}, {% endif %}{% endfor %}. Robotten bestiller én hver anden time.</p>{% endif %}
+{% if artikel_maaneder %}<div class="tabelboks"><table><tr><th>Måned</th><th>Til og med</th><th class="tal">Artikler</th><th class="tal">Nettooms.</th><th>Hentet</th></tr>
+{% for m in artikel_maaneder %}<tr><td>{{ m.maaned }}</td><td>{{ m.til|dkdato }}</td><td class="tal">{{ m.linjer }}</td><td class="tal">{{ "{:,}".format(m.netto_kr).replace(",", ".") }} kr</td><td>{{ m.hentet|tid }}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="lille">Ingen måneder endnu.</p>{% endif %}
+{% if bestillinger %}<h3>Bestillinger i DDD</h3><div class="tabelboks"><table>
+{% for b in bestillinger %}<tr><td>{{ b.bestilt|tid }}</td><td>{{ b.fra|dkdato }} – {{ b.til|dkdato }}</td>
+<td>{% if b.status == 'modtaget' %}<span class="maerke aktiv">modtaget {{ b.modtaget|tid }}</span>{% elif b.status == 'venter' %}<span class="maerke afventer">venter</span>{% else %}<span class="maerke afventer">kom ikke</span>{% endif %}</td></tr>{% endfor %}
+</table></div>{% endif %}</div>
 
 <div class="kort"><h2>Log</h2>
 {% if koersler %}<div class="tabelboks"><table>{% for k in koersler %}<tr><td>{{ k.tid|tid }}</td><td>{{ k.type }}</td>

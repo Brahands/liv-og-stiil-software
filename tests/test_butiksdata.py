@@ -19,6 +19,7 @@ DATA = Path(__file__).parent / "data"
 DAG = DATA / "ddd_finans_2026-12-19.pdf"
 LUKKET = DATA / "ddd_finans_lukket_2025-06-22.pdf"
 GAMMEL = DATA / "ddd_finans_2024-07-01.pdf"
+ARTIKLER = DATA / "ddd_leverandoer_katalog_2026-11.pdf"
 
 
 @pytest.fixture
@@ -46,6 +47,8 @@ def ind(tmp_path, monkeypatch, mapper):
 def lever(sa: Path, kilde: Path, navn: str, titel: str = "Finansrapport - 21/12/2026-09:32)"):
     """Gør som SaClient: PDF i download og styrefil i script."""
     shutil.copy(kilde, sa / "download" / f"{navn}.pdf")
+    gammel = time.time() - 60  # SaClient er færdig med at skrive filen
+    os.utime(sa / "download" / f"{navn}.pdf", (gammel, gammel))
     (sa / "script" / f"{navn}.SCR").write_text(
         f"1,{navn}.pdf, #\n2,udskrift, #\n3,{titel}, #\n4,delete, #\n", encoding="latin-1")
 
@@ -124,7 +127,19 @@ class FalskRobot:
     """Opfører sig som DDD + SaClient: 'bestiller' og lægger PDF'en i download-mappen."""
 
     def __init__(self, sa, fejl=None):
-        self.sa, self.fejl, self.bestilt = sa, fejl, []
+        self.sa, self.fejl, self.bestilt, self.artikler, self.sessioner = sa, fejl, [], [], 0
+
+    def session(self, handlinger, faerdig, max_sekunder):
+        if self.fejl:
+            raise self.fejl
+        self.sessioner += 1
+        for h in handlinger:
+            h(self, None)
+        faerdig()
+
+    def bestil_artikelrapport(self, page, fra, til, udskrift="44"):
+        self.artikler.append((fra, til))
+        return {"lev": {62: "Continue"}, "vgr": {212: "Strik"}}
 
     def bestil_finansrapporter(self, datoer, er_modtaget, vent_sekunder=5):
         if self.fejl:
@@ -167,6 +182,52 @@ def test_tidsplan_og_advarsel(ind, mapper):
     h.bd.manglende = lambda i_dag: [date(2026, 12, 19)]  # den dag, testfilen har
     h.tik(datetime(2026, 12, 21, 7, 45, tzinfo=DK))
     assert robot.bestilt and h.bd.indstilling("koert_dato") == "2026-12-21" and not h.status()["login_mangler"]
+    assert robot.artikler == [(date(2026, 12, 1), date(2026, 12, 20))]  # måned til og med i går
+    assert [b["fra"] for b in h.bd.ventende("artikel")] == ["2026-12-01"]
+    # Mens rapporten venter, åbnes DDD ved hvert tik, så SaClient kan levere
+    h.tik(datetime(2026, 12, 21, 7, 55, tzinfo=DK))
+    assert robot.sessioner == 2 and len(robot.artikler) == 1
+
+
+def test_artikelrapport(tmp_path, mapper):
+    from src.butiksdata.artikelrapport import laes_pdf as laes_artikler
+    r = laes_artikler(ARTIKLER.read_bytes())
+    assert (r.fra, r.til, len(r.artikler)) == (date(2026, 11, 1), date(2026, 11, 30), 2009)
+    a = r.artikler[0]
+    assert (a.lev, a.vgr, a.varenr, a.beskrivelse, a.webshop) == (62, 212, "ch26i146", "ch26i146 aura cashmer", True)
+    assert a.tal["afsaetning"] == 32 and a.tal["netto"] == 9508 and a.tal["ulag_bel"] == 3286
+    assert r.i_alt["netto"] == 331478 and r.i_alt["ulag_ant"] == 6669
+    with pytest.raises(IkkeFinansrapport):
+        laes_pdf(ARTIKLER.read_bytes())
+
+    sa, kb = mapper
+    bd = Butiksdata(tmp_path / "data", kb, sa)
+    bd.ny_bestilling("artikel", date(2026, 11, 1), date(2026, 11, 30))
+    lever(sa, ARTIKLER, "P750900", titel="Overbliksrapport (21/12/2026-10:35)")
+    bd.scan_saclient()
+    m = bd.artikel_maaneder()
+    assert [(x["maaned"], x["til"], x["linjer"], x["netto_kr"]) for x in m] == [("2026-11", "2026-11-30", 2009, 331478)]
+    assert bd.ventende("artikel") == []
+    assert not list(kb.rglob("*.pdf"))  # artikelrapporter lægges ikke i OneDrive
+
+
+def test_historik_12_maaneder(ind, mapper):
+    sa, kb = mapper
+    robot = FalskRobot(sa)
+    h = DddHentning(ind, robot=robot)
+    mangler = h.manglende_historik(date(2026, 12, 21))
+    assert mangler[0] == date(2026, 11, 1) and mangler[-1] == date(2025, 12, 1) and len(mangler) == 12
+    h.saet_robot(True)
+    h.bd.gem_indstilling("koert_dato", "2026-12-21")  # morgenkørslen er klaret
+    h.tik(datetime(2026, 12, 21, 12, 0, tzinfo=DK))
+    assert robot.artikler == [(date(2026, 11, 1), date(2026, 11, 30))]
+    h.bd.marker_modtaget("artikel", date(2026, 11, 1), date(2026, 11, 30))
+    with h.bd.db.forbindelse() as c:  # som om november er læst ind
+        c.execute("INSERT INTO artikel_rapport VALUES ('2026-11','2026-11-01','2026-11-30',1,1,'x')")
+    h.tik(datetime(2026, 12, 21, 13, 0, tzinfo=DK))
+    assert len(robot.artikler) == 1  # højst én måned hver anden time
+    h.tik(datetime(2026, 12, 21, 14, 5, tzinfo=DK))
+    assert robot.artikler[-1] == (date(2026, 10, 1), date(2026, 10, 31))
 
 
 def test_siden(ind, mapper):
@@ -193,3 +254,8 @@ def test_siden(ind, mapper):
         assert "finansrapport 19-12-2026 er gemt" in r.text and "26.742,00" in r.text
         r = c.post("/butiksdata/robot", data={"csrf": csrf(r.text), "til": "1"})
         assert "Robotten er slået til" in r.text
+        app.state.ddd.bd.ny_bestilling("artikel", date(2026, 12, 1), date(2026, 12, 20))
+        with app.state.ddd.bd.db.forbindelse() as db:
+            db.execute("INSERT INTO artikel_rapport VALUES ('2026-11','2026-11-01','2026-11-30',2009,331478,'2026-12-21T09:00:00+00:00')")
+        r = c.get("/butiksdata")
+        assert "331.478 kr" in r.text and "venter" in r.text and "Mangler endnu (" in r.text

@@ -14,11 +14,12 @@ Regnskabsåret går 1/7-30/6. En eksisterende fil overskrives aldrig. Lukkedage 
 from __future__ import annotations
 
 import logging
-import shutil
-from datetime import date, timedelta
+import time
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from ..db import Database, nu_iso
+from . import artikelrapport
 from .finansrapport import Finansrapport, IkkeFinansrapport, laes_pdf
 
 log = logging.getLogger(__name__)
@@ -41,6 +42,47 @@ CREATE TABLE IF NOT EXISTS dagsrapport (
 CREATE TABLE IF NOT EXISTS set_fil (
     noegle TEXT PRIMARY KEY,            -- filnavn|størrelse|ændret, så samme fil kun læses én gang
     set_tid TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS artikel_rapport (
+    maaned TEXT PRIMARY KEY,            -- YYYY-MM; den nyeste rapport for måneden erstatter den forrige
+    fra TEXT NOT NULL,
+    til TEXT NOT NULL,                  -- sidste dag med i tallene (måned til dato eller hele måneden)
+    linjer INTEGER NOT NULL,
+    netto_kr INTEGER NOT NULL,
+    hentet TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS artikel_salg (
+    maaned TEXT NOT NULL REFERENCES artikel_rapport(maaned) ON DELETE CASCADE,
+    lev INTEGER NOT NULL,
+    vgr INTEGER NOT NULL,
+    varenr TEXT NOT NULL,
+    beskrivelse TEXT NOT NULL,
+    webshop INTEGER NOT NULL,
+    afsaetning INTEGER NOT NULL,
+    netto_kr INTEGER NOT NULL,          -- inkl. moms
+    netto_sa_kr INTEGER NOT NULL,
+    ba_kr INTEGER NOT NULL,             -- bruttoavance, ekskl. moms
+    ba_sa_kr INTEGER NOT NULL,
+    ulag_ant INTEGER NOT NULL,          -- lager ved periodens slutning
+    ulag_ant_sa INTEGER NOT NULL,
+    ulag_bel_kr INTEGER NOT NULL,       -- lagerværdi, ekskl. moms
+    ulag_bel_sa_kr INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS artikel_salg_maaned ON artikel_salg (maaned, lev);
+CREATE TABLE IF NOT EXISTS navn (
+    type TEXT NOT NULL,                 -- lev / vgr
+    nr INTEGER NOT NULL,
+    navn TEXT NOT NULL,
+    PRIMARY KEY (type, nr)
+);
+CREATE TABLE IF NOT EXISTS bestilling (
+    id INTEGER PRIMARY KEY,
+    type TEXT NOT NULL,                 -- artikel
+    fra TEXT NOT NULL,
+    til TEXT NOT NULL,
+    bestilt TEXT NOT NULL,
+    modtaget TEXT,
+    status TEXT NOT NULL DEFAULT 'venter'   -- venter / modtaget / udloebet
 );
 CREATE TABLE IF NOT EXISTS indstilling (
     noegle TEXT PRIMARY KEY,
@@ -86,6 +128,63 @@ class Butiksdata:
     def rapport(self, d: date):
         with self.db.forbindelse() as c:
             return c.execute("SELECT * FROM dagsrapport WHERE dato=?", (d.isoformat(),)).fetchone()
+
+    # ---------- artikelrapporter (leverandør-report på katalogniveau) ----------
+    def gem_artikelrapport(self, r: artikelrapport.Artikelrapport) -> str:
+        if (r.fra.year, r.fra.month) != (r.til.year, r.til.month) or r.fra.day != 1:
+            raise artikelrapport.IkkeArtikelrapport(
+                f"Perioden {r.fra:%d-%m-%Y} til {r.til:%d-%m-%Y} er ikke en måned (til dato). Den gemmes ikke.")
+        maaned = f"{r.fra:%Y-%m}"
+        with self.db.transaktion() as c:
+            gammel = c.execute("SELECT til FROM artikel_rapport WHERE maaned=?", (maaned,)).fetchone()
+            if gammel and gammel["til"] > r.til.isoformat():
+                return f"{maaned}: der findes allerede nyere tal (til {gammel['til']}). Ikke gemt."
+            c.execute("DELETE FROM artikel_salg WHERE maaned=?", (maaned,))
+            c.execute("INSERT OR REPLACE INTO artikel_rapport (maaned, fra, til, linjer, netto_kr, hentet) "
+                      "VALUES (?,?,?,?,?,?)", (maaned, r.fra.isoformat(), r.til.isoformat(), len(r.artikler),
+                                               r.i_alt.get("netto", 0), nu_iso()))
+            c.executemany(
+                "INSERT INTO artikel_salg VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                [(maaned, a.lev, a.vgr, a.varenr, a.beskrivelse, int(a.webshop), a.tal["afsaetning"], a.tal["netto"],
+                  a.tal["netto_sa"], a.tal["ba"], a.tal["ba_sa"], a.tal["ulag_ant"], a.tal["ulag_ant_sa"],
+                  a.tal["ulag_bel"], a.tal["ulag_bel_sa"]) for a in r.artikler])
+        self.marker_modtaget("artikel", r.fra, r.til)
+        return f"{maaned}: {len(r.artikler)} artikler til og med {r.til:%d-%m-%Y} (nettooms. {r.i_alt.get('netto', 0):,} kr).".replace(",", ".")
+
+    def artikel_maaneder(self) -> list:
+        with self.db.forbindelse() as c:
+            return c.execute("SELECT * FROM artikel_rapport ORDER BY maaned DESC").fetchall()
+
+    def gem_navne(self, type_: str, navne: dict[int, str]) -> None:
+        with self.db.forbindelse() as c:
+            c.executemany("INSERT INTO navn (type, nr, navn) VALUES (?,?,?) ON CONFLICT(type, nr) DO UPDATE SET "
+                          "navn=excluded.navn", [(type_, nr, n) for nr, n in navne.items()])
+
+    # ---------- bestillinger (langsomme rapporter) ----------
+    def ny_bestilling(self, type_: str, fra: date, til: date) -> None:
+        with self.db.forbindelse() as c:
+            c.execute("INSERT INTO bestilling (type, fra, til, bestilt) VALUES (?,?,?,?)",
+                      (type_, fra.isoformat(), til.isoformat(), nu_iso()))
+
+    def ventende(self, type_: str | None = None) -> list:
+        with self.db.forbindelse() as c:
+            return c.execute("SELECT * FROM bestilling WHERE status='venter' AND (? IS NULL OR type=?) ORDER BY id",
+                             (type_, type_)).fetchall()
+
+    def bestillinger(self, antal: int = 30) -> list:
+        with self.db.forbindelse() as c:
+            return c.execute("SELECT * FROM bestilling ORDER BY id DESC LIMIT ?", (antal,)).fetchall()
+
+    def marker_modtaget(self, type_: str, fra: date, til: date) -> None:
+        with self.db.forbindelse() as c:
+            c.execute("UPDATE bestilling SET status='modtaget', modtaget=? WHERE status='venter' AND type=? "
+                      "AND fra=? AND til=?", (nu_iso(), type_, fra.isoformat(), til.isoformat()))
+
+    def udloeb_gamle(self, timer: int = 3) -> int:
+        graense = (datetime.now(timezone.utc) - timedelta(hours=timer)).isoformat(timespec="seconds")
+        with self.db.forbindelse() as c:
+            return c.execute("UPDATE bestilling SET status='udloebet' WHERE status='venter' AND bestilt < ?",
+                             (graense,)).rowcount
 
     # ---------- log ----------
     def log(self, type_: str, status: str, besked: str) -> None:
@@ -184,19 +283,27 @@ class Butiksdata:
         fundet = []
         for pdf in sorted((self.saclient / "download").glob("*.pdf"), key=lambda p: p.stat().st_mtime):
             st = pdf.stat()
-            if st.st_mtime < efter:
-                continue
+            if st.st_mtime < efter or 0 <= time.time() - st.st_mtime < 10:
+                continue  # for gammel, eller SaClient skriver måske stadig filen
             noegle = f"{pdf.name}|{st.st_size}|{int(st.st_mtime)}"
             if self._set(noegle):
                 continue
-            titel = self.saclient_titel(pdf)
-            if titel and not titel.lower().startswith("finansrapport"):
-                self._marker_set(noegle)
-                continue
+            titel = self.saclient_titel(pdf).lower()
             try:
                 data = pdf.read_bytes()
             except OSError:
                 continue  # SaClient skriver stadig filen; prøv igen næste gang
+            if titel.startswith("overbliksrapport"):
+                try:
+                    tekst = self.gem_artikelrapport(artikelrapport.laes_pdf(data))
+                    self.log("saclient", "ok", f"{pdf.name}: artikelrapport {tekst}")
+                except artikelrapport.IkkeArtikelrapport as e:
+                    self.log("saclient", "ok", f"{pdf.name}: sprunget over. {e}")
+                self._marker_set(noegle)
+                continue
+            if titel and not titel.startswith("finansrapport"):
+                self._marker_set(noegle)
+                continue
             try:
                 r = self.indlaes(data, "saclient")
                 fundet.append(r)

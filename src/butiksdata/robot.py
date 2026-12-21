@@ -99,35 +99,90 @@ class DddRobot:
                 b.click()
         return form
 
-    def bestil_finansrapporter(self, datoer: list[date], er_modtaget: Callable[[date, float], bool],
-                               vent_sekunder: int = 180) -> list[date]:
-        """Bestiller én finansrapport pr. dato og venter på, at SaClient har leveret den.
-        er_modtaget(dato, bestilt_tid) skal læse SaClient-mappen og svare, om rapporten er kommet."""
+    def _udfyld_artikelrapport(self, page, fra: date, til: date, udskrift: str):
+        form = self._ramme(page, "UPPER", 'input[name="DATOFRA"]')
+        if form is None:
+            raise RobotFejl("Lagerstatistikkens formular kom ikke frem. Har DDD ændret siden?")
+        form.fill('input[name="DATOFRA"]', fra.strftime("%d/%m/%Y"))
+        form.fill('input[name="DATOTIL"]', til.strftime("%d/%m/%Y"))
+        if not form.is_checked("#niveaukat"):
+            form.click("#niveaukat")
+        if form.is_checked("#niveauvar"):
+            form.click("#niveauvar")
+        if not form.query_selector(f'#dropudskr option[value="{udskrift}"]'):
+            raise RobotFejl(f"Udskriftstypen {udskrift} findes ikke i Lagerstatistikker. Har DDD ændret listen?")
+        form.select_option("#dropudskr", udskrift)
+        if form.query_selector("#checkboxall") and form.is_checked("#checkboxall"):
+            form.click("#checkboxall")
+        butikker = form.query_selector_all('input[name="BUTIKIDX"]')
+        if not any(b.get_attribute("id") == f"butikidx{self.butik_id}" for b in butikker):
+            raise RobotFejl(f"Butikken {self.butik_id} findes ikke i Lagerstatistikker.")
+        for b in butikker:
+            skal = b.get_attribute("id") == f"butikidx{self.butik_id}"
+            if b.is_checked() != skal:
+                b.click()
+        return form
+
+    def session(self, handlinger: list[Callable], faerdig: Callable[[], bool], max_sekunder: int) -> None:
+        """Åbner portalen, udfører handlingerne (fx bestillinger) og holder siden åben, til faerdig() er sand
+        eller tiden er gået. Siden skal være åben, for at SaClient kan levere de færdige rapporter."""
         from playwright.sync_api import sync_playwright
 
-        hentet = []
         with sync_playwright() as p:
             ctx = self._browser(p)
             try:
                 page = ctx.pages[0] if ctx.pages else ctx.new_page()
                 self._aabn_portal(page)
-                for d in datoer:
-                    self._vaelg_menu(page, "Finansrapport")
-                    form = self._udfyld_finansrapport(page, d)
-                    bestilt = time.time()
-                    form.click("#submitbutton")
-                    log.info("DDD: finansrapport %s bestilt", d)
-                    # Siden skal være åben, mens SaClient henter filen
-                    while time.time() < bestilt + vent_sekunder:
-                        page.wait_for_timeout(3000)
-                        if er_modtaget(d, bestilt):
-                            hentet.append(d)
-                            break
-                    else:
-                        raise RobotFejl(f"Finansrapporten for {d:%d-%m-%Y} kom ikke frem i SaClient inden for "
-                                        f"{vent_sekunder} sekunder. Kører SaClient på MSI'en?")
+                for h in handlinger:
+                    h(self, page)
+                slut = time.time() + max_sekunder
+                while time.time() < slut and not faerdig():
+                    page.wait_for_timeout(3000)
             finally:
                 ctx.close()
+
+    def bestil_finansrapport(self, page, d: date) -> None:
+        self._vaelg_menu(page, "Finansrapport")
+        form = self._udfyld_finansrapport(page, d)
+        form.click("#submitbutton")
+        log.info("DDD: finansrapport %s bestilt", d)
+
+    def bestil_artikelrapport(self, page, fra: date, til: date, udskrift: str = "44") -> dict:
+        """Bestiller rapporten og returnerer leverandør- og varegruppenavne fra formularens lister."""
+        self._vaelg_menu(page, "Lagerstatistikker")
+        form = self._udfyld_artikelrapport(page, fra, til, udskrift)
+        navne = {}
+        for type_, felt in (("lev", "LEVDROPFRA"), ("vgr", "VGRDROPFRA")):
+            par = form.evaluate(
+                """n => [...document.querySelectorAll(`select[name="${n}"] option`)]
+                        .map(o => [o.value, o.textContent.trim()])""", felt)
+            navne[type_] = {int(v): t for v, t in par if v.strip().isdigit() and t}
+        form.click("#submitbutton")
+        page.wait_for_timeout(2000)
+        log.info("DDD: artikelrapport %s-%s bestilt", fra, til)
+        return navne
+
+    def bestil_finansrapporter(self, datoer: list[date], er_modtaget: Callable[[date, float], bool],
+                               vent_sekunder: int = 180) -> list[date]:
+        """Bestiller én finansrapport ad gangen og venter, til SaClient har leveret den.
+        er_modtaget(dato, bestilt_tid) læser SaClient-mappen og svarer, om rapporten er kommet."""
+        hentet: list[date] = []
+        tilstand = {"d": None, "t": 0.0}
+
+        def bestil_og_vent(robot, page):
+            for d in datoer:
+                tilstand["d"], tilstand["t"] = d, time.time()
+                robot.bestil_finansrapport(page, d)
+                while time.time() < tilstand["t"] + vent_sekunder:
+                    page.wait_for_timeout(3000)
+                    if er_modtaget(d, tilstand["t"]):
+                        hentet.append(d)
+                        break
+                else:
+                    raise RobotFejl(f"Finansrapporten for {d:%d-%m-%Y} kom ikke frem i SaClient inden for "
+                                    f"{vent_sekunder} sekunder. Kører SaClient på MSI'en?")
+
+        self.session([bestil_og_vent], lambda: True, 0)
         return hentet
 
     # ---------- opsætning ----------
