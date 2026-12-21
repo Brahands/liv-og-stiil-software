@@ -1,0 +1,135 @@
+import re
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from src.butiksdata.varemodtagelse import (Fejl, Variant, Varemodtagelser, find_hit, fordel_antal, kr_tekst, oere,
+                                           parse_liste, saml_varer, varetype)
+from src.butiksdata.vare_robot import VareResultat
+from src.config import hent_indstillinger
+
+
+@pytest.fixture
+def ind(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TESTTILSTAND", "1")
+    monkeypatch.setenv("BASE_URL", "http://test")
+    return hent_indstillinger()
+
+
+def test_hjaelpere():
+    assert oere("71,50") == 7150 and oere("1.234,50") == 123450 and oere("200") == 20000 and oere("") == 0
+    assert kr_tekst(7150) == "71,50"
+    assert varetype("jiya bluse") == "bluse" and varetype("Pamila Roll-Neck") == "neck"
+    assert parse_liste(["0 - Lev. manuelt salg", "12 - By Brorson", "Vælg"]) == [(0, "Lev. manuelt salg"), (12, "By Brorson")]
+    with pytest.raises(Fejl):
+        oere("abc")
+
+
+def test_find_hit():
+    hits = [{"levvarenr": "20802565", "dessin": "pamila roll neck"}, {"levvarenr": "20807594", "dessin": "pamila ls t-shirt"}]
+    assert find_hit(hits, "20807594", "") == 1
+    assert find_hit(hits, "999", "pamila roll neck") is None  # lev. varenr. vinder: ukendt nr. = ny vare
+    assert find_hit(hits, "", "PAMILA ROLL NECK") == 0
+    assert find_hit([], "1", "x") is None
+
+
+def test_fordel_antal():
+    raekker = [{"farve": "BLACK", "stoerrelse": "XS"}, {"farve": "BLACK", "stoerrelse": "S"},
+               {"farve": "MID GREY", "stoerrelse": "XS"}]
+    fundet, mangler = fordel_antal(raekker, [Variant("black", "s", 2), Variant("Mid Grey", "XS", 1),
+                                             Variant("LIME", "M", 3)])
+    assert fundet == {1: 2, 2: 1} and [v.farve for v in mangler] == ["LIME"]
+
+
+def test_kladde_og_forslag(ind):
+    vm = Varemodtagelser(ind.data_dir)
+    vm.gem_leverandoerer([(0, "Lev. manuelt salg"), (67, "b.young"), (3, "Continue")])
+    vm.gem_liste("varegruppe", [(212, "Bluse"), (204, "Buks")])
+    vm.saet_aktiv(67, True)
+    assert [l["navn"] for l in vm.leverandoerer(kun_aktive=True)] == ["b.young"]
+    vm.gem_leverandoerer([(67, "b.young"), (99, "Ny")])  # ny hentning bevarer aktiv-markering
+    assert vm.leverandoer(67)["aktiv"] == 1 and vm.leverandoer(99)["aktiv"] == 0
+    with pytest.raises(Fejl):
+        vm.ny(67, " ", "2026-12-21", "Brian")
+    mid = vm.ny(67, "F123", "2026-12-21", "Brian")
+    assert vm.hent(mid)["maskine"] == "Back office Kontor"
+    n = vm.tilfoej_linjer(mid, levvarenr="20814918", dessin="jiya bluse", farver=["BLACK", "LIME"],
+                          stoerrelser=["S", "M"], antal={("BLACK", "S"): 2, ("BLACK", "M"): 0, ("LIME", "M"): 1},
+                          kost="71,50", salg="200", varegruppe=212, sortiment=4)
+    assert n == 2
+    vm.tilfoej_linjer(mid, levvarenr="", dessin="hisia bluse", farver=[""], stoerrelser=[""], antal={("", ""): 4},
+                      kost="50", salg="129,95", varegruppe=212, sortiment=None)
+    varer = saml_varer(vm.hent(mid)["linjer"])
+    assert [(v.levvarenr, v.stk, v.farver) for v in varer] == [("20814918", 3, ["BLACK", "LIME"]), ("", 4, [])]
+    assert vm.forslag(67, "ibano bluse") == {"varegruppe": 212, "sortiment": None}  # sidst brugte for 'bluse'
+    assert vm.forslag(3, "x bluse")["varegruppe"] == 212  # andre leverandører får samme forslag
+    vm.saet_status(mid, "i_ddd", "ok")
+    with pytest.raises(Fejl):
+        vm.slet(mid)
+
+
+class FalskRobot:
+    def __init__(self):
+        self.modtaget = None
+
+    def hent_stamdata(self):
+        return {"leverandoerer": [(67, "b.young")], "varegrupper": [(212, "Bluse")],
+                "sortimenter": [(4, "us str. XS-XXL")], "maskiner": [(200, "Back office Kontor"), (202, "Back office Brian")]}
+
+    def modtag(self, levnr, fakturanr, dato, varer, maskine, fremdrift):
+        self.modtaget = (levnr, fakturanr, dato, maskine, [v.stk for v in varer])
+        ud = []
+        for v in varer:
+            r = VareResultat(v, "delvis", "x", [v.varianter[-1]]) if v.levvarenr == "2" else VareResultat(v, "ok", "ok", [])
+            fremdrift(r)
+            ud.append(r)
+        return ud
+
+
+def test_siderne(ind):
+    from src.app import lav_app
+    app = lav_app(ind)
+    robot = FalskRobot()
+    app.state.varemodtagelse.robot = robot
+    app.state.brugere.opret("ansat", "Ansat", "personale", "hemmeligt-kodeord")
+
+    def csrf(html):
+        return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+
+    def vent():
+        for _ in range(50):
+            if not app.state.varemodtagelse.koerer:
+                return
+            time.sleep(0.05)
+
+    with TestClient(app) as c:
+        r = c.get("/butiksdata/varemodtagelse")
+        r = c.post("/login", data={"csrf": csrf(r.text), "brugernavn": "ansat", "kodeord": "hemmeligt-kodeord",
+                                   "videre": "/butiksdata/varemodtagelse"})
+        assert "Ny varemodtagelse" in r.text and "ingen aktive leverandører" in r.text
+        r = c.post("/butiksdata/varemodtagelse/stamdata", data={"csrf": csrf(r.text)})
+        vent()
+        r = c.get("/butiksdata/varemodtagelse/leverandoerer")
+        assert "Hentet" in r.text and "b.young" in r.text
+        r = c.post("/butiksdata/varemodtagelse/leverandoerer/67", data={"csrf": csrf(r.text), "aktiv": "1"})
+        r = c.post("/butiksdata/varemodtagelse/ny", data={"csrf": csrf(r.text), "levnr": "67", "fakturanr": "F9",
+                                                          "dato": "2026-12-21", "maskine": "Back office Brian"})
+        assert "b.young · F9" in r.text and "Back office Brian" in r.text
+        mid = int(re.search(r"/varemodtagelse/(\d+)/vare", r.text).group(1))
+        r = c.post(f"/butiksdata/varemodtagelse/{mid}/vare", data={
+            "csrf": csrf(r.text), "levvarenr": "1", "dessin": "jiya bluse", "kost": "71,50", "salg": "200",
+            "varegruppe": "212", "sortiment": "4", "farver": "BLACK", "stoerrelser": "S, M", "antal_0_0": "2", "antal_0_1": "1"})
+        assert "2 linje(r)" in r.text
+        r = c.post(f"/butiksdata/varemodtagelse/{mid}/vare", data={
+            "csrf": csrf(r.text), "levvarenr": "2", "dessin": "hisia bluse", "salg": "100", "farver": "SORT, LIME",
+            "stoerrelser": "", "antal_0_0": "1", "antal_1_0": "1"})
+        assert c.get(f"/butiksdata/varemodtagelse/{mid}/forslag?dessin=ny bluse").json()["varegruppe"] == 212
+        r = c.post(f"/butiksdata/varemodtagelse/{mid}/send", data={"csrf": csrf(r.text)})
+        vent()
+        r = c.get(f"/butiksdata/varemodtagelse/{mid}")
+        assert robot.modtaget[1] == "F9" and robot.modtaget[3] == "Back office Brian" and robot.modtaget[4] == [3, 2]
+        assert "Ligger i DDD" in r.text and "5 stk. ligger i DDD" in r.text and "mangler farver" in r.text
+        assert "Farve/størrelse findes ikke" in r.text
+        assert "Send til DDD" not in r.text  # kan ikke sendes to gange

@@ -1,0 +1,270 @@
+"""Robotten, der taster varemodtagelser ind i DDD-portalen (samme Chrome-profil og login som rapport-robotten).
+
+Sider i DDD (set 21-12-2026):
+  Lagersystem -> Varemodtagelse      frame Center, form levform: leverandør, FAKTNR, MODTAGDATE, MASKINVALG, OK
+  Efter OK                           frame Left, form katalogform: KATALOG1 lev. varenr., KATALOG2 dessin,
+                                     VAREGRUPPENR/VAREGRUPPEVALG, knapperne Søg og Opret
+                                     frame Right: søgeresultat (Lev. varenr., Dessin, ..., Kladde, pil)
+                                     eller form katalog_opret_form (KATPARAM1-4, KOST1, SALG1, UPARAM1 farve,
+                                     UPARAM4 + SORT4 størrelsessortiment, OUTTOWEB1 Botex Randers webshop)
+  Pil ud for en vare                 frame Center, form VAREMODT_VAR: én række pr. farve/størrelse med
+                                     TIL_KLADDE_ANTAL<n>, knapperne OK / Beregn / Tilbage
+
+Robotten trykker aldrig "Ajourfør varemodtagelse". Efter hver vare søges den frem igen, og kolonnen "Kladde"
+skal være steget med det antal, der blev tastet. Ellers stopper robotten.
+"""
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from datetime import date
+from typing import Callable
+
+from .robot import PROFIL_LAAS, DddRobot, RobotFejl
+from .varemodtagelse import Vare, find_hit, fordel_antal, kr_tekst, parse_liste
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class VareResultat:
+    vare: Vare
+    status: str  # 'ok', 'delvis', 'oprettet', 'fejl'
+    besked: str
+    mangler: list = None
+
+
+class VareRobot(DddRobot):
+    # ---------- små hjælpere ----------
+    def _vent(self, page, navn: str, selector: str, sekunder: float = 25):
+        f = self._ramme(page, navn, selector, sekunder)
+        if f is None:
+            raise RobotFejl(f"DDD-siden kom ikke frem (ventede på {selector}). Har DDD ændret siden?")
+        return f
+
+    @staticmethod
+    def _knap(frame, tekst: str) -> None:
+        """Klik på en knap ud fra teksten (DDD bruger både <input type=button> og links som knapper)."""
+        for sel in (f"input[type=button][value='{tekst}']", f"input[type=submit][value='{tekst}']",
+                    f"button:text-is('{tekst}')", f"a:text-is('{tekst}')"):
+            el = frame.query_selector(sel)
+            if el:
+                el.click()
+                return
+        raise RobotFejl(f"Knappen '{tekst}' findes ikke på DDD-siden.")
+
+    @staticmethod
+    def _udfyld(frame, navn: str, vaerdi: str) -> None:
+        el = frame.query_selector(f"[name='{navn}']")
+        if el is None:
+            raise RobotFejl(f"Feltet {navn} findes ikke på DDD-siden.")
+        el.fill(vaerdi)
+        el.dispatch_event("change")
+
+    def _start(self, p):
+        ctx = self._browser(p)
+        page = ctx.pages[0] if ctx.pages else ctx.new_page()
+        self._aabn_portal(page)
+        return ctx, page
+
+    # ---------- stamdata ----------
+    def _liste_fra_menu(self, page, menu: str) -> list[tuple[int, str]]:
+        self._vaelg_menu(page, menu)
+        page.wait_for_timeout(2500)
+        bedst: list[str] = []
+        for f in page.frames:
+            try:
+                for s in f.query_selector_all("select"):
+                    tekster = s.evaluate("s => [...s.options].map(o => o.text)")
+                    if len(tekster) > len(bedst):
+                        bedst = tekster
+            except Exception:  # noqa: BLE001
+                pass
+        return parse_liste(bedst)
+
+    def _maskiner(self, page) -> list[tuple[int, str]]:
+        """Maskinerne i Varemodtagelses dropdown 'Maskine som varemodtagelseskladden ønskes behandlet på'."""
+        self._vaelg_menu(page, "Varemodtagelse")
+        f = self._vent(page, "Center", "select[name='MASKINVALG']")
+        return [(int(v), t) for v, t in f.evaluate(
+            "() => [...document.querySelector(\"select[name='MASKINVALG']\").options].map(o => [o.value.trim(), o.text.trim()])")
+            if str(v).isdigit()]
+
+    def hent_stamdata(self) -> dict:
+        """Leverandører, varegrupper og sortimenter fra DDD's vedligeholdelseslister ('12 - By Brorson')."""
+        from playwright.sync_api import sync_playwright
+
+        with PROFIL_LAAS, sync_playwright() as p:
+            ctx, page = self._start(p)
+            try:
+                ud = {"leverandoerer": self._liste_fra_menu(page, "Leverandører"),
+                      "varegrupper": self._liste_fra_menu(page, "Varegrupper"),
+                      "sortimenter": self._liste_fra_menu(page, "Sortimenter"),
+                      "maskiner": self._maskiner(page)}
+            finally:
+                ctx.close()
+        if not ud["leverandoerer"]:
+            raise RobotFejl("Kunne ikke læse leverandørlisten i DDD. Har DDD ændret siden?")
+        return ud
+
+    # ---------- varemodtagelse ----------
+    def _aabn_modtagelse(self, page, levnr: int, fakturanr: str, dato: date, maskine: str) -> None:
+        self._vaelg_menu(page, "Varemodtagelse")
+        f = self._vent(page, "Center", "input[name='FAKTNR']")
+        sel = f.query_selector("form[name='levform'] select:not([name='MASKINVALG'])")
+        if sel is None:
+            raise RobotFejl("Leverandørlisten på Varemodtagelse findes ikke.")
+        if not sel.evaluate("(s, v) => [...s.options].some(o => o.value.trim() == v)", str(levnr)):
+            raise RobotFejl(f"Leverandør nr. {levnr} findes ikke i DDD's varemodtagelse.")
+        valgt = sel.evaluate("(s, v) => { const o = [...s.options].find(o => o.value.trim() == v); "
+                             "s.value = o.value; s.dispatchEvent(new Event('change', {bubbles: true})); return o.value }",
+                             str(levnr))
+        lev_felt = f.query_selector("input[name='LEVNR']")
+        if lev_felt and lev_felt.input_value().strip() != str(levnr):
+            lev_felt.fill(valgt.strip())
+        self._udfyld(f, "FAKTNR", fakturanr)
+        self._udfyld(f, "MODTAGDATE", dato.strftime("%d/%m/%Y"))
+        if maskine:
+            m = f.query_selector("select[name='MASKINVALG']")
+            if m and not m.evaluate("(s, t) => { const o = [...s.options].find(o => o.text.trim().toLowerCase() == t);"
+                                    " if (o) s.value = o.value; return !!o }", maskine.strip().lower()):
+                raise RobotFejl(f"Maskinen '{maskine}' findes ikke i DDD (DDD_KLADDE_MASKINE).")
+        self._knap(f, "OK")
+        self._vent(page, "Left", "input[name='KATALOG1']")
+
+    def _soeg(self, page, vare: Vare) -> list[dict]:
+        f = self._vent(page, "Left", "input[name='KATALOG1']")
+        for navn in ("KATALOG1", "KATALOG2", "KATALOG3", "KATALOG4"):
+            self._udfyld(f, navn, "")
+        self._udfyld(f, "VAREGRUPPENR", "0")
+        f.evaluate("() => { const s = document.querySelector(\"select[name='VAREGRUPPEVALG']\"); if (s) s.value = '0' }")
+        if vare.levvarenr:
+            self._udfyld(f, "KATALOG1", vare.levvarenr)
+        else:
+            self._udfyld(f, "KATALOG2", vare.dessin)
+        self._knap(f, "Søg")
+        page.wait_for_timeout(2500)
+        r = self._ramme(page, "Right", "table", 15)
+        if r is None:
+            return []
+        return r.evaluate("""() => {
+            const ud = [];
+            for (const tr of document.querySelectorAll('tr')) {
+                const td = [...tr.querySelectorAll('td')];
+                if (td.length < 7 || !tr.querySelector('img, a, input[type=image]')) continue;
+                const t = td.map(x => x.textContent.trim());
+                ud.push({levvarenr: t[0], dessin: t[1], kladde: parseInt(t[td.length - 3]) || 0, raekke: ud.length});
+            }
+            return ud }""")
+
+    def _aabn_hit(self, page, raekke: int) -> None:
+        r = self._ramme(page, "Right", "table", 10)
+        el = r.evaluate_handle("""i => { let n = 0;
+            for (const tr of document.querySelectorAll('tr')) {
+                const td = tr.querySelectorAll('td'); const k = tr.querySelector('img, a, input[type=image]');
+                if (td.length < 7 || !k) continue; if (n++ == i) return td[td.length - 1].querySelector('img, a, input') || k; }
+            return null }""", raekke)
+        if not el or el.as_element() is None:
+            raise RobotFejl("Kunne ikke åbne varen i søgeresultatet.")
+        el.as_element().click()
+        self._vent(page, "Center", "input[name^='TIL_KLADDE_ANTAL']")
+
+    def _tast_antal(self, page, vare: Vare) -> list:
+        f = self._vent(page, "Center", "input[name^='TIL_KLADDE_ANTAL']")
+        raekker = f.evaluate("""() => [...document.querySelectorAll("input[name^='TIL_KLADDE_ANTAL']")].map(i => {
+            const tr = i.closest('tr'); const t = [...tr.querySelectorAll('td')].filter(td => !td.querySelector('input'))
+                .map(td => td.textContent.trim()).filter(Boolean);
+            return {navn: i.name, farve: t[0] || '', stoerrelse: t[1] || ''} })""")
+        fundet, mangler = fordel_antal(raekker, vare.varianter)
+        for i, antal in fundet.items():
+            self._udfyld(f, raekker[i]["navn"], str(antal))
+        if fundet:
+            self._knap(f, "OK")
+            page.wait_for_timeout(2500)
+        else:
+            self._knap(f, "Tilbage")
+        self._vent(page, "Left", "input[name='KATALOG1']")
+        return mangler
+
+    def _opret(self, page, vare: Vare) -> None:
+        if not vare.varegruppe:
+            raise RobotFejl(f"{vare.dessin or vare.levvarenr}: vælg en varegruppe, før varen kan oprettes.")
+        f = self._vent(page, "Left", "input[name='VAREGRUPPENR']")
+        self._udfyld(f, "VAREGRUPPENR", str(vare.varegruppe))
+        f.evaluate("v => { const s = document.querySelector(\"select[name='VAREGRUPPEVALG']\"); if (s) s.value = v }",
+                   str(vare.varegruppe))
+        self._knap(f, "Opret")
+        r = self._vent(page, "Right", "input[name='KATPARAM1']")
+        self._udfyld(r, "KATPARAM1", vare.levvarenr)
+        self._udfyld(r, "KATPARAM2", vare.dessin)
+        self._udfyld(r, "KATPARAM4", "ja")
+        self._udfyld(r, "KOST1", kr_tekst(vare.kost_oere))
+        self._udfyld(r, "SALG1", kr_tekst(vare.salg_oere))
+        med_farve = bool(vare.farver)
+        med_str = bool(vare.sortiment)
+        if not med_farve and not med_str:
+            r.check("input[name='UDENVARIANTER']")
+        if med_farve:
+            r.check("input[name='UPARAM1']")  # farve som fri tekst, intet farvesortiment
+        if med_str:
+            r.check("input[name='UPARAM4']")
+            r.select_option("select[name='SORT4']", str(vare.sortiment))
+        web = r.query_selector("input[name='OUTTOWEB1']")
+        if web and not web.is_checked():
+            web.check()  # deltager i Botex Randers webshop
+        self._knap(r, "Opret")
+        page.wait_for_timeout(3000)
+        if med_farve:
+            # Næste side i DDD (farverne skrives som fri tekst) er ikke kortlagt endnu: stop sikkert her.
+            raise RobotFejl(f"{vare.dessin}: varen er sendt til oprettelse, men siden, hvor farverne "
+                            f"({', '.join(vare.farver)}) skrives, er ikke lært endnu. Gør den færdig i DDD.")
+
+    def modtag(self, levnr: int, fakturanr: str, dato: date, varer: list[Vare], maskine: str = "",
+               fremdrift: Callable[[VareResultat], None] | None = None) -> list[VareResultat]:
+        from playwright.sync_api import sync_playwright
+
+        ud: list[VareResultat] = []
+        with PROFIL_LAAS, sync_playwright() as p:
+            ctx, page = self._start(p)
+            try:
+                self._aabn_modtagelse(page, levnr, fakturanr, dato, maskine)
+                for vare in varer:
+                    try:
+                        res = self._en_vare(page, vare)
+                    except RobotFejl as e:
+                        res = VareResultat(vare, "fejl", str(e))
+                        ud.append(res)
+                        if fremdrift:
+                            fremdrift(res)
+                        break  # siden står et ukendt sted: stop, resten tastes ikke
+                    ud.append(res)
+                    if fremdrift:
+                        fremdrift(res)
+            finally:
+                ctx.close()
+        return ud
+
+    def _en_vare(self, page, vare: Vare) -> VareResultat:
+        hits = self._soeg(page, vare)
+        i = find_hit(hits, vare.levvarenr, vare.dessin)
+        oprettet = False
+        if i is None:
+            self._opret(page, vare)
+            oprettet = True
+            hits = self._soeg(page, vare)
+            i = find_hit(hits, vare.levvarenr, vare.dessin)
+            if i is None:
+                raise RobotFejl(f"{vare.dessin or vare.levvarenr}: varen blev ikke fundet efter oprettelse.")
+        foer = hits[i]["kladde"]
+        self._aabn_hit(page, hits[i]["raekke"])
+        mangler = self._tast_antal(page, vare)
+        forventet = foer + vare.stk - sum(v.antal for v in mangler)
+        efter = self._soeg(page, vare)
+        j = find_hit(efter, vare.levvarenr, vare.dessin)
+        if j is None or efter[j]["kladde"] != forventet:
+            raise RobotFejl(f"{vare.dessin or vare.levvarenr}: DDD's kladde viser "
+                            f"{efter[j]['kladde'] if j is not None else '?'} stk., forventet {forventet}. Robotten stopper.")
+        tekst = f"{vare.stk - sum(v.antal for v in mangler)} stk. i kladden"
+        if mangler:
+            tekst += "; findes ikke i DDD: " + ", ".join(f"{v.farve} {v.stoerrelse}".strip() for v in mangler)
+        return VareResultat(vare, "delvis" if mangler else ("oprettet" if oprettet else "ok"), tekst, mangler)

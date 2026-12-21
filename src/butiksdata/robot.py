@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
 import time
 from datetime import date, timedelta
 from pathlib import Path
@@ -24,6 +25,9 @@ from typing import Callable
 log = logging.getLogger(__name__)
 
 PORTAL = "https://dddbackoffice.com/main_home.htm"
+
+# Robottens Chrome-profil kan kun være åben én gang: rapporter og varemodtagelse venter på hinanden.
+PROFIL_LAAS = threading.Lock()
 
 
 class RobotFejl(RuntimeError):
@@ -106,7 +110,7 @@ class DddRobot:
         from playwright.sync_api import sync_playwright
 
         hentet = []
-        with sync_playwright() as p:
+        with PROFIL_LAAS, sync_playwright() as p:
             ctx = self._browser(p)
             try:
                 page = ctx.pages[0] if ctx.pages else ctx.new_page()

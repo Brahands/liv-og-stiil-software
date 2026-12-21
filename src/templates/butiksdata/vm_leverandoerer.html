@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block titel %}Leverandører · Varemodtagelse{% endblock %}
+{% block indhold %}
+<div class="undermenu"><a href="/butiksdata/varemodtagelse">Modtagelser</a><a href="/butiksdata/varemodtagelse/leverandoerer" class="valgt">Leverandører</a></div>
+<div class="kort"><h1>Leverandører fra DDD</h1>
+<p>Kun aktive leverandører kan vælges ved varemodtagelse. DDD kan ikke slette eller skjule gamle leverandører, så du vælger her, hvem I handler med. Kommer der en ny leverandør i DDD, så hent listen igen og tilknyt den.</p>
+<form method="post" action="/butiksdata/varemodtagelse/stamdata" class="linje"><input type="hidden" name="csrf" value="{{ csrf }}">
+<button {{ 'disabled' if koerer }}>Hent leverandører, varegrupper, sortimenter og maskiner fra DDD</button></form>
+{% if stamdata_status %}<p class="lille">{{ stamdata_status }}</p>{% endif %}
+{% if koerer %}<p class="lille">Robotten arbejder ... <a href="">opdatér</a></p>{% endif %}</div>
+{% set aktive = leverandoerer|selectattr('aktiv')|list %}
+<div class="kort"><h2>Aktive ({{ aktive|length }})</h2>
+{% if aktive %}<table>{% for l in aktive %}<tr id="l{{ l.nr }}"><td>{{ l.navn }} <span class="lille">nr. {{ l.nr }}</span></td><td class="tal">
+<form method="post" action="/butiksdata/varemodtagelse/leverandoerer/{{ l.nr }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="aktiv" value="0"><button class="sekundaer lille-knap">Fjern</button></form></td></tr>{% endfor %}</table>
+{% else %}<p class="lille">Ingen endnu. Tilknyt dem nedenfor.</p>{% endif %}</div>
+<div class="kort"><h2>Tilknyt en leverandør fra DDD</h2>
+<input id="sog" placeholder="Søg ..." oninput="for(const r of document.querySelectorAll('#alle tr'))r.hidden=!r.textContent.toLowerCase().includes(this.value.toLowerCase())">
+<table id="alle">{% for l in leverandoerer if not l.aktiv %}<tr id="l{{ l.nr }}"><td>{{ l.navn }} <span class="lille">nr. {{ l.nr }}</span></td><td class="tal">
+<form method="post" action="/butiksdata/varemodtagelse/leverandoerer/{{ l.nr }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="aktiv" value="1"><button class="lille-knap">Tilknyt</button></form></td></tr>{% else %}<tr><td class="lille">Hent listen fra DDD først.</td></tr>{% endfor %}</table></div>
+{% endblock %}

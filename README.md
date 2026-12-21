@@ -10,7 +10,7 @@ Intern app for Liv & Stiil. Python, FastAPI, SQLite og server-HTML. Mobilvenlig.
 | `src/loyalitet/` | Kundeklub med klippekort og gavekort | Første version |
 | `src/integrationer/` | Sms (GatewayAPI) og mail (Microsoft 365) | Første version |
 | `src/finans/` | El-afregninger fra Verdo | Første version |
-| `src/butiksdata/` | Dagsrapporter fra DDD Retail, robot der henter dem | Første version |
+| `src/butiksdata/` | Dagsrapporter fra DDD Retail, varemodtagelse, robot der taster i DDD | Første version |
 
 Sociale medier, Webshop, Butiksdata og Finans kommer som nye mapper under `src/`.
 Hvert område har sin egen databasefil i `data/` (fx `loyalitet.db`).
@@ -63,6 +63,22 @@ Opsætning på MSI'en (én gang):
 4. Start appen, åbn **Butiksdata** og tryk **Slå til**. Sæt evt. `ADVARSEL_MAIL` i `.env`.
 
 Robotten kender aldrig adgangskoden. Beder DDD om login igen, viser siden en advarsel, og der sendes en mail.
+
+## Butiksdata: varemodtagelse i DDD
+
+**Butiksdata → Varemodtagelse** (ejere og personale). Samme robot og Chrome-login som rapporterne.
+
+1. **Leverandører**: tryk *Hent ... fra DDD* og tilknyt de leverandører, I handler med. Kun de kan vælges.
+2. **Ny varemodtagelse**: leverandør, faktura-/følgeseddelnr., dato og maskinen, kladden ajourføres på
+   (standard *Back office Kontor*).
+3. Tilføj varer: lev. varenr., dessin, kost/salg, varegruppe og størrelsessortiment (kun brugt til nye varer),
+   farver som fri tekst og antal pr. farve/størrelse. Varegruppen huskes pr. leverandør og varetype.
+4. **Send til DDD**: robotten søger hver vare frem, opretter nye katalogvarer (flueben i Botex Randers webshop)
+   og skriver antal i kladden. Efter hver vare tjekker den kolonnen *Kladde* i DDD og stopper ved afvigelser.
+   Den ajourfører aldrig: det gør du selv i DDD. Ingen billeder (DDD kan ikke have dem).
+
+Ikke færdigt: siden i DDD, hvor farverne skrives på en ny vare, er ikke kortlagt endnu. Robotten stopper
+dér med en besked. Farver/størrelser, som en eksisterende vare ikke har i DDD, markeres og tastes manuelt.
 
 ## GDPR
 
