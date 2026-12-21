@@ -25,7 +25,9 @@ def oversigt(request: Request):
     i_dag = datetime.now(DK).date()
     dage = h.bd.dage(fra=i_dag - timedelta(days=45))
     return vis(request, "butiksdata/oversigt.html", status=h.status(), dage=dage, koersler=h.bd.koersler(25),
-               manglende=h.bd.manglende(i_dag), antal_i_alt=len(h.bd.kendte_datoer()))
+               manglende=h.bd.manglende(i_dag), antal_i_alt=len(h.bd.kendte_datoer()),
+               artikel_maaneder=h.bd.artikel_maaneder(), bestillinger=h.bd.bestillinger(15),
+               historik_mangler=h.manglende_historik(i_dag))
 
 
 @router.post("/robot")

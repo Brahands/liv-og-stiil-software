@@ -53,7 +53,13 @@ program SaClient lægger PDF'en i `C:\SaClient\download`. Appen:
 - kopierer PDF'en til `...\DdD Kasse bilag\regnskabsår 2026-2027\2026-12\19-12-2026.pdf` i OneDrive
   (overskriver aldrig en fil, og lukkedage arkiveres ikke),
 - læser ved første start alle eksisterende dagsrapporter i OneDrive ind (kun læsning),
-- bestiller hver morgen kl. 06:15 de dage, der mangler, når robotten er slået til.
+- bestiller hver morgen kl. 06:15 de dage, der mangler, når robotten er slået til,
+- bestiller samtidig "Liv & Stiil leverandør-report" på katalogniveau for måneden til dato
+  (salg, bruttoavance og lager pr. artikel; gemmes kun i appen). Den 1. bliver det hele forrige måned,
+- henter historik: én af de seneste 12 hele måneder hver anden time, til alle er hentet.
+
+Artikelrapporten tager op til en time i DDD. SaClient kan kun levere, mens DDD er åben i Chrome,
+så mens en rapport venter, åbner robotten portalen hvert 10. minut i et par minutter.
 
 Opsætning på MSI'en (én gang):
 
