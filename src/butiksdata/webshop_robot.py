@@ -150,28 +150,58 @@ class WebshopRobot(VareRobot):
         self._aabn_soegning(page, "Katalogvarer", "Vedligeholdelse")
 
     def _udfyld_soegning(self, page, levnr: int, vgr: int, felter: dict[str, str]):
-        """Udfylder søgefelterne og returnerer rammen, når de står rigtigt. DDD kan genindlæse siden undervejs."""
-        for _ in range(3):
+        """Udfylder søgefelterne ét ad gangen og returnerer rammen, når de står rigtigt. DDD's side ændrer selv på
+        felterne undervejs (og kan genindlæses), så kun de felter, der ikke står rigtigt, udfyldes igen."""
+        alle = {"LEVNR": str(levnr), "VAREGRUPPENR": str(vgr), **felter}
+        valg = {"LEVNR": "LEVVALG", "VAREGRUPPENR": "VAREGRUPPEVALG"}
+        mangler: list[str] = []
+        for forsoeg in range(4):
             f = self._vent(page, "Left", "input[name='EANCODE']")
             try:
                 if not f.evaluate("""([lev, vgr]) => {
-                        const saet = (navn, v) => { const s = document.querySelector(`select[name="${navn}"]`);
-                            const o = s && [...s.options].find(o => o.value.trim() == v); if (o) s.value = o.value; return !!o };
-                        return saet('LEVVALG', lev) && (vgr == '0' || saet('VAREGRUPPEVALG', vgr)) }""", [str(levnr), str(vgr)]):
+                        const findes = (navn, v) => { const s = document.querySelector(`select[name="${navn}"]`);
+                            return !!s && [...s.options].some(o => o.value.trim() == v) };
+                        return findes('LEVVALG', lev) && (vgr == '0' || findes('VAREGRUPPEVALG', vgr)) }""", [str(levnr), str(vgr)]):
                     raise RobotFejl(f"Leverandør {levnr} eller varegruppe {vgr} findes ikke i DDD's søgning.")
-                alle = {"LEVNR": str(levnr), "VAREGRUPPENR": str(vgr), **felter}
-                for navn, v in alle.items():
-                    self._udfyld(f, navn, v)
-                page.wait_for_timeout(300)
+                for navn in mangler or alle:
+                    f = self._vent(page, "Left", "input[name='EANCODE']")
+                    if navn in valg and forsoeg % 2:  # feltet tog ikke imod tallet, så vælges der på listen i stedet
+                        f.evaluate("""([navn, v]) => { const s = document.querySelector(`select[name="${navn}"]`);
+                            const o = [...s.options].find(o => o.value.trim() == v); if (o) { s.value = o.value;
+                                s.dispatchEvent(new Event('change', {bubbles: true})) } }""", [valg[navn], alle[navn]])
+                    else:
+                        self._udfyld(f, navn, alle[navn])
+                    if navn in valg:
+                        page.wait_for_timeout(400)
+                page.wait_for_timeout(200)
                 f = self._vent(page, "Left", "input[name='EANCODE']")
-                staar = {n: _ord(f.input_value(f"[name='{n}']", timeout=5000)) for n in alle}
-                # Et felt kan være kortere end teksten. Så søges der på begyndelsen af den
-                if all(bool(staar[n]) == bool(_ord(v)) and _ord(v).startswith(staar[n]) for n, v in alle.items()):
+                staar = f.evaluate("""navne => Object.fromEntries(navne.map(n => {
+                    const e = document.querySelector(`[name="${n}"]`); return [n, e ? e.value.trim() : null] }))""",
+                                   [*alle, *valg.values()])
+                mangler = [n for n, v in alle.items() if not self._staar_rigtigt(n, v, staar, valg)]
+                if not mangler:
                     return f
+                log.info("DDD: søgefelter, der ikke blev som skrevet: %s", "; ".join(
+                    f"{n} skrevet '{alle[n]}' står '{staar[n]}'" for n in mangler) + f"; lister {[staar[x] for x in valg.values()]}")
             except PlaywrightFejl:
                 log.info("DDD: søgesiden blev genindlæst, mens den blev udfyldt")
-            page.wait_for_timeout(700)
-        raise RobotFejl("Søgefelterne i DDD kunne ikke udfyldes.")
+            page.wait_for_timeout(500)
+        try:
+            log.warning("DDD: søgeformularens felter: %s", f.evaluate("""() => [...document.querySelectorAll('input, select')].map(e =>
+                [e.tagName, e.type, e.name, e.maxLength, ...['onchange', 'onblur', 'onfocus', 'onkeyup', 'onkeydown', 'onkeypress']
+                    .filter(h => e.getAttribute(h)).map(h => h + '=' + e.getAttribute(h).slice(0, 80))].join(' ')).join(' | ')"""))
+        except PlaywrightFejl:
+            pass
+        raise RobotFejl("Søgefelterne i DDD kunne ikke udfyldes: " + ", ".join(mangler))
+
+    @staticmethod
+    def _staar_rigtigt(navn: str, v: str, staar: dict, valg: dict) -> bool:
+        s = _ord(staar[navn] or "")
+        if navn in valg:  # nummeret eller listen, for DDD bruger begge dele. De må ikke være uenige
+            tal = [int(x) for x in (s, _ord(staar[valg[navn]] or "")) if x.isdigit() and int(x)]
+            return bool(tal) and set(tal) == {int(v)} or (int(v) == 0 and not tal)
+        # Et felt kan være kortere end teksten. Så søges der på begyndelsen af den
+        return bool(s) == bool(_ord(v)) and _ord(v).lower().startswith(s.lower())
 
     def _katalogsoeg(self, page, levnr: int, vgr: int, varenr: str = "", dessin: str = "",
                      pil: int = 4) -> tuple[list[dict], bool]:
