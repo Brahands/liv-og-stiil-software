@@ -15,7 +15,7 @@ from ..config import Indstillinger
 from ..db import DK
 from ..liv_og_stiil.brugere import kraev_rolle
 from ..web import besked, tjek_csrf, vis
-from .robot import LoginKraevet, RobotFejl
+from .robot import LoginKraevet, RobotFejl, url_kilde
 from .vare_robot import VareResultat, VareRobot
 from .varemodtagelse import STANDARD_MASKINE, STATUS_TEKST, Fejl, Varemodtagelser, kr_tekst, saml_varer
 
@@ -33,7 +33,7 @@ class VaremodtagelseTjeneste:
     def __init__(self, ind: Indstillinger, vm: Varemodtagelser | None = None, robot: VareRobot | None = None):
         self.vm = vm or Varemodtagelser(ind.data_dir)
         self.robot = robot or VareRobot(ind.ddd_chrome_profil, ind.ddd_butik_id, bruger=ind.ddd_bruger, kode=ind.ddd_kode,
-                                        tilladt=not ind.er_test or ind.ddd_i_test)
+                                        tilladt=not ind.er_test or ind.ddd_i_test, url=url_kilde(ind))
         self.arbejder = threading.Lock()
         self.ai_noegle = ind.anthropic_noegle
         self.robot.sidemappe = Path(ind.data_dir) / "ddd-sider"
@@ -315,9 +315,135 @@ async def indbakke_upload(request: Request):
     return _tilbage(f"{STI}/indbakke?valgt={fid}#faktura")
 
 
+# ---------- Excel-import ----------
+def _excel_mappe(t: "VaremodtagelseTjeneste") -> Path:
+    return t.faktura_mappe.parent / "excel"
+
+
+def _excel_hent(t, token: str) -> tuple[dict, bytes] | None:
+    import re as _re
+    if not _re.fullmatch(r"[0-9a-f]{32}", token or ""):
+        return None
+    m = _excel_mappe(t)
+    try:
+        return json.loads((m / f"{token}.json").read_text(encoding="utf-8")), (m / f"{token}.bin").read_bytes()
+    except OSError:
+        return None
+
+
 @router.get("/excel")
 def excel(request: Request):
-    return vis(request, "butiksdata/vm_excel.html")
+    t = tj(request)
+    return vis(request, "butiksdata/vm_excel.html", leverandoerer=t.vm.leverandoerer(kun_aktive=True), ark=None)
+
+
+@router.post("/excel")
+async def excel_upload(request: Request):
+    import uuid
+    form = await request.form()
+    t = tj(request)
+    fil = form.get("fil")
+    data = await fil.read() if fil is not None and hasattr(fil, "read") else b""
+    if not data:
+        besked(request, "Vælg Excel-arket (.xlsx eller .csv).", "fejl")
+        return _tilbage(f"{STI}/excel")
+    if len(data) > 20 * 1024 * 1024:
+        besked(request, "Filen er for stor (over 20 MB).", "fejl")
+        return _tilbage(f"{STI}/excel")
+    token = uuid.uuid4().hex
+    m = _excel_mappe(t)
+    m.mkdir(parents=True, exist_ok=True)
+    (m / f"{token}.bin").write_bytes(data)
+    (m / f"{token}.json").write_text(json.dumps({"filnavn": getattr(fil, "filename", "") or "ark.xlsx",
+                                                 "levnr": int(form.get("levnr") or 0) or None,
+                                                 "kort": None}, ensure_ascii=False), encoding="utf-8")
+    return _tilbage(f"{STI}/excel/{token}")
+
+
+@router.get("/excel/{token}")
+def excel_vis(request: Request, token: str):
+    from . import excel_import as X
+    t = tj(request)
+    h = _excel_hent(t, token)
+    if not h:
+        besked(request, "Arket findes ikke længere. Upload det igen.", "fejl")
+        return _tilbage(f"{STI}/excel")
+    meta, data = h
+    fejl, varer, adv, hoved, kort, rk, hi = "", [], [], [], {}, [], 0
+    try:
+        rk = X.laes_ark(data, meta["filnavn"])
+        hi = X.find_hoved(rk)
+        hoved = rk[hi]
+        husket = json.loads(t.vm.indstilling(f"excel_kort:{meta['levnr']}", "{}")) if meta.get("levnr") else {}
+        kort = meta.get("kort") or X.foreslaa(hoved, husket)
+        varer, adv = X.byg_varer(rk, hi, kort)
+    except X.Fejl as e:
+        fejl = str(e)
+    if varer:
+        fundet = t.katalog.findes(meta.get("levnr"), [v.levvarenr.lower() or "d:" + v.dessin.lower() for v in varer])
+    else:
+        fundet = {}
+    return vis(request, "butiksdata/vm_excel.html", leverandoerer=t.vm.leverandoerer(kun_aktive=True), ark=meta,
+               token=token, fejl=fejl, varer=varer, advarsler=adv, hoved=hoved, kort=kort, felter=X.FELTER,
+               matrix=[hoved[i] for i in X.str_kolonner(hoved)] if hoved and kort.get("str") is None else [],
+               eksempel=rk[hi + 1:hi + 9] if rk else [], fundet=fundet, katalog_klar=t.katalog.klar,
+               maskiner=t.vm.maskiner(), standard_maskine=_standard_maskine(t), i_dag=datetime.now(DK).date().isoformat(),
+               stk=sum(v.stk for v in varer))
+
+
+@router.post("/excel/{token}")
+async def excel_gem(request: Request, token: str):
+    from . import excel_import as X
+    form = await request.form()
+    t = tj(request)
+    h = _excel_hent(t, token)
+    if not h:
+        besked(request, "Arket findes ikke længere. Upload det igen.", "fejl")
+        return _tilbage(f"{STI}/excel")
+    meta, data = h
+    meta["levnr"] = int(form.get("levnr") or 0) or meta.get("levnr")
+    kort = {f: (int(form.get(f"k_{f}")) if str(form.get(f"k_{f}") or "").isdigit() else None) for f in X.FELTER}
+    meta["kort"] = kort
+    (_excel_mappe(t) / f"{token}.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    if form.get("handling") != "indlaes":
+        return _tilbage(f"{STI}/excel/{token}#kort")
+    try:
+        rk = X.laes_ark(data, meta["filnavn"])
+        hi = X.find_hoved(rk)
+        varer, _ = X.byg_varer(rk, hi, kort)
+        if not varer:
+            raise Fejl("Der er ingen varer med antal i arket.")
+        mid = t.vm.ny(int(meta["levnr"] or 0), str(form.get("fakturanr") or ""), str(form.get("dato") or ""),
+                      request.state.bruger["navn"], str(form.get("maskine") or ""))
+    except Fejl as e:
+        besked(request, str(e), "fejl")
+        return _tilbage(f"{STI}/excel/{token}#indlaes")
+    hoved = rk[hi]
+    t.vm.gem_indstilling(f"excel_kort:{meta['levnr']}", json.dumps(
+        {f: hoved[i] for f, i in kort.items() if i is not None and i < len(hoved)}, ensure_ascii=False))
+    fundet = t.katalog.findes(meta["levnr"], [v.levvarenr.lower() or "d:" + v.dessin.lower() for v in varer])
+    linjer, sprunget = 0, []
+    for v in varer:
+        try:
+            linjer += t.vm.tilfoej_linjer(mid, levvarenr=v.levvarenr, dessin=v.dessin, farver=[], stoerrelser=[],
+                                          antal=v.antal, kost=kr_tekst(v.kost_oere), salg=kr_tekst(v.salg_oere),
+                                          varegruppe=t.vm.forslag(meta["levnr"], v.dessin).get("varegruppe"),
+                                          sortiment=None, husk=False, besked="Fra Excel-arket", opret=False)
+        except Fejl as e:
+            sprunget.append(f"{v.levvarenr or v.dessin}: {e}")
+            continue
+        if v.ean and (v.levvarenr.lower() or "d:" + v.dessin.lower()) not in fundet:
+            m = t.vm.hent(mid)
+            from .varemodtagelse import ean_gyldig
+            nye = {l["id"]: (v.ean[(l["farve"], l["stoerrelse"])], "Excel-ark") for l in m["linjer"]
+                   if l["levvarenr"] == v.levvarenr and l["dessin"] == v.dessin
+                   and ean_gyldig(v.ean.get((l["farve"], l["stoerrelse"]), ""))}
+            if nye:
+                t.vm.saet_ean(mid, nye)
+    t.vm.saet_aktiv(int(meta["levnr"]), True)
+    besked(request, f"Arket er lagt i kladden: {linjer} linjer. Sæt flueben ved de nye varer, der skal oprettes, og tryk Send til DDD."
+           + (" Sprunget over: " + "; ".join(sprunget) if sprunget else ""), "fejl" if sprunget else "ok")
+    return _tilbage(f"{STI}/{mid}#kladde")
 
 
 @router.get("/indbakke/opsaetning")
@@ -584,6 +710,23 @@ async def fra_katalog(request: Request, mid: int):
         besked(request, f"{p['dessin'] or p['varenr']}: {sum(antal.values())} stk. ligger i kladden.")
     except Fejl as e:
         besked(request, str(e), "fejl")
+    return _tilbage(f"{STI}/{mid}#kladde")
+
+
+@router.post("/{mid}/opret-alle")
+async def opret_alle(request: Request, mid: int):
+    """Flueben i "Opret som nyt produkt" ved alle varer i kladden, der ikke findes i produktkataloget."""
+    t = tj(request)
+    m = t.vm.hent(mid)
+    if m:
+        noegler = list(dict.fromkeys(l["levvarenr"].strip().lower() or "d:" + l["dessin"].strip().lower() for l in m["linjer"]))
+        fundet = t.katalog.findes(m["levnr"], noegler)
+        try:
+            for n in noegler:
+                if n not in fundet:
+                    t.vm.saet_opret(mid, n, True)
+        except Fejl as e:
+            besked(request, str(e), "fejl")
     return _tilbage(f"{STI}/{mid}#kladde")
 
 

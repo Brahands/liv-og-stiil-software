@@ -333,8 +333,8 @@ def ddd(tmp_path, monkeypatch):
     s = ThreadingHTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=s.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{s.server_port}/"
-    monkeypatch.setattr("src.butiksdata.robot.LOGIN", url)
     robot = WebshopRobot(tmp_path / "chrome")
+    robot.url = url
     monkeypatch.setattr(robot, "_browser", lambda p: p.chromium.launch_persistent_context(
         str(tmp_path / "chrome"), executable_path=CHROMIUM, headless=True, args=["--no-sandbox"], proxy=None))
     yield sider, robot
