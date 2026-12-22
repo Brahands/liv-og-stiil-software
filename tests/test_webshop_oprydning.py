@@ -6,7 +6,7 @@ import re
 import threading
 import time
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,12 +14,14 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
+
 from src.butiksdata.produkter import Produkter, bevaegelser
 from src.butiksdata.robot import RobotFejl
 from src.butiksdata.vareliste import ListeVare, ListeVariant, Vareliste
 from src.butiksdata.webshop_oprydning import ALLE, OprydningFejl, WebshopOprydning
 from src.butiksdata.webshop_robot import Bevaegelser, Flueben, KatalogVare, WebshopRobot
 from src.config import hent_indstillinger
+from src.db import nu
 
 
 @pytest.fixture(autouse=True)
@@ -33,6 +35,12 @@ class FalskRobot:
         self.ddd = {KatalogVare(4, 219, str(n), f"sko {n}"): Flueben(True, "tekst", False, [["SORT", "36", True],
                     ["SORT", "37", False]]) for n in range(60)}
         self.fejl_ved = None
+        self.opslag = {}  # vare -> Bevaegelser; ellers udsolgt og sidst solgt i 2020
+
+    def slaa_op(self, varer, modtag, fejl):
+        for v in varer:
+            b = self.opslag.get(v, Bevaegelser(0, date(2019, 1, 1), date(2019, 1, 1), date(2019, 2, 1), date(2020, 1, 1)))
+            modtag(v, b) if b else fejl(v, "kunne ikke læses")
 
     def laes_flueben(self, varer, modtag, fejl=None, modtag_ean=None):
         for v in varer:
@@ -135,6 +143,26 @@ def test_flere_leverandoerer_i_store_hold(w):
     w.fortryd(kid, "Brian")
     vent(w)
     assert w.koersel(kid)["status"] == "fortrudt" and {v: f.som_dict() for v, f in w.robot.ddd.items()} == foer
+
+
+def test_kun_varer_uden_lager_og_handel_i_13_maaneder(w):
+    """Brian 22-12-2026: har der været bare ét stykke på lager inden for 13 måneder, bliver fluebenet stående."""
+    laas_op(w)
+    gammel, nylig = date(2019, 1, 1), nu().date() - timedelta(days=380)
+    tal = lambda a: {"bevaegelser": {"Korrektion manuel": {"År til dato": [a, "0,00"]}}}  # noqa: E731
+    opslag = [Bevaegelser(1, gammel, gammel, gammel, gammel), Bevaegelser(0, gammel, gammel, gammel, nylig), Bevaegelser(0, gammel, nylig, None, None),
+              Bevaegelser(0, None, None, None, None), Bevaegelser(0, gammel, gammel, gammel, gammel, tal("-1")), None,
+              Bevaegelser(0, gammel, gammel, gammel, gammel, tal("0")), Bevaegelser(0, gammel, gammel, gammel, nu().date() - timedelta(days=400))]
+    ids = [next(v["id"] for v in w.varer(4) if v["varenr"] == str(n)) for n in range(8)]
+    w.robot.opslag = {KatalogVare(4, 219, str(n), f"sko {n}"): b for n, b in enumerate(opslag)}
+    kid = w.ryd_op(4, "Bubetti", ids, 8, "Brian")
+    vent(w)
+    k = w.koersel(kid)
+    assert [v["status"] for v in k["varer"]] == ["sprunget"] * 6 + ["fjernet"] * 2, [v["note"] for v in k["varer"]]
+    assert [f.i_webshop for f in list(w.robot.ddd.values())[:8]] == [True] * 6 + [False] * 2
+    assert "1 på lager" in k["varer"][0]["note"] and "solgt" in k["varer"][1]["note"] and "købt hjem" in k["varer"][2]["note"]
+    tilbage = {v["id"] for v in w.produkter.til_oprydning([4])}
+    assert not tilbage & set(ids[:3]) and set(ids[3:6]) <= tilbage  # kendt handel kommer ikke på listen igen
 
 
 def test_job_kan_stoppes_og_vare_paa_lager_igen_roeres_ikke(w):

@@ -55,13 +55,13 @@ def side(tmp_path, monkeypatch):
 def test_marker_alle_og_fjern_enkelte(side):
     s, app, mp = side
     w = app.state.webshop_oprydning
-    s.goto("/butiksdata/oprydning/webshop/leverandoer/4?lager=alle")
+    s.goto("/butiksdata/oprydning/webshop/leverandoer/4")
     assert s.locator("#antalvalg option:not([disabled])").all_inner_texts() == ["1"]
     s.click("#alle")
     assert s.locator("[name=vare]:checked").count() == 1
     mp.setattr(w, "loft", lambda: 1_000_000)
     s.reload()
-    assert "1198 varer med webshop-flueben" in s.inner_text("body") and s.locator("[name=vare]").count() == 1198
+    assert "1197 varer med webshop-flueben" in s.inner_text("body") and s.locator("[name=vare]").count() == 1197
     s.click("#alle")
     assert s.locator("[name=vare]:checked").count() == 1197  # ikke dem uden flueben og ikke den på lager
     s.locator("[name=vare]:checked").first.uncheck()

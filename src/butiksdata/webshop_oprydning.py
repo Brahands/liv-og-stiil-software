@@ -5,6 +5,8 @@ Reglerne (Brian 21-12-2026): Der køres aldrig bare en stor kørsel. Webshoppen 
   2. Robotten læser fluebenene på de valgte varer og gemmer dem som kopi, både i databasen og som fil. Filen læses igen.
   3. Ejeren godkender netop de varer: enten før kopien tages ("Slet webshop-artikler i DDD") eller efter en prøvekørsel.
      Uden en kontrolleret kopi ændres intet. Lige før en vare ændres, skal DDD stadig passe med kopien.
+     Varer med flueben slås op i DDD. Er der noget på lager, eller har varen været købt eller solgt inden for 13 måneder eller rettet i år,
+     bliver fluebenene stående (Brian 22-12-2026, se produkter.nylig_handel).
   4. Efter hver vare læses DDD igen. Ved den første afvigelse stopper robotten. En vare, der ikke kan læses, springes over.
      Store job tages i hold à HOLD varer, så anden brug af DDD kan komme til imellem. Ejeren kan stoppe et job undervejs.
   5. "Fortryd kørsel" sætter hvert flueben tilbage, som det stod i kopien.
@@ -22,7 +24,7 @@ from pathlib import Path
 
 from ..db import Database, nu_iso
 from ..integrationer.sumoshop import SumoFejl, SumoShop
-from .produkter import Produkter
+from .produkter import Produkter, nylig_handel
 from .robot import LoginKraevet, RobotFejl
 from .webshop_robot import Flueben, KatalogVare, WebshopRobot
 
@@ -54,7 +56,7 @@ VARE_TEKST = {"valgt": "Ikke læst", "kopieret": "Kopi gemt, ikke slettet", "i_g
 PAUSE = 1.5  # sekunder mellem to hold
 LOGIN_FORSOEG, LOGIN_PAUSE = 4, 20 * 60
 HOLD = 10  # så mange varer læses og fjernes ad gangen
-SEK_LAES, SEK_FJERN = 12, 45  # omtrentlig tid pr. vare uden og med flueben
+SEK_LAES, SEK_FJERN = 12, 60  # omtrentlig tid pr. vare uden og med flueben
 ALLE = 1_000_000  # intet loft
 LOFT_TRIN = ((0, 5), (5, 100), (20, ALLE))  # (så mange varer i ét job er gået godt, så mange må der tages)
 ANTAL_VALG = (1, 5, 20, 50, 100, ALLE)
@@ -163,9 +165,9 @@ class WebshopOprydning:
                 "SELECT produkt_id, status FROM koersel_vare WHERE status IN ('fjernet','fortrudt','i_gang') ORDER BY id")}
         return [{**v, "sidst": sidst.get(v["id"])} for v in self.produkter.liste(levnr, lager=lager)]
 
-    def valgbare(self, levnre=None, med_lager: bool = False) -> list[dict]:
+    def valgbare(self, levnre=None) -> list[dict]:
         """Varerne, der med sikkerhed har flueben, og som kan vælges enkeltvis. levnre=None: hos alle leverandører."""
-        ider = [v["id"] for v in self.produkter.til_oprydning(levnre, med_lager) if v["kendt"]]
+        ider = [v["id"] for v in self.produkter.til_oprydning(levnre) if v["kendt"]]
         return self.produkter.liste(ider=ider) if ider else []
 
     # ---------- læsning fra DDD (ændrer intet) ----------
@@ -334,8 +336,30 @@ class WebshopOprydning:
             self._spring_over(varer[vare]["id"], besked)
             self.produkter.saet_web(varer[vare]["produkt_id"], "fejl")
         self._i_ddd(lambda: self.robot.laes_flueben(list(varer), modtag, fejl), any(v["status"] != "valgt" for v in k["varer"]))
+        self._tjek_handel(varer, any(v["status"] != "valgt" for v in k["varer"]))
         self._gem_kopifil(kid)
         self._tjek_kopi(kid)
+
+    def _tjek_handel(self, varer: dict, igen: bool) -> None:
+        """Slår lager, køb og salg op i DDD lige nu for varerne med flueben og springer dem over, der ikke har ligget stille i 13 måneder."""
+        with self.db.forbindelse() as c:
+            kopieret = {r["id"] for r in c.execute("SELECT id, kopi FROM koersel_vare WHERE status='kopieret' AND id IN (SELECT value FROM json_each(?))",
+                                                   (json.dumps([v["id"] for v in varer.values()]),)) if Flueben.fra_dict(json.loads(r["kopi"])).i_webshop}
+        mangler = {vare: v for vare, v in varer.items() if v["id"] in kopieret}
+        if not mangler:
+            return
+        self._tjek_stop()
+
+        def modtag(vare, b) -> None:
+            self._tjek_stop()
+            v = mangler.pop(vare)
+            self.produkter.saet_opslag(v["produkt_id"], b)
+            if grund := nylig_handel(b):
+                self._spring_over(v["id"], f"{grund} Fluebenet er ikke fjernet.")
+        alle = list(mangler)
+        self._i_ddd(lambda: self.robot.slaa_op([v for v in alle if v in mangler], modtag, lambda vare, besked: self._tjek_stop()), igen)
+        for v in mangler.values():  # kunne ikke slås op
+            self._spring_over(v["id"], "Lager, køb og salg kunne ikke læses i DDD. Fluebenet er ikke fjernet.")
 
     def _spring_over(self, vid: int, note: str) -> None:
         with self.db.forbindelse() as c:

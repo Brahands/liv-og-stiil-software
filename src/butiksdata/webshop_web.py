@@ -53,7 +53,7 @@ def forside(request: Request):
         a["kendte" if v["kendt"] else "ulaeste"] += 1
     return vis(request, "butiksdata/wo_oversigt.html", koerer=w.koerer, koersler=w.koersler(), navne=navne,
                leverandoerer=sorted(antal.values(), key=lambda x: x["navn"].lower()), kendte=sum(a["kendte"] for a in antal.values()),
-               har_varer=bool(antal or w.produkter.leverandoerer()), sek=(SEK_FJERN, SEK_LAES),
+               maaneder=STILLE_MAANEDER, har_varer=bool(antal or w.produkter.leverandoerer()), sek=(SEK_FJERN, SEK_LAES),
                aktiv=w.aktiv(), **loft_visning(w.loft()), status_tekst=STATUS_TEKST, vare_tekst=VARE_TEKST,
                billeder=w.produkter.foerste_billeder(),
                nat=request.app.state.natkoersel.status())
@@ -91,9 +91,9 @@ async def leverandoerer(request: Request):
 
 
 @router.get("/varer")
-def varer(request: Request, lager: str = "nej"):
+def varer(request: Request):
     """Alle udsolgte varer med kendt flueben, på tværs af leverandører."""
-    return _varer(request, None, "alle leverandører", lager)
+    return _varer(request, None, "alle leverandører")
 
 
 @router.post("/varer/proev")
@@ -111,16 +111,15 @@ async def natkoersel(request: Request):
 
 
 @router.get("/leverandoer/{levnr}")
-def leverandoer(request: Request, levnr: int, lager: str = "nej"):
-    return _varer(request, levnr, levnavne(request).get(levnr, f"Leverandør {levnr}"), lager)
+def leverandoer(request: Request, levnr: int):
+    return _varer(request, levnr, levnavne(request).get(levnr, f"Leverandør {levnr}"))
 
 
-def _varer(request: Request, levnr: int | None, navn: str, lager: str):
-    """lager: 'nej' = helt udsolgte, 'stille' = udsolgte uden køb eller salg i 13 måneder, 'alle' = også dem på lager."""
+def _varer(request: Request, levnr: int | None, navn: str):
     w, levnre = wo(request), None if levnr is None else [levnr]
     return vis(request, "butiksdata/wo_leverandoer.html", levnr=levnr, levnavn=navn, navne=levnavne(request),
                sti=f"{STI}/varer" if levnr is None else f"{STI}/leverandoer/{levnr}",
-               varer=[sorter(v) for v in w.valgbare(levnre, lager == "alle") if lager != "stille" or v["stille"]], lager=lager, maaneder=STILLE_MAANEDER,
+               varer=[sorter(v) for v in w.valgbare(levnre)], maaneder=STILLE_MAANEDER,
                ulaeste=sum(not v["kendt"] for v in w.produkter.til_oprydning(levnre)), **loft_visning(w.loft()), koerer=w.koerer, aktiv=w.aktiv(),
                vare_tekst=VARE_TEKST, web_tekst=WEB_TEKST, laes_antal=LAES_ANTAL, status_besked=w.status_besked)
 
