@@ -1,0 +1,15 @@
+{# Boks: læg appen på hjemmeskærmen. Vises kun på telefon/iPad, når den ikke allerede er åbnet fra hjemmeskærmen, og til "Nej tak". #}
+<div class="kort hjemmeskaerm" id="hjemmeskaerm" hidden>
+<img src="/app-ikon-180.png" alt="" class="hjemmeskaerm-ikon">
+<div><h3>Læg Liv &amp; Stiil på hjemmeskærmen</h3>
+<p class="lille">{{ hjemmeskaerm_tekst }}</p>
+<div data-hs="knap" hidden><div class="knaprække"><button type="button" id="hs-installer">Læg på hjemmeskærmen</button><button type="button" class="sekundaer" data-hs-luk>Nej tak</button></div></div>
+<div data-hs="ios" hidden><ol class="hs-trin">
+<li>Tryk på Del-knappen <svg class="hs-del" viewBox="0 0 24 24" aria-label="Del"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5M5 11v9h14v-9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg> <span data-hs="ipad" hidden>øverst</span><span data-hs="iphone">nederst</span> i Safari.</li>
+<li>Rul ned og vælg <b>Føj til hjemmeskærm</b>.</li>
+<li>Tryk på <b>Tilføj</b>.</li></ol>
+<div class="knaprække"><button type="button" class="sekundaer" data-hs-luk>Nej tak</button></div></div>
+<div data-hs="android" hidden><ol class="hs-trin"><li>Tryk på menuen <b>⋮</b> øverst i browseren.</li><li>Vælg <b>Føj til startskærm</b> eller <b>Installer app</b>.</li></ol>
+<div class="knaprække"><button type="button" class="sekundaer" data-hs-luk>Nej tak</button></div></div>
+</div></div>
+<script src="/static/hjemmeskaerm.js?v=1" defer></script>

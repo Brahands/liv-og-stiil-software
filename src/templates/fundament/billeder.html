@@ -9,4 +9,12 @@
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="file" name="billede" accept="image/*" required><button>Skift billede</button></form>
 {% if p.eget %}<form method="post" action="/indstillinger/billeder/{{ p.slot }}/nulstil"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer lille-knap">Brug standardbilledet</button></form>{% endif %}
 </div>{% endfor %}
-</div></div>{% endblock %}
+</div></div>
+<div class="kort" id="app-ikon"><h2>App-ikon på hjemmeskærmen</h2>
+<p>Ikonet, som kunder og medarbejdere får, når de lægger Liv &amp; Stiil på hjemmeskærmen på iPhone, iPad eller Android. Brug et firkantet billede; ellers beskæres det fra midten. Hold tekst og logo væk fra kanterne, da telefonen runder hjørnerne.{% if not appikon_eget %} Viser standardikonet.{% endif %}</p>
+<img src="/app-ikon-512.png?v={{ appikon_version }}" alt="App-ikonet" class="app-ikon-forhaand">
+<form method="post" action="/indstillinger/billeder/app-ikon" enctype="multipart/form-data" class="linje">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="file" name="billede" accept="image/*" required><button>Skift ikon</button></form>
+<div class="knaprække"><a class="knap sekundaer" href="/app-ikon.png" download>Hent ikonet</a>
+{% if appikon_eget %}<form method="post" action="/indstillinger/billeder/app-ikon/nulstil" style="margin:0"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer">Brug standardikonet</button></form>{% endif %}</div>
+<p class="lille">Telefoner, der allerede har genvejen, beholder det gamle ikon, til genvejen lægges på hjemmeskærmen igen.</p></div>{% endblock %}
