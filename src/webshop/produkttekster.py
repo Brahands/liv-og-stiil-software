@@ -70,15 +70,16 @@ Under "fra_kassesystemet" står leverandøren fra butikkens kassesystem. Det er 
 men ikke hvis det er et samlenavn som "Multi brand". "farve_og_stoerrelse" er skrevet som FARVE/STØRRELSE.
 
 Regler:
-- Brug KUN fakta, der står i dataene: navn, mærke, farve, materiale, størrelser, kategori og den beskrivelse,
+- Brug KUN fakta, der står i dataene: navn, mærke, farve, materiale, kategori og den beskrivelse,
   der står der i forvejen. Opfind aldrig pasform, længde, ærmer, halsudskæring, detaljer, vaskeanvisning eller
   materialer. Er noget uklart eller mangler, så skriv det i "usikkerheder" i stedet for at gætte.
 - Teksterne må ALDRIG nævne, at oplysninger mangler, eller bede kunden spørge i butikken. Det hører kun til i
   "usikkerheder". Er der kun navn, mærke og farve, så skriv en kort beskrivelse med det, der er kendt.
+- Nævn ALDRIG størrelser i teksterne. Webshoppen viser selv dem, der er på lager, og de skifter.
 - Tonen er varm, enkel og konkret, som en dygtig ekspedient. Ingen overdrivelser, ingen udråbstegn, ingen emojis.
 - description: HTML med 2-3 korte afsnit i <p>. Første afsnit siger, hvad varen er. Andet giver et enkelt forslag
   til, hvad den kan styles med. Til sidst et afsnit med de kendte fakta, fx
-  "<p>Farve: Dark Sapphire<br>Materiale: 95 % bomuld, 5 % elastan<br>Størrelser: S-XXL</p>".
+  "<p>Farve: Dark Sapphire<br>Materiale: 95 % bomuld, 5 % elastan</p>".
   Faktaafsnittet har kun de linjer, der er kendt.
   Kun tags: p, br, strong.
 - metatitle: højst 60 tegn. Form: "<varens navn> – <farve> | Liv & Stiil". Udelad farven, hvis den ikke er kendt,
