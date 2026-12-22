@@ -210,6 +210,24 @@ def qr_png(request: Request):
     return Response(buf.getvalue(), media_type="image/png")
 
 
+@router.get("/opsaetning")
+def opsaetning(request: Request):
+    """Opsætning af Loyalitet. Flere punkter kommer til senere."""
+    undersider = [{"navn": "Udbakke", "href": "/loyalitet/opsaetning/udbakke",
+                   "tekst": "Alle sms'er og mails, appen har sendt til kunderne, og om de er kommet frem."}]
+    if request.state.bruger["rolle"] == "ejer":
+        undersider.append({"navn": "Wallet", "href": "/loyalitet/opsaetning/wallet",
+                           "tekst": "Klippekortet i Apple Wallet og Google Wallet, og beskeder til kortene."})
+    return vis(request, "omraade_forside.html", omraade={"noegle": "loyalitet", "navn": "Opsætning", "undersider": undersider})
+
+
 @router.get("/udbakke")
+@router.get("/wallet")
+def gammel_adresse(request: Request):
+    """Udbakke og Wallet lå direkte i menuen indtil 22-12-2026. Gamle links virker stadig."""
+    return RedirectResponse("/loyalitet/opsaetning" + request.url.path.removeprefix("/loyalitet"), 307)
+
+
+@router.get("/opsaetning/udbakke")
 def udbakke(request: Request):
     return vis(request, "loyalitet/udbakke.html", rækker=klub(request).udbakke(), test=request.app.state.ind.testtilstand)

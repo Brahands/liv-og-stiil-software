@@ -152,7 +152,7 @@ def scan(request: Request, serial: str):
     return RedirectResponse(f"/loyalitet/kunde/{pas['medlem_id']}", 303)
 
 
-@personale.get("/wallet", dependencies=[Depends(kraev_rolle("ejer"))])
+@personale.get("/opsaetning/wallet", dependencies=[Depends(kraev_rolle("ejer"))])
 def opsaetning(request: Request):
     w = wallet(request)
     ops = w.ops
@@ -197,7 +197,7 @@ async def apple_certifikat(request: Request):
                 besked(request, "Apples mellemcertifikat kunne ikke hentes automatisk. Upload det nederst på siden.", "advarsel")
         except WalletFejl as e:
             besked(request, str(e), "fejl")
-    return RedirectResponse("/loyalitet/wallet", 303)
+    return RedirectResponse("/loyalitet/opsaetning/wallet", 303)
 
 
 @personale.post("/wallet/apple/wwdr", dependencies=[Depends(kraev_rolle("ejer"))])
@@ -209,7 +209,7 @@ async def apple_wwdr(request: Request):
             besked(request, "Apples mellemcertifikat er gemt.")
         except WalletFejl as e:
             besked(request, str(e), "fejl")
-    return RedirectResponse("/loyalitet/wallet", 303)
+    return RedirectResponse("/loyalitet/opsaetning/wallet", 303)
 
 
 @personale.post("/wallet/google", dependencies=[Depends(kraev_rolle("ejer"))])
@@ -228,7 +228,7 @@ async def google(request: Request):
                 besked(request, f"Nøglefilen er gemt. Husk at give {email} adgang i Google Pay & Wallet Console.")
             except WalletFejl as e:
                 besked(request, str(e), "fejl")
-    return RedirectResponse("/loyalitet/wallet", 303)
+    return RedirectResponse("/loyalitet/opsaetning/wallet", 303)
 
 
 @personale.post("/wallet/besked", dependencies=[Depends(kraev_rolle("ejer"))])
@@ -236,10 +236,10 @@ async def send_besked(request: Request):
     f = await request.form()
     if f.get("bekraeft") != "ja":
         besked(request, "Sæt flueben for at bekræfte, at beskeden skal sendes.", "fejl")
-        return RedirectResponse("/loyalitet/wallet#besked", 303)
+        return RedirectResponse("/loyalitet/opsaetning/wallet#besked", 303)
     try:
         antal = wallet(request).send_besked(str(f.get("tekst", "")), request.state.bruger["navn"])
         besked(request, f"Beskeden er sendt til {antal} Wallet-kort.")
     except WalletFejl as e:
         besked(request, str(e), "fejl")
-    return RedirectResponse("/loyalitet/wallet#besked", 303)
+    return RedirectResponse("/loyalitet/opsaetning/wallet#besked", 303)
