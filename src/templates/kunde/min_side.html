@@ -20,7 +20,8 @@
 <p><button>Gem mine valg</button></p></form></div>
 <div class="kort" id="oplysninger"><h2>Dine oplysninger</h2>
 <form method="post" action="/k/{{ m.side_token }}/profil"><input type="hidden" name="csrf" value="{{ csrf }}">
-<label>Navn</label><input name="navn" value="{{ m.navn }}" autocomplete="name" required>
+<div class="gitter"><div><label>Fornavn</label><input name="fornavn" value="{{ m.fornavn or '' }}" autocomplete="given-name" required></div>
+<div><label>Efternavn</label><input name="efternavn" value="{{ m.efternavn or '' }}" autocomplete="family-name" required></div></div>
 <label>E-mail</label><input name="email" type="email" value="{{ m.email or '' }}" autocomplete="email">
 <label>Adresse (valgfri)</label><input name="adresse" value="{{ m.adresse or '' }}" autocomplete="street-address" placeholder="Vej og nummer, postnr. og by">
 <p><button class="sekundaer">Gem oplysninger</button></p></form>

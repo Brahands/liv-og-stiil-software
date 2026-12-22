@@ -376,3 +376,19 @@ def test_soegning_fra_3_tegn_i_navn_mobil_og_email(klub):
     assert navne("livogstiil") == ["Anette Rasmussen"]
     with pytest.raises(KlubFejl):
         klub.opret_testkunder()  # kun i testmiljøet
+
+
+def test_fornavn_og_efternavn(ind, klub):
+    mid = klub.opret_medlem(None, "20304050", None, status="afventer", oprettet_af="test",
+                            fornavn=" Anne  Marie ", efternavn="Hansen")
+    m = klub.hent(mid)
+    assert (m["navn"], m["fornavn"], m["efternavn"]) == ("Anne Marie Hansen", "Anne Marie", "Hansen")
+    with pytest.raises(KlubFejl, match="efternavn"):
+        klub.opret_medlem(None, "20304051", None, status="afventer", oprettet_af="test", fornavn="Helle", efternavn="")
+    klub.opdater_kontakt(mid, None, None, "test", fornavn="Anne-Marie", efternavn="Hansen Berg")
+    assert klub.hent(mid)["navn"] == "Anne-Marie Hansen Berg"
+    # Gamle kunder med ét navnefelt deles automatisk
+    with klub.db.forbindelse() as c:
+        c.execute("UPDATE medlemmer SET fornavn=NULL, efternavn=NULL, navn='Brian Rasmussen' WHERE id=?", (mid,))
+    k2 = Klub(ind)
+    assert (k2.hent(mid)["fornavn"], k2.hent(mid)["efternavn"]) == ("Brian", "Rasmussen")

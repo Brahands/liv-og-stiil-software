@@ -2,7 +2,8 @@
 {% block indhold %}<div class="kort"><h1>Bliv medlem af kundeklubben</h1>
 <p>Få 1 klip for hver 350 kr, du handler for i butikken. Når du har 10 klip, får du et gavekort på 350 kr.</p>
 <form method="post" action="/k/tilmeld"><input type="hidden" name="csrf" value="{{ csrf }}">
-<label>Navn</label><input name="navn" value="{{ f.get('navn','') }}" autocomplete="name" required>
+<div class="gitter"><div><label>Fornavn</label><input name="fornavn" value="{{ f.get('fornavn','') }}" autocomplete="given-name" required></div>
+<div><label>Efternavn</label><input name="efternavn" value="{{ f.get('efternavn','') }}" autocomplete="family-name" required></div></div>
 <label>Mobilnummer</label><input name="mobil" value="{{ f.get('mobil','') }}" inputmode="tel" autocomplete="tel" required>
 <label>E-mail (valgfri)</label><input name="email" type="email" value="{{ f.get('email','') }}" autocomplete="email">
 <label class="valg"><input type="checkbox" name="medlem" value="ja" required> <span>Jeg vil være medlem af Liv & Stiils kundeklub og accepterer, at mine køb registreres, så jeg kan få klip og gavekort. <a href="/k/privatliv" target="_blank">Læs hvordan vi passer på dine oplysninger</a>.</span></label>
