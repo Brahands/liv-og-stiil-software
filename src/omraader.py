@@ -1,7 +1,7 @@
 """Appens hovedområder: kasserne på velkomstsiden og menuen i toppen inde i hvert område.
 
 Et område uden 'start' er ikke bygget endnu og vises som "kommer senere".
-'roller' er de roller, der må åbne området. 'stier' er de URL-præfikser, der hører til området.
+Hvem der må åbne hvad, står i liv_og_stiil/adgang.py ('roller' bruges ikke længere). 'stier' er de URL-præfikser, der hører til området.
 Nye undersider tilføjes ved at udvide 'menu' her.
 """
 
@@ -51,7 +51,7 @@ OMRAADER = [
         "start": "/loyalitet", "roller": ("ejer", "personale"), "stier": ("/loyalitet",),
         "menu": [("Kunder", "/loyalitet"), ("Gavekort", "/loyalitet/gavekort"),
                  ("Kundeaftener", "/loyalitet/kundeaftener"), ("QR-kode", "/loyalitet/qr"),
-                 ("Opsætning", "/loyalitet/opsaetning")],
+                 ("Wallet-beskeder", "/loyalitet/wallet-beskeder"), ("Opsætning", "/loyalitet/opsaetning")],
     },
     {
         "noegle": "sociale-medier", "navn": "Sociale medier",
@@ -76,7 +76,7 @@ OMRAADER = [
     },
     {
         "noegle": "finans", "navn": "Finans",
-        "tekst": "Fakturaer, el-afregninger, kontoudtog og bogføring. Kun for ejere.",
+        "tekst": "Fakturaer, el-afregninger, kontoudtog og bogføring.",
         "start": "/finans/el", "roller": ("ejer",), "stier": ("/finans",),
         "menu": [("El (Verdo)", "/finans/el"), ("Konti og målere", "/finans/el-indstillinger"),
                  ("e-conomic", "/finans/economic")],
@@ -97,11 +97,24 @@ OMRAADER = [
 ]
 
 
-def synlige(bruger) -> list[dict]:
-    """Områderne til velkomstsiden. Et område, brugeren ikke har adgang til, vises ikke."""
+def synlige(bruger, punkter: frozenset = frozenset(), admin: bool = False) -> list[dict]:
+    """Områderne til velkomstsiden. Et område, brugeren ikke har et eneste punkt i, vises ikke.
+    Et område, der ikke er bygget endnu, vises kun for administratorer ("kommer senere")."""
+    from .liv_og_stiil import adgang
     if not bruger:
         return []
-    return [o for o in OMRAADER if bruger["rolle"] in o["roller"]]
+    ud = []
+    for o in OMRAADER:
+        if admin:
+            ud.append(o)
+            continue
+        if not any(adgang.EFTER_NOEGLE[n].omraade == o["noegle"] for n in punkter):
+            continue
+        start = o["start"]
+        if start and not adgang.har(punkter, start, False):
+            start = next((h for _, h in o["menu"] if adgang.har(punkter, h, False)), None)
+        ud.append({**o, "start": start})
+    return ud
 
 
 def aktuelt(sti: str) -> dict | None:

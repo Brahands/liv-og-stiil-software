@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% from "fundament/_punkter.html" import flueben %}{% block titel %}{{ den.navn }} · Brugere{% endblock %}
+{% block indhold %}<div class="kort"><h1>{{ den.navn }}</h1>
+<p class="lille">Brugernavn: {{ den.brugernavn }}{% if not den.aktiv %} · <span class="maerke">deaktiveret</span>{% endif %}</p>
+<form method="post" action="/brugere/{{ den.id }}" id="adgang"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Profil</label><select name="profil" id="profil">{% for p in profiler %}<option value="{{ p.id }}"{% if p.id == valgt_profil %} selected{% endif %}>{{ p.navn }}</option>{% endfor %}</select>
+<p class="lille">Når du skifter profil, sættes fluebenene efter profilen. Bagefter kan du rette dem for netop {{ den.navn.split(' ')[0] }}.</p>
+<div id="admin-tekst" class="besked"{% if valgt_profil != 'admin' %} hidden{% endif %}>En administrator kan alt, også opsætning, oprydning og brugere.</div>
+<div id="punkter"{% if valgt_profil == 'admin' %} hidden{% endif %}>{{ flueben(grupper, punkter) }}</div>
+<p><button>Gem adgang</button> <a class="knap sekundaer" href="/brugere">Tilbage til brugere</a></p>
+</form></div>
+<script>
+(function(){
+  const profiler = {{ profiler|tojson }};
+  const valg = document.getElementById('profil');
+  valg.addEventListener('change', () => {
+    const p = profiler.find(x => String(x.id) === valg.value);
+    const admin = valg.value === 'admin';
+    document.getElementById('punkter').hidden = admin;
+    document.getElementById('admin-tekst').hidden = !admin;
+    if (p && !admin) document.querySelectorAll('#punkter input[name=punkt]').forEach(i => { i.checked = p.punkter.includes(i.value); });
+  });
+})();
+</script>{% endblock %}

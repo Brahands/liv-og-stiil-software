@@ -329,6 +329,19 @@ dialog ul{max-height:12rem;overflow:auto;padding-left:1.2rem;margin:.6rem 0}
 .kortgitter{display:grid;grid-template-columns:repeat(4,1fr);gap:.7rem}.kortgitter label{margin:0 0 .25rem;font-size:.85rem;color:#6b645c}.kortgitter select{margin:0}
 .fstr.eksempel td{font-size:.82rem;text-align:left;white-space:nowrap;padding:.3rem .5rem;border-bottom:1px solid #EFE8DD}.fstr.eksempel th{text-align:left;white-space:nowrap;border-radius:0}
 @media(max-width:900px){.kortgitter{grid-template-columns:1fr 1fr}}
+
+/* Flueben for adgang pr. punkt (Brugere og Profiler) */
+.punkt-gitter{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:1rem;margin:1rem 0}
+.punkt-gruppe{border:1px solid var(--linje);border-radius:var(--runding);padding:.6rem 1rem;margin:0}
+.punkt-gruppe legend{font-weight:400;padding:0 .4rem}
+.kun-mobil{display:none}
+@media (max-width:640px){
+.liste-mobil tr:first-child{display:none}
+.liste-mobil tr{display:block;border-bottom:1px solid var(--linje);padding:.7rem 0}
+.liste-mobil td{display:block;border:0;padding:.15rem 0}
+.liste-mobil td:first-child{font-weight:400}
+.kun-mobil{display:inline}
+}
 /* Dashboard */
 .dash-top{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap;margin-bottom:1rem}
 .dash-top h1,.dash-top h2{margin:0}

@@ -1,0 +1,9 @@
+{# Flueben for alle punkter, der kan tildeles, grupperet pr. område. valgte = de punkter, der er sat. #}
+{% macro flueben(grupper, valgte) %}
+<div class="punkt-gitter">
+{% for omr, punkter in grupper %}<fieldset class="punkt-gruppe"><legend>{{ omr }}</legend>
+{% for p in punkter %}<label class="valg"><input type="checkbox" name="punkt" value="{{ p.noegle }}"{% if p.noegle in valgte %} checked{% endif %}> <span>{{ p.navn }}{% if p.tekst %}<br><span class="lille">{{ p.tekst }}</span>{% endif %}</span></label>
+{% endfor %}</fieldset>{% endfor %}
+</div>
+<p class="lille">Opsætning, oprydning, profiler, billeder og integrationer kan kun administratorer.</p>
+{% endmacro %}

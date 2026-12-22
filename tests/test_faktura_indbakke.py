@@ -161,6 +161,10 @@ def test_siderne(ind, monkeypatch):
             ("nova bluse", "BLACK", "S", 2, 29995), ("nova bluse", "BLACK", "M", 3, 29995)]
         assert vm.forslag(67, "nova bluse")["varegruppe"] == 212  # valgt på fakturaen = huskes
         vm.saet_aktiv(67, True)
+        # opsætningen af indbakken er kun for administratorer
+        assert c.get("/butiksdata/varemodtagelse/indbakke/opsaetning").status_code == 403
+        ansat = next(b for b in app.state.brugere.alle() if b["brugernavn"] == "ansat")
+        app.state.brugere.saet_adgang(ansat["id"], "admin", [])
         r = c.get("/butiksdata/varemodtagelse/indbakke/opsaetning")
         assert "b.young" in r.text and "Continue" not in r.text  # kun aktive leverandører
         r = c.post("/butiksdata/varemodtagelse/indbakke/opsaetning", data={

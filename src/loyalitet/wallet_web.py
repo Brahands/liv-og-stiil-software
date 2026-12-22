@@ -231,15 +231,25 @@ async def google(request: Request):
     return RedirectResponse("/loyalitet/opsaetning/wallet", 303)
 
 
-@personale.post("/wallet/besked", dependencies=[Depends(kraev_rolle("ejer"))])
+@personale.get("/wallet-beskeder")
+def wallet_beskeder(request: Request):
+    """Send en besked til Wallet-kortene uden adgang til resten af Wallet-opsætningen."""
+    w = wallet(request)
+    return vis(request, "loyalitet/wallet_beskeder.html", apple_klar=w.ops.apple_klar, google_klar=w.ops.google_klar,
+               modtagere=w.modtagere(), beskeder=w.beskeder(), maks_besked=MAKS_BESKED)
+
+
+@personale.post("/wallet/besked")
 async def send_besked(request: Request):
     f = await request.form()
+    tilbage = ("/loyalitet/opsaetning/wallet" if f.get("tilbage") == "/loyalitet/opsaetning/wallet" and request.state.admin
+               else "/loyalitet/wallet-beskeder") + "#besked"
     if f.get("bekraeft") != "ja":
         besked(request, "Sæt flueben for at bekræfte, at beskeden skal sendes.", "fejl")
-        return RedirectResponse("/loyalitet/opsaetning/wallet#besked", 303)
+        return RedirectResponse(tilbage, 303)
     try:
         antal = wallet(request).send_besked(str(f.get("tekst", "")), request.state.bruger["navn"])
         besked(request, f"Beskeden er sendt til {antal} Wallet-kort.")
     except WalletFejl as e:
         besked(request, str(e), "fejl")
-    return RedirectResponse("/loyalitet/opsaetning/wallet#besked", 303)
+    return RedirectResponse(tilbage, 303)

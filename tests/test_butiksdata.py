@@ -286,7 +286,11 @@ def test_siden(ind, mapper):
     with TestClient(app) as p:
         r = p.get("/butiksdata")
         p.post("/login", data={"csrf": csrf(r.text), "brugernavn": "ansat", "kodeord": "hemmeligt-kodeord", "videre": "/"})
-        assert p.get("/butiksdata").status_code == 403
+        # personale (Butikspersonale) ser kun Varemodtagelse i DDD Retail, ikke salgstal
+        forside = p.get("/butiksdata").text
+        assert "/butiksdata/varemodtagelse" in forside and "/butiksdata/salg" not in forside
+        assert p.get("/butiksdata/salg").status_code == 403
+        assert p.get("/butiksdata/rapporter").status_code == 403
 
     with TestClient(app) as c:
         r = c.get("/butiksdata")

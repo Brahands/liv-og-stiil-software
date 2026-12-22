@@ -20,7 +20,7 @@
 <div class="kort"><h2>Alle gavekort</h2>{% if gavekort %}<table><tr><th>Kode</th><th>Udstedt</th><th>Status</th><th></th></tr>
 {% for g in gavekort %}<tr><td>{{ g.kode }}</td><td>{{ g.udstedt|dato }}</td><td><span class="maerke {{ g.status }}">{{ {'aktiv':'aktiv','indloest':'brugt','annulleret':'annulleret'}[g.status] }}</span>{% if g.indloest %} {{ g.indloest|tid }} af {{ g.indloest_af }}{% endif %}</td>
 <td>{% if g.status=='aktiv' %}<form method="post" action="/loyalitet/gavekort/{{ g.id }}/send-igen" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer">Send igen</button></form>
-{% if bruger.rolle=='ejer' %}<form method="post" action="/loyalitet/gavekort/{{ g.id }}/annuller" style="display:inline" onsubmit="return confirm('Annullér gavekortet?')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="grund" value="Annulleret af ejer"><button class="fare">Annullér</button></form>{% endif %}{% endif %}</td></tr>{% endfor %}</table>
+{% if kan('/loyalitet/gavekort/' ~ g.id ~ '/annuller') %}<form method="post" action="/loyalitet/gavekort/{{ g.id }}/annuller" style="display:inline" onsubmit="return confirm('Annullér gavekortet?')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="grund" value="Annulleret af ejer"><button class="fare">Annullér</button></form>{% endif %}{% endif %}</td></tr>{% endfor %}</table>
 {% else %}<p>Ingen gavekort endnu.</p>{% endif %}</div>
 
 <div class="gitter">
