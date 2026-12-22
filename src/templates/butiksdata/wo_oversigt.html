@@ -32,7 +32,7 @@
     id('sikker-tekst').textContent = `Er du sikker på, at du vil slette webshop-fluebenene i DDD på alle udsolgte varer hos ${lev(v.length)}? Det er op til ${varer(n)}.`;
     id('sikker-liste').replaceChildren(...v.map(x => Object.assign(document.createElement('li'), {textContent: `${x.dataset.navn}: ${varer(+x.dataset.kendte + +x.dataset.ulaeste)}`})));
     id('sikker-ulaest').textContent = u ? `${varer(u)} er ikke læst endnu. Har en vare intet flueben, bliver den ikke ændret.` : '';
-    id('sikker-tid').textContent = `Det tager cirka ${tid(k * {{ sek[0] }} / 60 + 1)}${u ? ` til ${tid((k + u) * {{ sek[0] }} / 60 + 1)}, alt efter hvor mange der har flueben` : ''}.${n > 100 ? ' Du kan stoppe jobbet undervejs, men ikke starte andre oprydninger imens.' : ''}`;
+    id('sikker-tid').textContent = `Det tager cirka ${tid(k * {{ sek[0] }} / 60 + 1)}${u ? ` til ${tid((k + u) * {{ sek[0] }} / 60 + 1)}, alt efter hvor mange der har flueben` : ''}.${n > 100 ? ' Fra kl. 22 til 9 arbejder to robotter på det, og så går det cirka dobbelt så hurtigt. Du kan stoppe jobbet undervejs, men ikke starte andre oprydninger imens.' : ''}`;
     id('ja').textContent = `Ja, ryd op hos ${lev(v.length)}`;
   };
   id('levvalg').addEventListener('change', tael);

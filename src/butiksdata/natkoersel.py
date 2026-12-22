@@ -128,7 +128,7 @@ class Natkoersel:
         # Varelisten hentes også under et langt oprydningsjob, så jobbet opdager varer, der er kommet på lager igen
         if int(self._hent("tomme", "0")) >= MAKS_TOMME or self._bestil(nu) or self.oprydning.koerer:
             return
-        art, varer = self.produkter.naeste_til_natten(PR_GANG)
+        art, varer = self.produkter.naeste_til_natten(PR_GANG * (2 if self.oprydning.har_hjaelp() else 1))
         if not varer:
             return
         try:

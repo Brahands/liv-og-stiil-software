@@ -144,9 +144,11 @@ def nylig_handel(b) -> str:
             return f"Varen er {hvad} {d:%d-%m-%Y}, altså inden for {STILLE_MAANEDER} måneder."
     if not (b.salg_sidst or b.koeb_sidst):
         return "Varen har ingen køb eller salg i DDD og kan være nyoprettet."
-    linjer = (b.tal or {}).get("bevaegelser") or {}
-    for navn in ("Korrektion status", "Korrektion manuel"):
-        if any(x.strip("0,.- ") for x in linjer.get(navn, {}).get("År til dato") or []):
+    rettelser = [x for navn, x in ((b.tal or {}).get("bevaegelser") or {}).items() if navn.startswith("Korrektion")]
+    if not rettelser:
+        return "Varens lagerrettelser kunne ikke læses i DDD."
+    for r in rettelser:
+        if any(x.strip("0,.- ") for x in r.get("År til dato") or []):
             return "Varens lager er rettet i DDD i år."
     return ""
 

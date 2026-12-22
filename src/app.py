@@ -23,7 +23,7 @@ from .butiksdata.produktbilleder import Produktbilleder
 from .butiksdata.produkter import Produkter
 from .butiksdata.varesletning import VareSletning
 from .butiksdata.webshop_oprydning import WebshopOprydning
-from .butiksdata.robot import url_kilde
+from .butiksdata.robot import live_robot, url_kilde
 from .butiksdata.webshop_robot import WebshopRobot
 from .integrationer.sumoshop import SumoShop
 from .rapporter import dashboard_web
@@ -155,6 +155,8 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.state.varesletning = VareSletning(ind.data_dir, app.state.webshop_oprydning, app.state.varemodtagelse.vm.varer_paa_vej)
     app.state.natkoersel = Natkoersel(app.state.produkter, app.state.webshop_oprydning, app.state.ddd)
     app.state.livesalg = Livesalg(app.state.ddd, app.state.produkter, lambda: getattr(app.state, "live", None))
+    app.state.webshop_oprydning.natrobot = live_robot(ind, klasse=WebshopRobot, laas=app.state.livesalg.robot.laas)
+    app.state.webshop_oprydning.natrobot_klar = app.state.livesalg.ledig
     billeder.registrer(app)
     appikon.registrer(app)
 

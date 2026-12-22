@@ -135,6 +135,12 @@ def test_hentes_hvert_femte_minut_og_kun_egne_udskrifter_slettes(live, mapper): 
     assert live.tik(NU + timedelta(minutes=10)) and robot.bestilt == 2 and len(live.gem().linjer) == 2
 
 
+def test_maskinen_er_ledig_naar_butikken_er_lukket(live, monkeypatch):  # noqa: F811
+    assert [live.ledig(NU.replace(hour=h, minute=m)) for h, m in ((21, 59), (22, 0), (3, 0), (8, 44), (8, 45), (12, 0))] == [False, True, True, True, False, False]
+    live.ddd.saet_robot(False)
+    assert not live.ledig(NU.replace(hour=23))
+
+
 def test_en_forsinket_udskrift_hentes_i_stedet_for_en_ny(live, mapper):  # noqa: F811
     robot = live.robot
     robot.lever = False

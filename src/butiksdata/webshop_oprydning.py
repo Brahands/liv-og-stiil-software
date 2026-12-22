@@ -8,6 +8,7 @@ Reglerne (Brian 21-12-2026): Der køres aldrig bare en stor kørsel. Webshoppen 
      Varer med flueben slås op i DDD. Er der noget på lager, eller har varen været købt eller solgt inden for 13 måneder eller rettet i år,
      bliver fluebenene stående (Brian 22-12-2026, se produkter.nylig_handel).
   4. Efter hver vare læses DDD igen. Ved den første afvigelse stopper robotten. En vare, der ikke kan læses, springes over.
+     Om natten arbejder en robot mere på dashboardets DDD-maskine, og de to deler holdene (se _fordel).
      Store job tages i hold à HOLD varer, så anden brug af DDD kan komme til imellem. Ejeren kan stoppe et job undervejs.
   5. "Fortryd kørsel" sætter hvert flueben tilbage, som det stod i kopien.
 Første gang kan der kun vælges 1 vare. Når dens flueben er fjernet og kontrolleret i DDD, er der intet loft, og et job kan have
@@ -19,7 +20,7 @@ import json
 import logging
 import threading
 import time
-from collections import Counter
+from collections import Counter, deque
 from pathlib import Path
 
 from ..db import Database, nu_iso
@@ -55,6 +56,7 @@ VARE_TEKST = {"valgt": "Ikke læst", "kopieret": "Kopi gemt, ikke slettet", "i_g
               "sprunget": "Sprunget over, intet er ændret"}
 PAUSE = 1.5  # sekunder mellem to hold
 LOGIN_FORSOEG, LOGIN_PAUSE = 4, 20 * 60
+HJAELP_KIG = 30  # sekunder mellem at se efter, om den anden maskine er blevet ledig
 HOLD = 10  # så mange varer læses og fjernes ad gangen
 SEK_LAES, SEK_FJERN = 12, 60  # omtrentlig tid pr. vare uden og med flueben
 ALLE = 1_000_000  # intet loft
@@ -74,6 +76,10 @@ def _varer(n: int) -> str:
     return "1 vare" if n == 1 else f"{n} varer"
 
 
+def _i_hold(ider: list[int]) -> list[list[int]]:
+    return [ider[i:i + HOLD] for i in range(0, len(ider), HOLD)]
+
+
 def loft_efter(stoerste: int) -> int:
     """Loftet, når det største job, der er gået godt, havde så mange varer."""
     return next(loft for krav, loft in reversed(LOFT_TRIN) if stoerste >= krav)
@@ -90,7 +96,11 @@ class WebshopOprydning:
     def __init__(self, data_dir: Path, robot: WebshopRobot, produkter: Produkter, sumo: SumoShop | None = None):
         self.db = Database(Path(data_dir) / "webshop_oprydning.db", SKEMA)
         self.kopier = Path(data_dir) / "webshop-kopier"
-        self.robot = robot
+        self._robot = robot
+        self._traad = threading.local()  # den tråd, der bruger den anden DDD-maskine, har sin egen robot
+        self.natrobot, self.natrobot_klar = None, lambda: False  # sættes af app.py
+        self.afbrudt: Exception | None = None  # den ene robot stødte på en afvigelse, så den anden stopper også
+        self.fillaas = threading.Lock()
         self.produkter = produkter
         self.sumo = sumo if sumo and sumo.klar else None
         self.arbejder = threading.Lock()
@@ -122,6 +132,76 @@ class WebshopOprydning:
                       [("Varerne havde intet webshop-flueben i forvejen. Intet er ændret i DDD.", k) for k in {k for _, k in ramt}])
 
     @property
+    def robot(self):
+        return getattr(self._traad, "robot", None) or self._robot
+
+    @robot.setter
+    def robot(self, robot) -> None:
+        self._robot = robot
+
+    def _er_hjaelper(self) -> bool:
+        return getattr(self._traad, "robot", None) is not None
+
+    def har_hjaelp(self) -> bool:
+        return self.natrobot is not None and bool(self.natrobot_klar())
+
+    def _fordel(self, hold: list, arbejde) -> None:
+        """Udfører arbejde(h) for hvert hold. Når den anden DDD-maskine er ledig, tager den hold fra den samme kø.
+        Går noget galt hos den ene, stopper begge. Et afvist login hos hjælperen standser ikke jobbet: holdet lægges tilbage."""
+        koe, slut = deque(hold), threading.Event()
+
+        def hjaelp():
+            self._traad.robot, afvist = self.natrobot, 0
+            while koe and not (slut.is_set() or self.stop or self.afbrudt):
+                if not self.har_hjaelp():
+                    slut.wait(HJAELP_KIG)
+                    continue
+                try:
+                    h = koe.popleft()
+                except IndexError:
+                    return
+                try:
+                    arbejde(h)
+                    afvist = 0
+                except LoginKraevet as e:
+                    koe.appendleft(h)
+                    afvist += 1
+                    log.warning("Oprydning: den anden DDD-maskine kunne ikke logge ind: %s", e)
+                    if afvist == LOGIN_FORSOEG:
+                        return
+                    slut.wait(LOGIN_PAUSE)
+                    continue
+                except Exception as e:  # noqa: BLE001
+                    self.afbrudt = self.afbrudt or e
+                    return
+                slut.wait(PAUSE if getattr(self.natrobot, "logget_af", True) else LOGIN_PAUSE)
+        traad = threading.Thread(target=hjaelp, daemon=True) if self.natrobot and len(hold) > 1 else None
+        if traad:
+            traad.start()
+        try:
+            while True:
+                try:
+                    h = koe.popleft()
+                except IndexError:
+                    slut.set()
+                    if traad:
+                        traad.join()
+                    if koe and not self.afbrudt:
+                        continue
+                    break
+                arbejde(h)
+                if koe:
+                    self._vent(PAUSE)  # dagens rapport, en varemodtagelse eller nattens vareliste kan komme til i DDD
+        except Exception as e:  # noqa: BLE001
+            self.afbrudt = self.afbrudt or e
+        finally:
+            slut.set()
+            if traad:
+                traad.join()
+        if self.afbrudt:
+            raise self.afbrudt
+
+    @property
     def koerer(self) -> bool:
         return self.arbejder.locked()
 
@@ -137,11 +217,13 @@ class WebshopOprydning:
     def _tag_laas(self) -> None:
         if not self.arbejder.acquire(blocking=False):
             raise OprydningFejl("Robotten arbejder allerede. Vent, til den er færdig.")
-        self.stop = False
+        self.stop, self.afbrudt = False, None
 
     def _tjek_stop(self) -> None:
         if self.stop:
             raise OprydningFejl("Du stoppede jobbet.")
+        if self.afbrudt:
+            raise OprydningFejl("Den anden robot er stoppet.")
 
     def bed_om_stop(self, kid: int) -> None:
         """Robotten gør den vare færdig, den er i gang med, og rører ikke resten."""
@@ -195,8 +277,27 @@ class WebshopOprydning:
         def fejl(vare, besked):
             log.warning("Læsning: %s", besked)
             fejlet.append(pid[vare])
+        hjaelper = None
+        if len(pid) > 1 and self.har_hjaelp():
+            anden = dict(list(pid.items())[1::2])
+            pid_her = {v: p for v, p in pid.items() if v not in anden}
+
+            def hjaelp():
+                self._traad.robot = self.natrobot
+                try:
+                    laes(anden, laest, fejl)
+                except Exception as e:  # noqa: BLE001  varerne er stadig ulæste og tages igen senere
+                    log.warning("Læsning på den anden DDD-maskine stoppede: %s", self._fejltekst(e))
+            hjaelper = threading.Thread(target=hjaelp, daemon=True)
+            hjaelper.start()
+        else:
+            pid_her = pid
         try:
-            laes(pid, laest, fejl)
+            try:
+                laes(pid_her, laest, fejl)
+            finally:
+                if hjaelper:
+                    hjaelper.join()
             self.status_besked = f"{tekst} for {len(laest)} {'vare' if len(laest) == 1 else 'varer'}." + (
                 f" {len(fejlet)} kunne ikke læses." if fejlet else "")
         except Exception as e:  # noqa: BLE001
@@ -275,13 +376,11 @@ class WebshopOprydning:
         """Hele jobbet, HOLD varer ad gangen: kopi, kontrol af kopien og, hvis ejeren har sagt ja, fjernelse."""
         k = self.koersel(kid)
         try:
-            for i in range(0, len(k["varer"]), HOLD):
-                if i:
-                    self._vent(PAUSE)  # dagens rapport, en varemodtagelse eller nattens vareliste kan komme til i DDD
-                hold = [v["id"] for v in k["varer"][i:i + HOLD]]
+            def arbejde(hold):
                 self._laes_hold(kid, hold)
                 if k["godkendt"]:
                     self._skift_hold(kid, hold, False)
+            self._fordel(_i_hold([v["id"] for v in k["varer"]]), arbejde)
         except Exception as e:  # noqa: BLE001
             self._stoppet(kid, e)
             return
@@ -307,7 +406,7 @@ class WebshopOprydning:
         k = self.koersel(kid)
         varer = {}
         for v in k["varer"]:
-            if v["id"] not in hold:
+            if v["id"] not in hold or v["status"] not in ("valgt", "kopieret"):
                 continue
             nu = self.produkter.hent(v["produkt_id"])
             if not nu or nu["paa_lager"] and not v["paa_lager"]:  # et stort job kan vare i dagevis
@@ -337,8 +436,9 @@ class WebshopOprydning:
             self.produkter.saet_web(varer[vare]["produkt_id"], "fejl")
         self._i_ddd(lambda: self.robot.laes_flueben(list(varer), modtag, fejl), any(v["status"] != "valgt" for v in k["varer"]))
         self._tjek_handel(varer, any(v["status"] != "valgt" for v in k["varer"]))
-        self._gem_kopifil(kid)
-        self._tjek_kopi(kid)
+        with self.fillaas:
+            self._gem_kopifil(kid)
+            self._tjek_kopi(kid, hold)
 
     def _tjek_handel(self, varer: dict, igen: bool) -> None:
         """Slår lager, køb og salg op i DDD lige nu for varerne med flueben og springer dem over, der ikke har ligget stille i 13 måneder."""
@@ -373,6 +473,7 @@ class WebshopOprydning:
 
     def _i_ddd(self, fn, igen: bool = False) -> None:
         """igen: jobbet er godt i gang, så et afvist login prøves igen, når DDD har sluppet brugeren."""
+        igen = igen and not self._er_hjaelper()  # hjælperen giver holdet videre i stedet
         for forsoeg in range(LOGIN_FORSOEG if igen else 1):
             try:
                 fn()
@@ -387,18 +488,19 @@ class WebshopOprydning:
 
     def _meld(self, fejl: Exception | None) -> None:
         """Fortæller DDD-tjenesten, hvordan login og log af gik, så DDD-brugeren ikke låses af nye forsøg."""
-        if self.efter_session:
+        if self.efter_session and not self._er_hjaelper():
             self.efter_session(self.robot, fejl)
 
     # ---------- kopi ----------
     def kopifil(self, kid: int) -> Path:
         return self.kopier / f"koersel-{kid}.json"
 
-    def _kopi_indhold(self, kid: int) -> dict:
+    def _kopi_indhold(self, kid: int, hold: list[int] | None = None) -> dict:
         k = self.koersel(kid)
         return {"koersel": kid, "levnr": k["levnr"], "leverandoer": k["levnavn"],
                 "varer": [{"levnr": v["levnr"], "vgr": v["vgr"], "varenr": v["varenr"], "dessin": v["dessin"], "laest": v["kopi_tid"],
-                           "flueben": v["kopi"]} for v in k["varer"] if v["status"] not in ("valgt", "sprunget")]}
+                           "flueben": v["kopi"]} for v in k["varer"] if v["status"] not in ("valgt", "sprunget")
+                          and (hold is None or v["id"] in hold)]}
 
     def _gem_kopifil(self, kid: int) -> None:
         self.kopier.mkdir(parents=True, exist_ok=True)
@@ -406,16 +508,17 @@ class WebshopOprydning:
         tmp.write_text(json.dumps(self._kopi_indhold(kid), ensure_ascii=False, indent=1), encoding="utf-8")
         tmp.replace(self.kopifil(kid))
 
-    def _tjek_kopi(self, kid: int) -> None:
+    def _tjek_kopi(self, kid: int, hold: list[int] | None = None) -> None:
         """Kopien skal findes for alle de læste varer, og filen skal kunne læses og være ens med databasen."""
-        indhold = self._kopi_indhold(kid)
+        indhold = self._kopi_indhold(kid, hold)
         if any(v["flueben"] is None for v in indhold["varer"]):
             raise OprydningFejl("Der mangler en kopi af mindst én vare. Intet er ændret i DDD.")
         try:
             fil = json.loads(self.kopifil(kid).read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
             raise OprydningFejl("Kopifilen kunne ikke læses. Intet er ændret i DDD.") from e
-        if fil != indhold:
+        # Med hold: kun dem. Den anden robot kan være i gang med at gemme sine
+        if fil != indhold if hold is None else any(v not in fil.get("varer", []) for v in indhold["varer"]):
             raise OprydningFejl("Kopifilen passer ikke med databasen. Intet er ændret i DDD.")
 
     # ---------- fjern og fortryd ----------
@@ -461,8 +564,10 @@ class WebshopOprydning:
         """Efter en prøvekørsel: fjerner fluebenene på de varer, der er kopi af."""
         ider = [v["id"] for v in self.koersel(kid)["varer"] if v["status"] == "kopieret"]
         try:
-            for i in range(0, len(ider), HOLD):
-                self._skift_hold(kid, ider[i:i + HOLD], False)
+            def arbejde(hold):  # prøvekørslen kan være gammel, så lager og handel slås op igen
+                self._tjek_handel({self._som_vare(v): v for v in self.koersel(kid)["varer"] if v["id"] in hold}, True)
+                self._skift_hold(kid, hold, False)
+            self._fordel(_i_hold(ider), arbejde)
         except Exception as e:  # noqa: BLE001
             self._stoppet(kid, e)
             return
@@ -484,8 +589,7 @@ class WebshopOprydning:
     def _tilbage(self, kid: int, kun: int | None) -> None:
         ider = [v["id"] for v in self.koersel(kid)["varer"] if v["status"] in ("fjernet", "i_gang") and kun in (None, v["id"])]
         try:
-            for i in range(0, len(ider), HOLD):
-                self._skift_hold(kid, ider[i:i + HOLD], True)
+            self._fordel(_i_hold(ider), lambda hold: self._skift_hold(kid, hold, True))
         except Exception as e:  # noqa: BLE001
             self._status(kid, "stoppet", self._fejltekst(e))
             return

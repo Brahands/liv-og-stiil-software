@@ -426,10 +426,11 @@ class DddRobot:
                 pass
 
 
-def live_robot(ind, synlig: bool = False) -> DddRobot:
-    """Robotten til dagens tal: egen DDD-maskine og egen Chrome-profil, så den kan arbejde samtidig med de andre job."""
-    return DddRobot(ind.ddd_chrome_profil.with_name("ddd-chrome-live"), ind.ddd_butik_id, synlig=synlig, bruger=ind.ddd_bruger,
-                    kode=ind.ddd_kode, tilladt=not ind.er_test or ind.ddd_i_test, url=ind.ddd_live_url, laas=threading.Lock())
+def live_robot(ind, synlig: bool = False, klasse=DddRobot, laas: threading.Lock | None = None):
+    """Robotten til dagens tal: egen DDD-maskine og egen Chrome-profil, så den kan arbejde samtidig med de andre job.
+    klasse og laas: en anden slags robot på den samme maskine (om natten hjælper den oprydningen)."""
+    return klasse(ind.ddd_chrome_profil.with_name("ddd-chrome-live"), ind.ddd_butik_id, synlig=synlig, bruger=ind.ddd_bruger,
+                    kode=ind.ddd_kode, tilladt=not ind.er_test or ind.ddd_i_test, url=ind.ddd_live_url, laas=laas or threading.Lock())
 
 
 def main(argv: list[str]) -> None:
