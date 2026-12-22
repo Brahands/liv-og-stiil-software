@@ -186,7 +186,13 @@ table.rapport td:nth-child(2){min-width:12rem}
 .varemaerker{display:flex;flex-direction:column;gap:.3rem;align-items:flex-end}
 .varepris{min-width:6.5rem;display:flex;flex-direction:column;text-align:right}
 table.varianter td,table.varianter th{padding:.35rem .4rem;font-size:.84rem;letter-spacing:0}
-.varianter .gruppe{border-left:1px solid var(--linje)}
+.gitter-tabel{border:1px solid #BDB8B0;border-collapse:collapse}
+.gitter-tabel td,.gitter-tabel th{border:1px solid #DDDBD7}
+.gitter-tabel tr:nth-child(even) td{background:var(--offwhite)}
+.gitter-tabel th{background:#EFEEEC;letter-spacing:.04em}
+.gitter-tabel .gruppe{border-left:2px solid #A9A399}
+.gitter-tabel .midt{text-align:center}
+.datotabel{width:auto}
 .uhandlet td{color:var(--daempet);opacity:.75}
 #opslag{max-width:62rem;max-height:92vh}
 .opslagluk{float:right;margin:0}
