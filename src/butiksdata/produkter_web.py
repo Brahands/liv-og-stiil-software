@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse
@@ -60,6 +61,29 @@ def hent_billeder(request: Request):
     return RedirectResponse(STI, 303)
 
 
+@router.get("/billedsider")
+def billedsider(request: Request):
+    """Hvor billederne findes hos hver leverandør. Dem med flest varer på lager uden billede står øverst."""
+    p, navne = request.app.state.produkter, levnavne(request)
+    mangler = Counter(v["levnr"] for v in p.liste(lager="ja", billede="mangler"))
+    adresser = request.app.state.egne_billeder.billedsider()
+    lev = [{"nr": x["levnr"], "navn": navne.get(x["levnr"], f"Leverandør {x['levnr']}"), "mangler": mangler[x["levnr"]],
+            "adresse": adresser.get(x["levnr"], "")} for x in p.leverandoerer() if x["paa_lager"] or x["levnr"] in adresser]
+    return vis(request, "butiksdata/billedsider.html", lev=sorted(lev, key=lambda x: (-x["mangler"], x["navn"].lower())))
+
+
+@router.post("/billedsider")
+async def gem_billedsider(request: Request):
+    form = await request.form()
+    adr = {int(k[4:]): str(v).strip()[:500] for k, v in form.items() if k.startswith("adr_") and k[4:].isdigit()}
+    try:
+        await asyncio.to_thread(request.app.state.egne_billeder.gem_billedsider, adr)
+        besked(request, "Billedsiderne er gemt.")
+    except BilledFejl as e:
+        besked(request, f"Intet er gemt. {e}", "fejl")
+    return RedirectResponse(f"{STI}/billedsider", 303)
+
+
 def _opslag(request: Request, pid: int, sorter: str, fejl: str = ""):
     p, w = request.app.state.produkter.hent(pid), request.app.state.webshop_oprydning
     if not p:
@@ -93,8 +117,10 @@ def _billeder(request: Request, pid: int, fejl: str = "", fjernet: int = 0):
     p = request.app.state.produkter.hent(pid)
     if not p:
         raise HTTPException(404, "Varen findes ikke.")
-    return vis(request, "butiksdata/_billeder.html", p=p, farver=request.app.state.egne_billeder.pr_farve(p), fejl=fejl, fjernet=fjernet,
-               webshop_side=WEBSHOP_SIDE)
+    e, navn = request.app.state.egne_billeder, levnavne(request).get(p["levnr"], "")
+    farver = [{**f, "soeg": e.soeg_adresse(p, f["farve"], navn)} for f in e.pr_farve(p)]
+    return vis(request, "butiksdata/_billeder.html", p=p, farver=farver, fejl=fejl, fjernet=fjernet,
+               webshop_side=WEBSHOP_SIDE, levnavn=navn, egen_side=p["levnr"] in e.billedsider())
 
 
 @router.get("/{pid}/billeder")

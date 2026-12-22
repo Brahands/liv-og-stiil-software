@@ -11,6 +11,7 @@ import io
 import re
 import unicodedata
 from pathlib import Path
+from urllib.parse import quote, quote_plus, urlsplit
 
 import pillow_heif
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -103,6 +104,36 @@ class EgneBilleder:
         self._paa_varen(pid, bid)
         with self.db.forbindelse() as c:
             c.execute("UPDATE eget_billede SET orden=(SELECT MIN(orden)-1 FROM eget_billede) WHERE id=?", (bid,))
+
+    # ---------- leverandørens billedside ----------
+    def billedsider(self) -> dict[int, str]:
+        with self.db.forbindelse() as c:
+            return dict(c.execute("SELECT levnr, adresse FROM billedside").fetchall())
+
+    def gem_billedsider(self, adresser: dict[int, str]) -> None:
+        """Gemmer adresserne. En tom adresse fjerner leverandørens billedside."""
+        for a in adresser.values():
+            try:
+                d = urlsplit(a)
+                ok = not a or d.scheme in ("https", "http") and "." in (d.hostname or "") and "{" not in d.netloc
+            except ValueError:
+                ok = False
+            if not ok:
+                raise BilledFejl(f"{a[:80]} er ikke en adresse. Den skal begynde med https://")
+        with self.db.transaktion() as c:
+            c.executemany("DELETE FROM billedside WHERE levnr=?", [(n,) for n in adresser])
+            c.executemany("INSERT INTO billedside VALUES (?,?)", [(n, a) for n, a in adresser.items() if a])
+
+    def soeg_adresse(self, p: dict, farve: str, levnavn: str) -> str:
+        """Leverandørens billedside på netop den vare. Uden en billedside bliver det en billedsøgning på Google."""
+        # DK Companys varenumre har otte cifre og i DDD nogle gange et tillæg, fx 20806528-26
+        varenr = m[1] if (m := re.fullmatch(r"(\d{8})\D.*", p["varenr"])) else p["varenr"]
+        adresse = self.billedsider().get(p["levnr"], "")
+        if not adresse:
+            return "https://www.google.com/search?udm=2&q=" + quote_plus(" ".join(f"{levnavn} {varenr} {p['dessin']} {farve}".split()))
+        for navn, v in (("{varenr}", varenr), ("{navn}", p["dessin"]), ("{farve}", farve)):
+            adresse = adresse.replace(navn, quote(v, safe=""))
+        return adresse
 
     def pr_farve(self, p: dict) -> list[dict]:
         """Varens farver med egne billeder og webshoppens, og om farven findes i SUMOshop. Farver på lager først."""

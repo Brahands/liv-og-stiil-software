@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block titel %}Leverandørernes billedsider · Produkter{% endblock %}
+{% block indhold %}
+<div class="kort"><h1>Leverandørernes billedsider</h1>
+<ol class="trin"><li>Find en vare på leverandørens billedside, og kopiér adressen øverst i browseren.</li>
+<li>Sæt den ind ud for leverandøren, og ret varens nummer i adressen til <b>{varenr}</b>. Du kan også bruge <b>{navn}</b> og <b>{farve}</b>.</li>
+<li>Tryk Gem. Knappen "Find billede" på varen åbner nu siden på netop den vare.</li></ol>
+<p class="lille">Eksempel: https://billeder.leverandør.dk/soeg?q={varenr}. Kan adressen ikke indeholde et varenummer, så skriv bare forsiden. Kræver siden login, logger du ind i din egen browser. Skriv aldrig en kode her.</p>
+{% if lev %}<form method="post" action="/butiksdata/produkter/billedsider"><input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="tabelboks"><table><tr><th>Leverandør</th><th class="tal">På lager uden billede</th><th>Billedside</th></tr>
+{% for l in lev %}<tr><td><label for="adr_{{ l.nr }}">{{ l.navn }}</label></td><td class="tal">{{ l.mangler }}</td><td><input type="url" id="adr_{{ l.nr }}" name="adr_{{ l.nr }}" value="{{ l.adresse }}" maxlength="500" placeholder="https://" style="margin:0;min-width:18rem"></td></tr>{% endfor %}</table></div>
+<p><button>Gem</button> <a class="knap sekundaer" href="/butiksdata/produkter">Tilbage til Produkter</a></p></form>
+{% else %}<p>Leverandørerne kommer frem, når varelisten er indlæst.</p>{% endif %}</div>
+{% endblock %}
