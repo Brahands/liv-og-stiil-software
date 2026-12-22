@@ -233,3 +233,27 @@ def test_opgradering_af_gammel_database(tmp_path):
     assert "loyalitet.kunder" in b.punkter(p) and "butiksdata.salg" not in b.punkter(p)
     Brugere(Database(sti, SKEMA))  # anden gang ændrer intet
     assert len(b.profiler()) == len(adgang.STANDARDPROFILER)
+
+
+def test_en_deaktiveret_bruger_kan_aktiveres_igen_med_samme_adgang(app):
+    b = app.state.brugere
+    aid = b.opret("anette", "Anette", "personale", KODE, profil_id(app, "Ejer"))
+    b.saet_adgang(aid, str(profil_id(app, "Ejer")), ["finans.el", "webshop.nye"])
+    anette, _ = log_ind(app, "anette")
+    foer = dict(b.hent_inkl_inaktive(aid))
+    c, csrf = log_ind(app, "brian")
+    assert "Aktivér igen" not in c.get("/brugere").text
+    assert "Aktivér igen" in c.post(f"/brugere/{aid}/deaktiver", data={"csrf": csrf}).text
+    assert anette.get("/webshop/nye", follow_redirects=False).status_code == 303 and b.log_ind("anette", KODE) is None
+    side = c.post(f"/brugere/{aid}/aktiver", data={"csrf": csrf}).text
+    assert "Anette er aktiv igen" in side and "/aktiver" not in side
+    assert dict(b.hent_inkl_inaktive(aid)) == foer  # samme profil, flueben og kodeord
+    anette, csrf2 = log_ind(app, "anette")
+    assert anette.get("/webshop/nye").status_code == 200
+    b.deaktiver(aid)
+    with pytest.raises(ValueError, match="Anette, som er deaktiveret"):
+        b.slet_profil(profil_id(app, "Ejer"))
+    hid = b.opret("hjaelper", "Hjælper", "personale", KODE, profil_id(app, "Ejer"))
+    h, csrf3 = log_ind(app, "hjaelper")
+    assert h.post(f"/brugere/{aid}/aktiver", data={"csrf": csrf3}).status_code == 403  # kun administratorer
+    assert hid and not b.hent(aid)

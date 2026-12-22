@@ -7,7 +7,8 @@
 <td>{% if b.rolle == 'ejer' %}Administrator{% else %}{{ b.profil_navn or 'Ingen profil' }}{% if b.ekstra != '[]' or b.fjernet != '[]' %} <span class="maerke">tilpasset</span>{% endif %}{% endif %}</td>
 <td class="lille">{% if b.sidst_logget_ind %}<span class="kun-mobil">Sidst logget ind </span>{{ b.sidst_logget_ind|tid }}{% endif %}</td>
 <td>{% if b.aktiv and request.state.admin %}<a class="knap sekundaer lille-knap" href="/brugere/{{ b.id }}">Ret</a>
-<form method="post" action="/brugere/{{ b.id }}/deaktiver" style="display:inline" onsubmit="return confirm('Deaktivér {{ b.navn }}? Brugeren kan ikke længere logge ind.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer lille-knap">Deaktiver</button></form>{% elif not b.aktiv %}<span class="maerke">deaktiveret</span>{% endif %}</td></tr>{% endfor %}
+<form method="post" action="/brugere/{{ b.id }}/deaktiver" style="display:inline" onsubmit="return confirm('Deaktivér {{ b.navn }}? Brugeren kan ikke logge ind, før du aktiverer igen.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer lille-knap">Deaktiver</button></form>{% elif not b.aktiv %}<span class="maerke">deaktiveret</span>{% if request.state.admin %}
+<form method="post" action="/brugere/{{ b.id }}/aktiver" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="lille-knap">Aktivér igen</button></form>{% endif %}{% endif %}</td></tr>{% endfor %}
 </table></div>
 <div class="kort"><h2>Ny bruger</h2><form method="post" action="/brugere"><input type="hidden" name="csrf" value="{{ csrf }}">
 <div class="gitter"><div><label>Navn</label><input name="navn" required></div><div><label>Brugernavn</label><input name="brugernavn" required></div>

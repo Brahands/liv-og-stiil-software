@@ -108,9 +108,11 @@ class Brugere:
 
     def slet_profil(self, profil_id: int) -> None:
         with self.db.forbindelse() as c:
-            if c.execute("SELECT 1 FROM brugere WHERE profil_id=? AND aktiv=1 AND rolle='personale'",
-                         (profil_id,)).fetchone():
-                raise ValueError("Profilen bruges af en aktiv bruger. Giv brugeren en anden profil først.")
+            b = c.execute("SELECT navn, aktiv FROM brugere WHERE profil_id=? AND rolle='personale' ORDER BY aktiv DESC",
+                          (profil_id,)).fetchone()
+            if b:  # også en deaktiveret bruger skal kunne få sin adgang igen
+                raise ValueError(f"Profilen bruges af {b['navn']}{'' if b['aktiv'] else ', som er deaktiveret'}. "
+                                 "Giv brugeren en anden profil først.")
             c.execute("UPDATE brugere SET profil_id=NULL WHERE profil_id=?", (profil_id,))
             c.execute("DELETE FROM profiler WHERE id=?", (profil_id,))
 
@@ -206,6 +208,11 @@ class Brugere:
     def deaktiver(self, bruger_id: int) -> None:
         with self.db.forbindelse() as c:
             c.execute("UPDATE brugere SET aktiv=0 WHERE id=?", (bruger_id,))
+
+    def aktiver(self, bruger_id: int) -> None:
+        """Deaktivering sletter intet, så brugeren får sin profil, sine flueben, sit kodeord og Face ID igen."""
+        with self.db.forbindelse() as c:
+            c.execute("UPDATE brugere SET aktiv=1 WHERE id=?", (bruger_id,))
 
     def antal_ejere(self) -> int:
         with self.db.forbindelse() as c:
@@ -399,6 +406,18 @@ async def gem_bruger(bruger_id: int, request: Request, bruger=Depends(kraev_roll
     return RedirectResponse(f"/brugere/{bruger_id}", 303)
 
 
+@router.post("/brugere/{bruger_id}/aktiver", dependencies=[Depends(tjek_csrf)])
+def aktiver_bruger(bruger_id: int, request: Request, bruger=Depends(kraev_rolle("ejer"))):
+    b = request.app.state.brugere
+    den = b.hent_inkl_inaktive(bruger_id)
+    _maa_rette(request, den)
+    if not den:
+        raise HTTPException(404)
+    b.aktiver(bruger_id)
+    besked(request, f"{den['navn']} er aktiv igen med samme adgang og samme kodeord som før.")
+    return RedirectResponse("/brugere", 303)
+
+
 @router.post("/brugere/{bruger_id}/deaktiver", dependencies=[Depends(tjek_csrf)])
 def deaktiver_bruger(bruger_id: int, request: Request, bruger=Depends(kraev_rolle("ejer"))):
     if bruger_id == bruger["id"]:
@@ -406,5 +425,5 @@ def deaktiver_bruger(bruger_id: int, request: Request, bruger=Depends(kraev_roll
     else:
         _maa_rette(request, request.app.state.brugere.hent_inkl_inaktive(bruger_id))
         request.app.state.brugere.deaktiver(bruger_id)
-        besked(request, "Brugeren er deaktiveret.")
+        besked(request, "Brugeren er deaktiveret. Fortryder du, så tryk Aktivér igen ud for navnet.")
     return RedirectResponse("/brugere", 303)
