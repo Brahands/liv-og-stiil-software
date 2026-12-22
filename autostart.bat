@@ -10,7 +10,7 @@ set "PORT=8870"
 for /f "tokens=2 delims==" %%a in ('findstr /b /c:"PORT=" .env 2^>nul') do set "PORT=%%a"
 :loop
 REM Livstegn til Udgiv.bat: saa ved den, at loekken selv starter appen igen
-echo %date% %time% > "datautostart.aktiv"
+echo %date% %time% > "data\autostart.aktiv"
 netstat -ano | findstr /R /C:":%PORT% .*LISTENING" >nul
 if errorlevel 1 (
   fc /b "requirements.txt" ".venv\requirements.installed" >nul 2>&1 || (
