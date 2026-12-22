@@ -30,6 +30,7 @@ from .rapporter import dashboard_web
 from .rapporter import web as rapporter_web
 from .rapporter.live import LiveSalg
 from .finans import web as finans_web
+from .sociale_medier import web as sociale_medier_web
 from .finans.el import ElAfregninger
 from .webshop import web as webshop_omraade
 from .webshop import produkttekster_web
@@ -188,6 +189,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.include_router(kundeaften.offentlig)  # før kunde.router, så /k/kundeaften ikke opfattes som et token
     app.include_router(kunde.router)
     app.include_router(finans_web.router)
+    app.include_router(sociale_medier_web.router)
     app.include_router(varemodtagelse_web.router)  # før /butiksdata, så stierne ikke blandes
     app.include_router(varesletning_web.forside)
     app.include_router(varesletning_web.router)

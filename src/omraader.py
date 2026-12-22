@@ -56,7 +56,7 @@ OMRAADER = [
     {
         "noegle": "sociale-medier", "navn": "Sociale medier",
         "tekst": "Opslag og stories til Instagram, Facebook, TikTok og Pinterest.",
-        "start": None, "roller": ("ejer", "personale"), "stier": ("/sociale-medier",), "menu": [],
+        "start": "/sociale-medier", "roller": ("ejer", "personale"), "stier": ("/sociale-medier",), "menu": [],
     },
     {
         "noegle": "webshop", "navn": "Webshop",
