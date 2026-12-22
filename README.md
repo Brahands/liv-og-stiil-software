@@ -92,6 +92,9 @@ Opsætning på MSI'en (én gang):
 4. Skriv `DDD_BRUGER` og `DDD_KODE` i `.env` (DDD's brugerlogin, gerne en bruger kun til robotten),
    så robotten selv kan logge ind, når DDD spørger efter bruger og password.
 5. Start appen, åbn **DDD Retail** og tryk **Slå til**. Sæt evt. `ADVARSEL_MAIL` i `.env`.
+6. Dagens tal til dashboardet hentes hvert 5. minut kl. 9:00-18:30 af en robot med sin egen DDD-maskine
+   (`DDD_LIVE_URL`, standard se.dddbackoffice.com) og sin egen Chrome. Log ind på den med `ddd_opsaet.bat live`, og
+   prøv den med `ddd_test.bat live`. Uden det login hentes der ikke dagens tal.
 
 Robotten kender aldrig adgangskoden. Logger DDD robotten af, logger den selv ind igen. Afviser DDD loginet, prøver den igen hver halve time (højst 8 gange i døgnet). Først derefter, eller hvis DDD beder om master-login, viser siden en advarsel, og der sendes en mail.
 
