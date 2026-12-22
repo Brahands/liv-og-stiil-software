@@ -434,3 +434,20 @@ def test_kundeklubnummer_fortloebende_8_cifre_genbruges_aldrig(ind, klub):
     with klub.db.forbindelse() as c:
         c.execute("UPDATE medlemmer SET klubnr=NULL WHERE id=?", (a,))
     assert Klub(ind).hent(a)["klubnr"] == 10000004
+
+
+def test_min_side_viser_sociale_feed_kun_naar_det_findes(ind, monkeypatch):
+    import sys, types
+    from src.app import lav_app
+    app = lav_app(ind)
+    m = aktivt_medlem(app.state.klub, "Helle Jensen", "20304050")
+    with TestClient(app) as c:
+        side = c.get(f"/k/{app.state.klub.hent(m)['side_token']}").text
+        assert 'id="foelg-os"' not in side
+        modul = types.ModuleType("src.sociale_medier")
+        modul.feed_blok = lambda app: '<div class="feed">Seneste opslag</div>'
+        monkeypatch.setitem(sys.modules, "src.sociale_medier", modul)
+        side = c.get(f"/k/{app.state.klub.hent(m)['side_token']}").text
+        assert 'id="foelg-os"' in side and '<div class="feed">Seneste opslag</div>' in side
+        modul.feed_blok = lambda app: 1 / 0
+        assert c.get(f"/k/{app.state.klub.hent(m)['side_token']}").status_code == 200
