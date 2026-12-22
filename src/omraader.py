@@ -7,6 +7,11 @@ Nye undersider tilføjes ved at udvide 'menu' her.
 
 OMRAADER = [
     {
+        "noegle": "dashboard", "navn": "Dashboard",
+        "tekst": "Dagens salg i realtid fra kassen: omsætning mod sidste år og dagens bedst sælgende varer.",
+        "start": "/dashboard", "roller": ("ejer",), "stier": ("/dashboard",), "menu": [],
+    },
+    {
         "noegle": "butiksdata", "navn": "DDD Retail",
         "tekst": "Kassesystemet: daglige salgstal, rapporter og varemodtagelse.",
         "start": "/butiksdata", "roller": ("ejer",), "stier": ("/butiksdata",),
