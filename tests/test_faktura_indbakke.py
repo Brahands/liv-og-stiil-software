@@ -153,7 +153,7 @@ def test_siderne(ind, monkeypatch):
         r = c.post(f"/butiksdata/varemodtagelse/indbakke/{fid}/gem", data={**felter, "handling": "gem"})
         assert "Ændringerne er gemt" in r.text and 'value="nova bluse"' in r.text and ib.hent(fid)["stk"] == 5
         r = c.post(f"/butiksdata/varemodtagelse/indbakke/{fid}/gem", data={**felter, "csrf": csrf(r.text), "handling": "indlaes"})
-        assert "Fakturaen er indlæst" in r.text and "b.young · 20556686" in r.text
+        assert "Fakturaen er indlæst" in r.text and 'value="20556686"' in r.text
         assert ib.hent(fid)["behandlet_af"] == "Ansat"
         mid = ib.hent(fid)["modtagelse_id"]
         linjer = vm.hent(mid)["linjer"]

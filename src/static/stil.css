@@ -243,3 +243,30 @@ dialog ul{max-height:12rem;overflow:auto;padding-left:1.2rem;margin:.6rem 0}
 .fstr .fyld{width:100%}.fstr td.farvenavn{text-align:left;padding-left:.6rem;white-space:nowrap;min-width:10rem}
 @media(max-width:1000px){.fvgrid.tilfoej1,.fvgrid.tilfoej2,.fvgrid.tilfoej3{grid-template-columns:1fr 1fr}}
 .fknapper [hidden],.soegvalg [hidden]{display:none!important}
+/* varemodtagelse: tre faneblade som i Closio */
+.vmfaner{display:grid;grid-template-columns:repeat(3,1fr);gap:.8rem;margin:0 0 .5rem}
+.vmfaner a{display:block;background:#fff;border:1px solid #DCD0BF;border-radius:12px;padding:.9rem 1.1rem;text-decoration:none;color:#1E1D1C}
+.vmfaner a b{display:block;font-weight:500;font-size:1.05rem;margin-bottom:.2rem}.vmfaner a span{font-size:.85rem;color:#6b645c;line-height:1.35}
+.vmfaner a:hover{border-color:#A8998C}.vmfaner a.valgt{background:#1E1D1C;border-color:#1E1D1C;color:#F6F2EC}.vmfaner a.valgt span{color:#DCD0BF}
+.vmlinks{font-size:.85rem;margin:0 0 1rem;color:#6b645c}.vmlinks a.valgt{font-weight:600}
+.sektion{font-family:'Cormorant Garamond',serif;font-size:1.35rem;border-left:3px solid #A8998C;padding-left:.6rem;margin:0 0 1rem}
+.leverance{display:grid;grid-template-columns:2fr 1.3fr 1fr 1.3fr auto;gap:.8rem;align-items:end}
+.leverance label{margin:0 0 .25rem;font-size:.85rem;color:#6b645c}.leverance input,.leverance select{margin:0;height:2.9rem;box-sizing:border-box}
+.findlinje{display:grid;grid-template-columns:1.2fr 2.5fr auto;gap:.6rem;align-items:center}.findlinje input,.findlinje select{margin:0;height:2.9rem;box-sizing:border-box}
+.fundne{border:1px solid #DCD0BF;border-radius:10px;margin-top:.8rem;overflow:hidden}.fundne:empty{display:none}
+.fund{padding:.7rem 1rem;border-top:1px solid #EFE8DD;cursor:pointer;display:flex;gap:1rem;align-items:center}.fund:first-child{border-top:0}
+.fund:hover{background:#F6F2EC}.fund .navn{flex:1}.fund .navn b{font-weight:500}.fund .info{font-size:.85rem;color:#6b645c}.fund .pris{font-weight:600;white-space:nowrap}
+.fund.aaben{background:#F6F2EC}.fundgitter{padding:.8rem 1rem 1rem;background:#FBF9F6;border-top:1px solid #EFE8DD}
+.fundgitter .linje{display:flex;gap:.6rem;align-items:end;flex-wrap:wrap;margin-top:.7rem}.fundgitter .linje label{margin:0 0 .2rem;font-size:.82rem}
+.fundgitter .linje input{width:7rem;margin:0}.fstr .lager{display:block;font-size:.72rem;color:#8a8178;margin-top:.1rem}
+.kladde td,.kladde th{vertical-align:middle}.kladde tr.vhoved td{background:#F6F2EC;border-top:2px solid #DCD0BF}
+.kladde .tal{text-align:right;white-space:nowrap}.totaler{display:flex;gap:.8rem;justify-content:flex-end;margin-top:1rem;flex-wrap:wrap}
+.totaler div{border:1px solid #DCD0BF;border-radius:10px;padding:.6rem 1rem;min-width:11rem;display:flex;justify-content:space-between;gap:1rem;background:#fff}
+.totaler div span{color:#6b645c;font-size:.9rem}.maerke.ny{background:#F3E3C8;color:#7a4b00}
+@media(max-width:900px){.vmfaner,.leverance,.findlinje{grid-template-columns:1fr}}
+.uploadlinje{display:grid;grid-template-columns:1.2fr 2fr auto;gap:.8rem;align-items:end}.uploadlinje label{margin:0 0 .25rem;font-size:.85rem;color:#6b645c}
+.uploadlinje select,.uploadlinje button,.uploadlinje .soegvalg input{height:2.9rem;margin:0;box-sizing:border-box}
+.filfelt{display:flex !important;align-items:center;gap:.6rem;border:1.5px dashed #BBAE9B;border-radius:10px;padding:0 .8rem;height:2.9rem;background:#FBF9F6;cursor:pointer;margin:0 !important;color:#3a3633 !important;font-size:.95rem !important}
+.filfelt input{width:auto;margin:0;border:0;padding:0;background:none}.filfelt:hover{border-color:#1E1D1C}
+.vstatus{display:flex;gap:.8rem;align-items:center;margin:-.2rem 0 .6rem;min-height:1.2rem}.vstatus label.valg{margin:0;font-size:.9rem}
+@media(max-width:900px){.uploadlinje{grid-template-columns:1fr}}

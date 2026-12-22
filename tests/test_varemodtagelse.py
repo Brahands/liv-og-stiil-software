@@ -108,7 +108,7 @@ def test_siderne(ind):
         r = c.get("/butiksdata/varemodtagelse")
         r = c.post("/login", data={"csrf": csrf(r.text), "brugernavn": "ansat", "kodeord": "hemmeligt-kodeord",
                                    "videre": "/butiksdata/varemodtagelse"})
-        assert "Ny varemodtagelse" in r.text and "ingen aktive leverandører" in r.text
+        assert "Ny leverance" in r.text and "ingen aktive leverandører" in r.text
         r = c.post("/butiksdata/varemodtagelse/stamdata", data={"csrf": csrf(r.text)})
         vent()
         r = c.get("/butiksdata/varemodtagelse/leverandoerer")
@@ -116,7 +116,7 @@ def test_siderne(ind):
         r = c.post("/butiksdata/varemodtagelse/leverandoerer/67", data={"csrf": csrf(r.text), "aktiv": "1"})
         r = c.post("/butiksdata/varemodtagelse/ny", data={"csrf": csrf(r.text), "levnr": "67", "fakturanr": "F9",
                                                           "dato": "2026-12-21", "maskine": "Back office Brian"})
-        assert "b.young · F9" in r.text and "Back office Brian" in r.text
+        assert 'value="F9"' in r.text and "Back office Brian" in r.text
         mid = int(re.search(r"/varemodtagelse/(\d+)/vare", r.text).group(1))
         r = c.post(f"/butiksdata/varemodtagelse/{mid}/vare", data={
             "csrf": csrf(r.text), "levvarenr": "1", "dessin": "jiya bluse", "kost": "71,50", "salg": "200",
@@ -213,7 +213,7 @@ def test_faktura_upload(ind, monkeypatch):
         r = c.get("/butiksdata/varemodtagelse")
         r = c.post("/login", data={"csrf": csrf(r.text), "brugernavn": "ansat", "kodeord": "hemmeligt-kodeord",
                                    "videre": f"/butiksdata/varemodtagelse/{mid}"})
-        assert "Læs fakturaen" in r.text
+        assert "Find produkt" in r.text
         r = c.post(f"/butiksdata/varemodtagelse/{mid}/faktura", data={"csrf": csrf(r.text)},
                    files={"pdf": ("ikke.txt", b"hej", "text/plain")})
         assert "som PDF-fil" in r.text
@@ -228,7 +228,7 @@ def test_faktura_upload(ind, monkeypatch):
         assert "1 varer, 1 linjer, 2 stk." in r.text and "Svært at læse" in r.text
         assert "PDF&#39;en er F10" in r.text or "PDF'en er F10" in r.text
         assert "Fra fakturaen: tjek" in r.text
-        assert "Pr. vare" in r.text and "ret-vare" in r.text and "2,99" in r.text  # faktor 299/100
+        assert "Kladde" in r.text and "ret-vare" in r.text and "2,99" in r.text  # faktor 299/100
         r = c.post(f"/butiksdata/varemodtagelse/{mid}/vare", data={
             "csrf": csrf(r.text), "erstat": "777", "levvarenr": "777", "dessin": "ny bluse", "kost": "100",
             "salg": "299,95", "varegruppe": "212", "sortiment": "4", "farver": "BLACK", "stoerrelser": "S, M",
@@ -239,3 +239,111 @@ def test_faktura_upload(ind, monkeypatch):
         ("S", 2, 29995, ""), ("M", 1, 29995, "")]
     assert t.vm.forslag(67, "ny bluse")["varegruppe"] == 212  # først når en person har rettet/valgt den
     assert (ind.data_dir / "fakturaer" / f"{mid}.pdf").exists()
+
+
+def test_find_produkt_og_opret(ind):
+    """Find produkt søger i produktkataloget, lægger antal i kladden og mærker varer, der ikke findes i DDD."""
+    from src.app import lav_app
+    from src.butiksdata.varekatalog import farve_str
+    assert farve_str("SAND/BLACK STRIPE/M") == ("SAND/BLACK STRIPE", "M") and farve_str("ONE") == ("ONE", "")
+    app = lav_app(ind)
+    t = app.state.varemodtagelse
+    t.robot = FalskRobot()
+    t.opdater_stamdata()
+    t.vm.saet_aktiv(67, True)
+    with app.state.produkter.db.forbindelse() as c:
+        c.execute("INSERT INTO produkt (id, levnr, vgr, varenr, dessin, webshop, foerst_set, sidst_set) "
+                  "VALUES (1, 67, 212, '20814918', 'BYNERAM Pullover', 'ja', '2026-12-01', '2026-12-22')")
+        for edb, nr, tekst in [(501, 1, "BLACK/S"), (502, 2, "BLACK/M"), (503, 3, "SAND/BLACK STRIPE/S")]:
+            c.execute("INSERT INTO variant VALUES (?,1,?,?,14000,34995,?)", (edb, nr, tekst, 1 if edb == 501 else 0))
+    mid = t.vm.ny(67, "F20", "2026-12-22", "test")
+    app.state.brugere.opret("ansat", "Ansat", "personale", "hemmeligt-kodeord")
+
+    def csrf(html):
+        return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+    with TestClient(app) as c:
+        r = c.get("/butiksdata/varemodtagelse")
+        r = c.post("/login", data={"csrf": csrf(r.text), "brugernavn": "ansat", "kodeord": "hemmeligt-kodeord",
+                                   "videre": f"/butiksdata/varemodtagelse/{mid}"})
+        assert "Find produkt" in r.text and "Leverance" in r.text
+        j = c.get(f"/butiksdata/varemodtagelse/{mid}/soeg", params={"q": "byner pull", "levnr": 67}).json()
+        assert len(j["varer"]) == 1 and j["varer"][0]["farver"] == ["BLACK", "SAND/BLACK STRIPE"]
+        assert j["varer"][0]["stoerrelser"] == ["S", "M"] and j["varer"][0]["salg"] == "349,95"
+        assert c.get(f"/butiksdata/varemodtagelse/{mid}/soeg", params={"q": "2999000005017"}).json()["varer"][0]["id"] == 1
+        assert c.get(f"/butiksdata/varemodtagelse/{mid}/soeg", params={"q": "findes ikke"}).json()["varer"] == []
+        r = c.post(f"/butiksdata/varemodtagelse/{mid}/fra-katalog",
+                   data={"csrf": csrf(r.text), "pid": "1", "a_501": "2", "a_503": "1", "kost": "140", "salg": "349,95"})
+        r = c.post(f"/butiksdata/varemodtagelse/{mid}/fra-katalog", data={"csrf": csrf(r.text), "pid": "1", "a_501": "1"})
+        linjer = t.vm.hent(mid)["linjer"]
+        assert sorted((l["farve"], l["stoerrelse"], l["antal"], l["opret"]) for l in linjer) == [
+            ("BLACK", "S", 3, 0), ("SAND/BLACK STRIPE", "S", 1, 0)]
+        assert "Findes i DDD" in r.text and "Kostværdi" in r.text
+        # en ny vare fra fakturaen uden flueben: robotten må ikke oprette den
+        t.vm.tilfoej_linjer(mid, levvarenr="999", dessin="ny kjole", farver=[], stoerrelser=[], antal={("RED", "M"): 1},
+                            kost="100", salg="299", varegruppe=212, sortiment=None, opret=False)
+        r = c.get(f"/butiksdata/varemodtagelse/{mid}")
+        assert "Ny vare" in r.text and "er ikke markeret" in r.text
+        varer = {v.levvarenr: v for v in saml_varer(t.vm.hent(mid)["linjer"])}
+        assert varer["999"].opret is False and varer["20814918"].opret is False
+        r = c.post(f"/butiksdata/varemodtagelse/{mid}/opret", data={"csrf": csrf(r.text), "noegle": "999", "ja": "1"})
+        assert "er ikke markeret" not in r.text
+        assert {v.levvarenr: v for v in saml_varer(t.vm.hent(mid)["linjer"])}["999"].opret is True
+        r = c.post(f"/butiksdata/varemodtagelse/{mid}/leverance", data={"csrf": csrf(r.text), "levnr": "67",
+                                                                        "fakturanr": "F21", "dato": "2026-12-23", "maskine": "Back office Kontor"})
+        assert t.vm.hent(mid)["fakturanr"] == "F21"
+        r = c.get("/butiksdata/varemodtagelse/excel")
+        assert "Excel-import" in r.text
+
+
+def test_pdf_upload_i_indbakken(ind, monkeypatch):
+    from src.app import lav_app
+    from src.butiksdata import faktura_ai
+    from src.butiksdata.faktura_ai import tilpas
+    monkeypatch.setattr(faktura_ai, "laes", lambda pdf, n, vg, so: tilpas(
+        {"dokumenttype": "faktura", "leverandoer": "B-young", "fakturanr": "F30", "dato": "2026-12-20", "valuta": "DKK",
+         "fragt": 0, "advarsler": [], "varer": [
+             {"varenr": "20814918", "navn": "byneram pullover", "kost": 140, "rrp": 349.95, "varegruppe_nr": 212,
+              "sortiment_nr": 4, "stoerrelser": ["S", "M"], "farver": [{"farve": "black", "antal": [{"str": "S", "antal": 2}]}]},
+             {"varenr": "777", "navn": "ny kjole", "kost": 100, "rrp": 299, "varegruppe_nr": 212,
+              "sortiment_nr": 4, "stoerrelser": ["M"], "farver": [{"farve": "red", "antal": [{"str": "M", "antal": 1}]}]}]},
+        {212}, {4}))
+    app = lav_app(ind)
+    t = app.state.varemodtagelse
+    t.ai_noegle = t.indbakke.ai_noegle = "sk-ant-test"
+    t.robot = FalskRobot()
+    t.opdater_stamdata()
+    t.vm.saet_aktiv(67, True)
+    with app.state.produkter.db.forbindelse() as c:
+        c.execute("INSERT INTO produkt (id, levnr, vgr, varenr, dessin, webshop, foerst_set, sidst_set) "
+                  "VALUES (1, 67, 212, '20814918', 'BYNERAM Pullover', 'ja', '2026-12-01', '2026-12-22')")
+        c.execute("INSERT INTO variant VALUES (501,1,1,'BLACK/S',14000,34995,0)")
+    app.state.brugere.opret("ansat", "Ansat", "personale", "hemmeligt-kodeord")
+
+    def csrf(html):
+        return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+    with TestClient(app) as c:
+        r = c.get("/butiksdata/varemodtagelse")
+        r = c.post("/login", data={"csrf": csrf(r.text), "brugernavn": "ansat", "kodeord": "hemmeligt-kodeord",
+                                   "videre": "/butiksdata/varemodtagelse/indbakke"})
+        assert "Upload PDF-faktura" in r.text
+        r = c.post("/butiksdata/varemodtagelse/indbakke/upload", data={"csrf": csrf(r.text), "levnr": "67"},
+                   files={"pdf": ("f30.pdf", b"%PDF-1.4 test", "application/pdf")})
+        fid = t.indbakke.liste()[0]["id"]
+        for _ in range(50):
+            if t.indbakke.hent(fid)["status"] == "laest":
+                break
+            time.sleep(0.05)
+        r = c.get(f"/butiksdata/varemodtagelse/indbakke?valgt={fid}")
+        assert "Findes i DDD" in r.text and "Ny vare" in r.text and "1 af 2 varer findes ikke" in r.text
+        felter = {"csrf": csrf(r.text), "levnr": "67", "fakturanr": "F30", "dato": "2026-12-20", "fragt": "0",
+                  "maskine": "Back office Kontor", "antal_varer": "2",
+                  "v0_levvarenr": "20814918", "v0_dessin": "byneram pullover", "v0_kost": "140", "v0_salg": "349,95",
+                  "v0_varegruppe": "212", "v0_sortiment": "4", "v0_str": "S|M", "v0_nf": "1", "v0_f0": "BLACK", "v0_a0_0": "2",
+                  "v1_levvarenr": "777", "v1_dessin": "ny kjole", "v1_kost": "100", "v1_salg": "299", "v1_varegruppe": "212",
+                  "v1_sortiment": "4", "v1_str": "M", "v1_nf": "1", "v1_f0": "RED", "v1_a0_0": "1", "v1_opret": "1",
+                  "handling": "indlaes"}
+        r = c.post(f"/butiksdata/varemodtagelse/indbakke/{fid}/gem", data=felter)
+        assert "Fakturaen er indlæst" in r.text
+        mid = t.indbakke.hent(fid)["modtagelse_id"]
+        varer = {v.levvarenr: v for v in saml_varer(t.vm.hent(mid)["linjer"])}
+        assert varer["777"].opret is True and varer["20814918"].opret is False

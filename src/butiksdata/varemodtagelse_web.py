@@ -36,6 +36,7 @@ class VaremodtagelseTjeneste:
                                         tilladt=not ind.er_test or ind.ddd_i_test)
         self.arbejder = threading.Lock()
         self.ai_noegle = ind.anthropic_noegle
+        self.robot.sidemappe = Path(ind.data_dir) / "ddd-sider"
         self.faktura_mappe = Path(ind.data_dir) / "fakturaer"
         self.laeser: set[int] = set()  # modtagelser, hvis faktura AI'en læser lige nu
         from ..integrationer.postkasse import Postkasse
@@ -44,6 +45,13 @@ class VaremodtagelseTjeneste:
             ind.graph_tenant_id, ind.graph_client_id, ind.graph_client_secret, ind.faktura_postkasse,
             ind.faktura_mappe), ind.anthropic_noegle)
         self.indbakke_laas = threading.Lock()
+        from .varekatalog import Varekatalog
+        self.katalog = Varekatalog(None)
+        self.indbakke.katalog = self.katalog
+
+    def saet_produkter(self, produkter) -> None:
+        """Produktkataloget (DDD's vareliste) bruges til "Find produkt" og til at se, om en vare findes i DDD."""
+        self.katalog.p = produkter
 
     def _i_baggrund(self, fn) -> bool:
         if not self.arbejder.acquire(blocking=False):
@@ -77,7 +85,8 @@ class VaremodtagelseTjeneste:
         self.vm.gem_liste("maskine", d.get("maskiner") or [])
         self.vm.gem_indstilling("stamdata_status", f"Hentet {datetime.now(DK):%d-%m-%Y %H:%M}: "
                                 f"{len(d['leverandoerer'])} leverandører, {len(d['varegrupper'])} varegrupper, "
-                                f"{len(d['sortimenter'])} sortimenter.")
+                                f"{len(d['sortimenter'])} sortimenter "
+                                f"({sum(1 for x in d['sortimenter'] if len(x) > 2 and x[2])} med størrelser).")
 
     # ---------- EAN ----------
     def butikker(self) -> list[str]:
@@ -273,6 +282,44 @@ def indbakke(request: Request, alle: int = 0, valgt: int = 0):
                standard_maskine=STANDARD_MASKINE, standard_faktor=STANDARD_FAKTOR, min_ba=MIN_BRUTTOAVANCE)
 
 
+@router.post("/indbakke/upload")
+async def indbakke_upload(request: Request):
+    """PDF-faktura uploadet i hånden: lægges i indbakken og læses af AI'en som en faktura fra postkassen."""
+    import uuid
+    form = await request.form()
+    t = tj(request)
+    fil = form.get("pdf")
+    data = await fil.read() if fil is not None and hasattr(fil, "read") else b""
+    if not data.startswith(b"%PDF"):
+        besked(request, "Vælg fakturaen som PDF-fil.", "fejl")
+        return _tilbage(f"{STI}/indbakke")
+    if len(data) > 30 * 1024 * 1024:
+        besked(request, "PDF'en er for stor (over 30 MB).", "fejl")
+        return _tilbage(f"{STI}/indbakke")
+    fid = t.indbakke.tilfoej("upload:" + uuid.uuid4().hex, "", request.state.bruger["navn"], "Uploadet i appen",
+                             getattr(fil, "filename", "") or "faktura.pdf", data)
+    levnr = int(form.get("levnr") or 0) or None
+    if levnr:
+        with t.indbakke.db.forbindelse() as c:
+            c.execute("UPDATE faktura SET levnr=? WHERE id=?", (levnr, fid))
+    if not t.ai_noegle:
+        besked(request, "PDF'en er gemt, men der er ingen AI-nøgle, så den kan ikke læses.", "fejl")
+    else:
+        def laes():
+            try:
+                t.indbakke.laes(fid)
+            except Exception:  # noqa: BLE001
+                log.exception("Fakturalæsning fejlede")
+        threading.Thread(target=laes, daemon=True).start()
+        besked(request, "Fakturaen læses nu. Det tager typisk et minut eller to. Siden opdaterer sig selv.")
+    return _tilbage(f"{STI}/indbakke?valgt={fid}#faktura")
+
+
+@router.get("/excel")
+def excel(request: Request):
+    return vis(request, "butiksdata/vm_excel.html")
+
+
 @router.get("/indbakke/opsaetning")
 def indbakke_opsaetning(request: Request):
     t = tj(request)
@@ -344,7 +391,8 @@ def _laes_rettelser(form) -> tuple[list[dict], str | None]:
             varer.append({"levvarenr": str(form.get(p + "levvarenr") or ""), "dessin": str(form.get(p + "dessin") or ""),
                           "kost_oere": oere(form.get(p + "kost")), "salg_oere": oere(form.get(p + "salg")),
                           "varegruppe": int(form.get(p + "varegruppe") or 0) or None,
-                          "sortiment": int(form.get(p + "sortiment") or 0) or None, "stoerrelser": st, "antal": antal})
+                          "sortiment": int(form.get(p + "sortiment") or 0) or None, "stoerrelser": st, "antal": antal,
+                          "opret": form.get(p + "opret") == "1"})
     except (ValueError, Fejl) as e:
         return [], f"Et tal kunne ikke læses: {e}"
     return varer, None
@@ -440,7 +488,15 @@ def modtagelse(request: Request, mid: int):
         besked(request, "Modtagelsen findes ikke.", "fejl")
         return _tilbage()
     varer = saml_varer(m["linjer"]) if m["linjer"] else []
-    return vis(request, "butiksdata/vm_modtagelse.html", m=m, varer=varer, ret_data=[_ret_data(v) for v in varer],
+    ret_data = [_ret_data(v) for v in varer]
+    fundet = t.katalog.findes(m["levnr"], [r["noegle"] for r in ret_data])
+    for r in ret_data:
+        r["findes"] = r["noegle"] in fundet
+    linjer_pr_vare = {}
+    for l in m["linjer"]:
+        linjer_pr_vare.setdefault(l["levvarenr"].strip().lower() or "d:" + l["dessin"].strip().lower(), []).append(l)
+    return vis(request, "butiksdata/vm_modtagelse.html", m=m, varer=varer, ret_data=ret_data, linjer_pr_vare=linjer_pr_vare,
+               leverandoerer=t.vm.leverandoerer(kun_aktive=True), katalog_klar=t.katalog.klar,
                varegrupper=t.vm.varegrupper(), sortimenter=t.vm.sortimenter(), maskiner=t.vm.maskiner(),
                status_tekst=STATUS_TEKST, koerer=t.koerer, faktura=t.faktura_info(mid), har_ai=bool(t.ai_noegle),
                vg_navn={g["nr"]: g["navn"] for g in t.vm.varegrupper()},
@@ -459,6 +515,86 @@ def _ret_data(v) -> dict:
             "ba": round((salg_ex - v.kost_oere) / salg_ex * 100, 1) if salg_ex and v.kost_oere else None,
             "varegruppe": v.varegruppe, "sortiment": v.sortiment, "farver": farver, "stoerrelser": stoerrelser,
             "antal": {f"{x.farve}|{x.stoerrelse}": x.antal for x in v.varianter}, "stk": v.stk}
+
+
+@router.post("/{mid}/leverance")
+async def leverance(request: Request, mid: int):
+    form = await request.form()
+    try:
+        tj(request).vm.saet_leverance(mid, int(form.get("levnr") or 0), str(form.get("fakturanr") or ""),
+                                      str(form.get("dato") or ""), str(form.get("maskine") or ""))
+        besked(request, "Leverancen er gemt.")
+    except (Fejl, ValueError) as e:
+        besked(request, str(e), "fejl")
+    return _tilbage(f"{STI}/{mid}")
+
+
+@router.get("/{mid}/soeg")
+def soeg(request: Request, mid: int, q: str = "", levnr: int = 0):
+    """Find produkt: varer i produktkataloget (DDD's vareliste) til JS på siden."""
+    t = tj(request)
+    if len(q.strip()) < 2:
+        return {"varer": []}
+    lev = {l["nr"]: l["navn"] for l in t.vm.leverandoerer()}
+    vg = {g["nr"]: g["navn"] for g in t.vm.varegrupper()}
+    ud = []
+    for p in t.katalog.soeg(q, levnr or None):
+        ud.append({"id": p["id"], "varenr": p["varenr"], "dessin": p["dessin"], "levnr": p["levnr"],
+                   "levnavn": lev.get(p["levnr"], str(p["levnr"])), "vgr": p["vgr"], "vgrnavn": vg.get(p["vgr"], ""),
+                   "kost": kr_tekst(p["kost_oere"]), "salg": kr_tekst(p["salg_oere"]), "lager": p["lager"],
+                   "farver": p["farver"], "stoerrelser": p["stoerrelser"],
+                   "varianter": [{"edbnr": v["edbnr"], "farve": v["farve"], "str": v["str"], "lager": v["antal"]}
+                                 for v in p["varianter"]]})
+    return {"varer": ud}
+
+
+@router.post("/{mid}/fra-katalog")
+async def fra_katalog(request: Request, mid: int):
+    """Antal på en vare, der findes i DDD. Ligger varen i kladden i forvejen, lægges antallene sammen."""
+    form = await request.form()
+    t = tj(request)
+    p = t.katalog.hent(int(form.get("pid") or 0))
+    m = t.vm.hent(mid)
+    if not p or not m:
+        besked(request, "Varen findes ikke i kataloget.", "fejl")
+        return _tilbage(f"{STI}/{mid}")
+    if p["levnr"] != m["levnr"]:
+        besked(request, "Varen er fra en anden leverandør end leverancen.", "fejl")
+        return _tilbage(f"{STI}/{mid}#find")
+    antal: dict[tuple[str, str], int] = {}
+    try:
+        for v in p["varianter"]:
+            n = str(form.get(f"a_{v['edbnr']}") or "").strip()
+            if n and int(n) > 0:
+                antal[(v["farve"], v["str"])] = antal.get((v["farve"], v["str"]), 0) + int(n)
+    except ValueError:
+        besked(request, "Antal skal være hele tal.", "fejl")
+        return _tilbage(f"{STI}/{mid}#find")
+    noegle = p["noegle"]
+    erstat = ""
+    for l in m["linjer"]:
+        if (l["levvarenr"].strip().lower() or "d:" + l["dessin"].strip().lower()) == noegle:
+            antal[(l["farve"], l["stoerrelse"])] = antal.get((l["farve"], l["stoerrelse"]), 0) + l["antal"]
+            erstat = noegle
+    try:
+        n = t.vm.tilfoej_linjer(mid, levvarenr=p["varenr"], dessin=p["dessin"], farver=[], stoerrelser=[], antal=antal,
+                                kost=str(form.get("kost") or kr_tekst(p["kost_oere"])),
+                                salg=str(form.get("salg") or kr_tekst(p["salg_oere"])),
+                                varegruppe=p["vgr"] or None, sortiment=None, husk=False, erstat=erstat, opret=False)
+        besked(request, f"{p['dessin'] or p['varenr']}: {sum(antal.values())} stk. ligger i kladden.")
+    except Fejl as e:
+        besked(request, str(e), "fejl")
+    return _tilbage(f"{STI}/{mid}#kladde")
+
+
+@router.post("/{mid}/opret")
+async def opret_flueben(request: Request, mid: int):
+    form = await request.form()
+    try:
+        tj(request).vm.saet_opret(mid, str(form.get("noegle") or ""), form.get("ja") == "1")
+    except Fejl as e:
+        besked(request, str(e), "fejl")
+    return _tilbage(f"{STI}/{mid}#kladde")
 
 
 @router.get("/{mid}/forslag")

@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block titel %}Excel-import · Varemodtagelse{% endblock %}{% block kropklasse %}bred{% endblock %}
+{% block indhold %}
+{% with fane = 'excel' %}{% include 'butiksdata/_vm_faner.html' %}{% endwith %}
+<div class="kort"><h2 class="sektion">Excel-import</h2>
+<p>Her kommer import af varer og antal fra leverandørens Excel-ark: appen genkender kolonnerne (varenr., navn, farve, størrelse, antal, kostpris, vejl. udsalgspris, EAN) og husker opsætningen pr. leverandør, så næste ark fra samme leverandør læses af sig selv.</p>
+<p class="lille">Er under udvikling. Indtil da kan du bruge PDF-faktura eller søge varerne frem under Varemodtagelse.</p></div>
+{% endblock %}

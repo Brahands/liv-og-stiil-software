@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="da"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>{% block titel %}Liv & Stiil{% endblock %}</title>
-<link rel="stylesheet" href="/static/stil.css?v=12"><script src="/static/soegvalg.js?v=1" defer></script><link rel="icon" href="/static/logo.png"></head>
+<link rel="stylesheet" href="/static/stil.css?v=14"><script src="/static/soegvalg.js?v=1" defer></script><link rel="icon" href="/static/logo.png"></head>
 <body class="{% block kropklasse %}{% endblock %}">
 {% if request is defined and request.app.state.ind.er_test %}<div class="testbaand">TESTMILJØ · intet sendes til kunder{% if version() %} · version {{ version() }}{% endif %}</div>{% endif %}
 {% block header %}{% set sti = request.url.path %}{% set omr = aktuelt_omraade(sti) %}

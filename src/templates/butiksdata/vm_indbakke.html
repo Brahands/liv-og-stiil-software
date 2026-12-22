@@ -1,6 +1,15 @@
 {% extends "base.html" %}{% block titel %}Faktura-indbakke · Varemodtagelse{% endblock %}{% block kropklasse %}bred{% endblock %}
 {% block indhold %}
-<div class="undermenu"><a href="/butiksdata/varemodtagelse">Modtagelser</a><a href="/butiksdata/varemodtagelse/indbakke" class="valgt">Faktura-indbakke</a><a href="/butiksdata/varemodtagelse/leverandoerer">Leverandører</a></div>
+{% with fane = 'pdf' %}{% include 'butiksdata/_vm_faner.html' %}{% endwith %}
+
+{% if fk and fk.status == 'ny' and har_ai %}<meta http-equiv="refresh" content="8">{% endif %}
+<div class="kort"><h2 class="sektion">Upload PDF-faktura</h2>
+{% if har_ai %}<form method="post" action="/butiksdata/varemodtagelse/indbakke/upload" enctype="multipart/form-data" class="uploadlinje"><input type="hidden" name="csrf" value="{{ csrf }}">
+<div><label>Leverandør (kan stå tom)</label><select name="levnr" class="soeg"><option value="">Find den selv på fakturaen</option>{% for l in leverandoerer %}<option value="{{ l.nr }}">{{ l.navn }}</option>{% endfor %}</select></div>
+<label class="filfelt"><input type="file" name="pdf" accept="application/pdf,.pdf" required><span>Vælg eller træk en PDF hertil</span></label>
+<button>Læs fakturaen</button></form>
+<p class="lille">AI'en læser varenr., navn, farver, antal pr. størrelse, kostpris og vejl. udsalgspris. Du ser fakturaen herunder, retter den og vælger, hvilke nye varer der skal oprettes, før den bliver til en varemodtagelse.</p>
+{% else %}<p class="besked advarsel">Der er ingen AI-nøgle (ANTHROPIC_API_KEY), så fakturaer kan ikke læses.</p>{% endif %}</div>
 
 <div class="kort"><h1>Faktura-indbakke</h1>
 <p>Fakturaer fra info@ hentes hvert 10. minut og læses af AI. Klik på en faktura for at se og rette den. <b>Indlæs</b> laver en varemodtagelse, <b>Slet</b> fjerner bilaget. Behandlede mails flyttes til {{ mappe }}/Behandlet.</p>
@@ -47,7 +56,12 @@
 <div><label title="Ajourføres på maskine">Maskine</label><select name="maskine">{% for mk in maskiner %}<option {{ 'selected' if mk.navn == standard_maskine }}>{{ mk.navn }}</option>{% else %}<option>{{ standard_maskine }}</option>{% endfor %}</select></div>
 </div>
 <input type="hidden" name="antal_varer" value="{{ data.varer|length }}">
+{% set nye = data.varer|rejectattr('findes')|list %}
+{% if data.katalog_klar and nye and kan_rettes %}<p class="besked advarsel" style="margin-top:1rem">{{ nye|length }} af {{ data.varer|length }} varer findes ikke i DDD hos leverandøren. Sæt flueben ved dem, robotten skal oprette som nye produkter.
+<label class="valg" style="margin:.4rem 0 0"><input type="checkbox" id="alleopret"> Opret alle nye varer</label></p>{% endif %}
 {% for v in data.varer %}{% set i = loop.index0 %}<div class="fvare" data-i="{{ i }}">
+<div class="vstatus">{% if v.findes %}<span class="maerke aktiv">Findes i DDD</span>{% elif data.katalog_klar %}<span class="maerke ny">Ny vare</span>
+<label class="valg"><input type="checkbox" class="opretny" name="v{{ i }}_opret" value="1" {{ 'checked' if v.opret }}> Opret som nyt produkt</label>{% else %}<input type="hidden" name="v{{ i }}_opret" value="1">{% endif %}</div>
 <div class="fvgrid">
 <div><label>Produktnavn</label><input name="v{{ i }}_dessin" value="{{ v.dessin }}"></div>
 <div><label>Lev. varenr.</label><input class="laast" name="v{{ i }}_levvarenr" value="{{ v.levvarenr }}"></div>
@@ -98,6 +112,8 @@
     };
     el.addEventListener('input', opd); opd();
   });
+  const alle = document.getElementById('alleopret');
+  if (alle) alle.addEventListener('change', () => document.querySelectorAll('.opretny').forEach(c => c.checked = alle.checked));
   const ff = document.getElementById('fform');
   if (ff) ff.addEventListener('submit', e => {
     if (e.submitter && e.submitter.value === 'indlaes') {

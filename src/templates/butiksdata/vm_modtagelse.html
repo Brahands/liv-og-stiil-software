@@ -1,46 +1,34 @@
 {% extends "base.html" %}{% block titel %}Varemodtagelse {{ m.fakturanr }} · Butiksdata{% endblock %}{% block kropklasse %}bred{% endblock %}
 {% block indhold %}{% set kan_rettes = m.status in ('kladde', 'fejl') %}
 {% if m.status == 'koerer' or faktura.laeser %}<meta http-equiv="refresh" content="5">{% endif %}
-<div class="undermenu"><a href="/butiksdata/varemodtagelse" class="valgt">Modtagelser</a><a href="/butiksdata/varemodtagelse/indbakke">Faktura-indbakke</a><a href="/butiksdata/varemodtagelse/leverandoerer">Leverandører</a></div>
-<div class="kort"><h1>{{ m.levnavn or m.levnr }} · {{ m.fakturanr }}</h1>
-<p><span class="maerke {{ 'aktiv' if m.status == 'i_ddd' else 'afventer' }}">{{ status_tekst[m.status] }}</span> Modtagelsesdato {{ m.dato|dkdato }}.</p>
+{% with fane = 'modtagelse' %}{% include 'butiksdata/_vm_faner.html' %}{% endwith %}
+<form class="kort" method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/leverance"><input type="hidden" name="csrf" value="{{ csrf }}">
+<h2 class="sektion">Leverance <span class="maerke {{ 'aktiv' if m.status == 'i_ddd' else 'afventer' }}" style="font-family:inherit;font-size:.75rem;vertical-align:middle">{{ status_tekst[m.status] }}</span></h2>
 {% if m.besked %}<p class="besked {{ 'fejl' if m.status == 'fejl' else '' }}">{{ m.besked }}</p>{% endif %}
-<form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/maskine" class="linje"><input type="hidden" name="csrf" value="{{ csrf }}">
-<label style="margin:0;white-space:nowrap">Ajourføres på</label><select name="maskine" {{ 'disabled' if not kan_rettes }}>{% for mk in maskiner %}<option {{ 'selected' if mk.navn == m.maskine }}>{{ mk.navn }}</option>{% else %}<option>{{ m.maskine }}</option>{% endfor %}</select>
-{% if kan_rettes %}<button class="sekundaer">Gem</button>{% endif %}</form></div>
-
-{% if kan_rettes or faktura.status %}<div class="kort"><h2>Faktura (PDF)</h2>
-{% if faktura.status %}<p class="besked {{ 'fejl' if faktura.fejl else '' }}">{{ faktura.fil }}: {{ faktura.status }}</p>
+<fieldset {{ '' if kan_rettes else 'disabled' }} style="border:0;padding:0;margin:0"><div class="leverance">
+<div><label>Leverandør</label><select name="levnr" class="soeg"><option value="">Søg leverandør ...</option>{% for l in leverandoerer %}<option value="{{ l.nr }}" {{ 'selected' if l.nr == m.levnr }}>{{ l.navn }}</option>{% endfor %}{% if m.levnr not in leverandoerer|map(attribute='nr')|list %}<option value="{{ m.levnr }}" selected>{{ m.levnavn or m.levnr }}</option>{% endif %}</select></div>
+<div><label>Følgeseddel- / fakturanr.</label><input name="fakturanr" value="{{ m.fakturanr }}" maxlength="30"></div>
+<div><label>Levering</label><input type="date" name="dato" value="{{ m.dato }}"></div>
+<div><label>Ajourføres på maskine</label><select name="maskine">{% for mk in maskiner %}<option {{ 'selected' if mk.navn == m.maskine }}>{{ mk.navn }}</option>{% else %}<option>{{ m.maskine }}</option>{% endfor %}</select></div>
+<div>{% if kan_rettes %}<button class="sekundaer" style="height:2.9rem">Gem</button>{% endif %}</div>
+</div></fieldset>
+{% if faktura.status %}<p class="besked {{ 'fejl' if faktura.fejl else '' }}" style="margin-top:1rem">{{ faktura.fil }}: {{ faktura.status }}</p>
 {% if faktura.advarsler %}<ul class="lille">{% for a in faktura.advarsler %}<li>{{ a }}</li>{% endfor %}</ul>{% endif %}{% endif %}
-{% if kan_rettes and not faktura.laeser %}{% if har_ai %}<form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/faktura" enctype="multipart/form-data" class="linje">
-<input type="hidden" name="csrf" value="{{ csrf }}"><input type="file" name="pdf" accept="application/pdf,.pdf" required><button class="sekundaer">Læs fakturaen</button></form>
-<p class="lille">AI læser varenr., navn, farver, antal pr. størrelse, kostpris og vejl. udsalgspris og lægger dem som linjer herunder. Tjek dem, før du sender. Intet sendes til DDD, før du trykker Send.</p>
-{% else %}<p class="lille">Fakturalæsning kræver en AI-nøgle: skriv ANTHROPIC_API_KEY=sk-ant-... i .env på MSI'en og genstart appen.</p>{% endif %}{% endif %}
+</form>
+
+{% if kan_rettes %}<div class="kort" id="find"><h2 class="sektion">Find produkt</h2>
+<div class="findlinje">
+<select id="findlev" class="soeg"><option value="">Alle leverandører</option>{% for l in leverandoerer %}<option value="{{ l.nr }}" {{ 'selected' if l.nr == m.levnr }}>{{ l.navn }}</option>{% endfor %}</select>
+<input id="findq" type="search" placeholder="Søg på varenavn, lev. varenr. eller stregkode" autocomplete="off">
+<button type="button" class="sekundaer" id="nyprodukt" style="height:2.9rem">+ Opret nyt produkt</button>
+</div>
+{% if not katalog_klar %}<p class="lille">Produktkataloget er tomt. Det fyldes, når DDD's vareliste er læst ind (natkørslen).</p>{% endif %}
+<div class="fundne" id="fundne"></div>
+<p class="lille" id="findinfo">Skriv mindst to tegn. Klik på en vare, skriv antal pr. farve og størrelse, og læg den i kladden. Findes varen ikke, så brug "+ Opret nyt produkt".</p>
 </div>{% endif %}
 
-<div class="kort"><h2>Varer</h2>
-{% if m.linjer %}<div class="tabelboks"><table><tr><th>Lev. varenr.</th><th>Dessin</th><th>Farve</th><th>Str.</th><th class="tal">Antal</th><th class="tal">Kost</th><th class="tal">Salg</th><th>EAN</th><th>Varegruppe</th><th>Status</th><th></th></tr>
-{% for l in m.linjer %}<tr><td>{{ l.levvarenr }}</td><td>{{ l.dessin }}</td><td>{{ l.farve }}</td><td>{{ l.stoerrelse }}</td><td class="tal">{{ l.antal }}</td><td class="tal">{{ l.kost_oere|kr2 }}</td><td class="tal">{{ l.salg_oere|kr2 }}</td>
-<td>{% if l.ean %}{{ l.ean }}<br><a class="lille" href="{{ l.ean_kilde }}" target="_blank" rel="noopener">kilde</a>{% if kan_rettes %} <form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/linje/{{ l.id }}/fjern-ean" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer lille-knap">Fjern</button></form>{% endif %}{% endif %}</td>
-<td>{{ vg_navn.get(l.varegruppe, '') }}{% if l.sortiment %}<br><span class="lille">{{ so_navn.get(l.sortiment, '') }}</span>{% endif %}</td>
-<td>{% if l.status %}<span class="maerke {{ 'aktiv' if l.status == 'ok' else 'afventer' }}">{{ l.besked }}</span>{% endif %}</td>
-<td>{% if kan_rettes %}<form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/linje/{{ l.id }}/slet"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer lille-knap">Slet</button></form>{% endif %}</td></tr>{% endfor %}
-<tr class="sum"><td colspan="4">I alt</td><td class="tal">{{ m.linjer|sum(attribute='antal') }}</td><td colspan="6"></td></tr></table></div>
-<h3>Pr. vare</h3><div class="tabelboks"><table><tr><th>Lev. varenr.</th><th>Dessin</th><th class="tal">Stk.</th><th class="tal">Kost</th><th class="tal">Faktor</th><th class="tal">Salg</th><th class="tal">Bruttoavance</th><th></th></tr>
-{% for v in ret_data %}<tr><td>{{ v.levvarenr }}</td><td>{{ v.dessin }}</td><td class="tal">{{ v.stk }}</td><td class="tal">{{ v.kost }}</td><td class="tal">{{ v.faktor }}</td><td class="tal">{{ v.salg }}</td>
-<td class="tal">{% if v.ba is not none %}<span {% if v.ba < min_ba %}style="color:#b3261e;font-weight:600" title="Under {{ min_ba|int }} %"{% endif %}>{{ '%.1f'|format(v.ba)|replace('.', ',') }} %</span>{% endif %}</td>
-<td>{% if kan_rettes %}<button type="button" class="sekundaer lille-knap ret-vare" data-vare="{{ v|tojson|forceescape }}">Ret</button>{% endif %}</td></tr>{% endfor %}</table></div>
-{% else %}<p class="lille">Ingen varer endnu. Tilføj dem nedenfor.</p>{% endif %}
-{% if kan_rettes and m.linjer %}<form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/find-ean" class="linje"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer">Find leverandørens EAN på nettet</button>
-<span class="lille">Bruges kun på varer, robotten opretter. Eksisterende varer og DDD's numre på varer med lager røres aldrig.</span></form>
-<form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/send" onsubmit="return confirm('Send {{ m.linjer|sum(attribute='antal') }} stk. til DDD\'s varemodtagelseskladde? Nye varer oprettes i DDD.')">
-<input type="hidden" name="csrf" value="{{ csrf }}"><p><button class="stor" {{ 'disabled' if koerer }}>Send til DDD</button></p></form>
-<p class="lille">Robotten søger hver vare frem på lev. varenr., opretter de nye og skriver antal i kladden. Den ajourfører ikke.</p>{% endif %}
-{% if kan_rettes %}<form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/slet" onsubmit="return confirm('Slet modtagelsen i appen?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer lille-knap">Slet modtagelsen</button></form>{% endif %}
-</div>
-
-{% if kan_rettes %}<form class="kort" method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/vare" id="vareform"><input type="hidden" name="csrf" value="{{ csrf }}">
-<h2 id="vareoverskrift">Tilføj vare</h2><input type="hidden" name="erstat" id="erstat" value="">
+{% if kan_rettes %}<form class="kort" method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/vare" id="vareform" hidden><input type="hidden" name="csrf" value="{{ csrf }}">
+<h2 class="sektion" id="vareoverskrift">Opret nyt produkt</h2><input type="hidden" name="erstat" id="erstat" value="">
 <div class="fvare">
 <div class="fvgrid tilfoej1">
 <div><label>Lev. varenr.</label><input name="levvarenr" id="levvarenr" placeholder="Fx 20814918"></div>
@@ -62,8 +50,37 @@
 <div id="gitter" class="fstrboks" style="margin-top:.8rem"></div>
 </div>
 <div class="fknapper"><button id="varegem">Læg i modtagelsen</button> <button type="button" class="sekundaer" id="retannuller" hidden>Annuller</button></div>
-<p class="lille">Skriv i varegruppe og sortiment for at søge, fx "t-sh". Kostpris gange faktor foreslår salgsprisen. Retter du salgsprisen (fx til 299,95), rettes faktoren. Varegruppen huskes pr. leverandør og varetype, så den foreslås næste gang.</p></form>
-<script>
+<p class="lille">Skriv i varegruppe og sortiment for at søge, fx "t-sh". Kostpris gange faktor foreslår salgsprisen. Retter du salgsprisen (fx til 299,95), rettes faktoren. Varegruppen huskes pr. leverandør og varetype, så den foreslås næste gang.</p></form>{% endif %}
+
+<div class="kort" id="kladde"><h2 class="sektion">Kladde</h2>
+{% if m.linjer %}{% set ns = namespace(kost=0, salg=0, stk=0, nye=0) %}
+<div class="tabelboks"><table class="kladde"><tr><th>Produkt</th><th>Farve</th><th>Str.</th><th class="tal">Antal</th><th class="tal">Kostpris</th><th class="tal">Salgspris</th><th class="tal">BA %</th><th class="tal">Kostværdi</th><th>EAN</th><th></th></tr>
+{% for v in ret_data %}{% set ls = linjer_pr_vare.get(v.noegle, []) %}
+<tr class="vhoved"><td colspan="6"><b>{{ v.dessin or v.levvarenr }}</b> <span class="lille">{{ v.levvarenr }}{% if vg_navn.get(v.varegruppe) %} · {{ vg_navn.get(v.varegruppe) }}{% endif %}{% if v.sortiment and so_navn.get(v.sortiment) %} · {{ so_navn.get(v.sortiment) }}{% endif %}</span>
+{% if v.findes %}<span class="maerke aktiv">Findes i DDD</span>{% elif katalog_klar %}{% set ns.nye = ns.nye + (0 if ls[0].opret else 1) %}<span class="maerke ny">Ny vare</span>
+{% if kan_rettes %}<form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/opret" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="noegle" value="{{ v.noegle }}">
+<label class="valg" style="display:inline-flex;margin:0 0 0 .6rem;font-size:.9rem"><input type="checkbox" name="ja" value="1" {{ 'checked' if ls[0].opret }} onchange="this.form.submit()"> Opret som nyt produkt</label></form>{% endif %}{% endif %}</td>
+<td class="tal">{% if v.ba is not none %}<b {% if v.ba < min_ba %}style="color:#b3261e" title="Under {{ min_ba|int }} %"{% endif %}>{{ '%.1f'|format(v.ba)|replace('.', ',') }}</b>{% endif %}</td><td></td><td></td>
+<td>{% if kan_rettes %}<button type="button" class="sekundaer lille-knap ret-vare" data-vare="{{ v|tojson|forceescape }}">Ret</button>{% endif %}</td></tr>
+{% for l in ls %}{% set ns.kost = ns.kost + l.kost_oere * l.antal %}{% set ns.salg = ns.salg + l.salg_oere * l.antal %}{% set ns.stk = ns.stk + l.antal %}
+<tr><td class="lille">{% if l.status %}<span class="maerke {{ 'aktiv' if l.status == 'ok' else 'afventer' }}">{{ l.besked }}</span>{% endif %}</td><td>{{ l.farve }}</td><td>{{ l.stoerrelse }}</td><td class="tal">{{ l.antal }}</td>
+<td class="tal">{{ l.kost_oere|kr2 }}</td><td class="tal">{{ l.salg_oere|kr2 }}</td><td></td><td class="tal">{{ (l.kost_oere * l.antal)|kr2 }}</td>
+<td class="lille">{% if l.ean %}{{ l.ean }} <a href="{{ l.ean_kilde }}" target="_blank" rel="noopener">kilde</a>{% if kan_rettes %} <form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/linje/{{ l.id }}/fjern-ean" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer lille-knap">Fjern</button></form>{% endif %}{% endif %}</td>
+<td>{% if kan_rettes %}<form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/linje/{{ l.id }}/slet"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer lille-knap" title="Fjern linjen">Slet</button></form>{% endif %}</td></tr>{% endfor %}
+{% endfor %}</table></div>
+<div class="totaler"><div><span>Salgsværdi inkl. moms</span><b>{{ ns.salg|kr2 }}</b></div><div><span>Kostværdi</span><b>{{ ns.kost|kr2 }}</b></div><div><span>Antal</span><b>{{ ns.stk }}</b></div></div>
+{% if ns.nye %}<p class="besked advarsel" style="margin-top:1rem">{{ ns.nye }} vare(r) findes ikke i DDD og er ikke markeret "Opret som nyt produkt". Robotten stopper ved dem. Sæt fluebenet, eller slet varen fra kladden.</p>{% endif %}
+{% else %}<p class="lille">Ingen varer i kladden endnu. Søg et produkt frem ovenfor, skriv antal og læg det i kladden.</p>{% endif %}
+{% if kan_rettes and m.linjer %}<div class="fknapper">
+<form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/send" onsubmit="return confirm('Send {{ m.linjer|sum(attribute='antal') }} stk. til DDD\'s varemodtagelseskladde? Varer med \'Opret som nyt produkt\' oprettes i DDD.')">
+<input type="hidden" name="csrf" value="{{ csrf }}"><button {{ 'disabled' if koerer }}>Send til DDD</button></form>
+<form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/find-ean"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer" title="Kun på varer, robotten opretter. Eksisterende varer og varer med lager røres aldrig.">Find leverandørens EAN</button></form>
+<span class="hoejre"><form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/slet" onsubmit="return confirm('Slet modtagelsen i appen?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer">Slet modtagelsen</button></form></span></div>
+<p class="lille">Robotten søger hver vare frem i DDD på lev. varenr. Findes den, skrives antal i kladden. Findes den ikke, oprettes den kun, hvis "Opret som nyt produkt" er sat. Den ajourfører ikke.</p>
+{% elif kan_rettes %}<form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/slet" onsubmit="return confirm('Slet modtagelsen i appen?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer lille-knap">Slet modtagelsen</button></form>{% endif %}
+</div>
+
+{% if kan_rettes %}<script>
 (() => {
   const $ = id => document.getElementById(id);
   const tegn = () => {
@@ -92,8 +109,8 @@
   $('kost').addEventListener('input', foreslaa); $('faktor').addEventListener('input', foreslaa); $('salg').addEventListener('input', nyFaktor);
   $('vareform').addEventListener('submit', e => { const b = ba();
     if (b !== null && b < MIN_BA && !confirm(`Bruttoavancen er kun ${fmt(b)} % - det er under ${MIN_BA} %.\n\nEr salgsprisen ${$('salg').value} rigtig?`)) e.preventDefault(); });
-  const nulstil = () => { $('erstat').value = ''; $('vareoverskrift').textContent = 'Tilføj vare'; $('varegem').textContent = 'Læg i modtagelsen'; $('retannuller').hidden = true; };
-  $('retannuller').addEventListener('click', () => { $('vareform').reset(); ['varegruppe', 'sortiment'].forEach(i => $(i).dispatchEvent(new Event('change'))); nulstil(); tegn(); visBa(); });
+  const nulstil = () => { $('erstat').value = ''; $('vareoverskrift').textContent = 'Opret nyt produkt'; $('varegem').textContent = 'Læg i modtagelsen'; $('retannuller').hidden = true; };
+  $('retannuller').addEventListener('click', () => { $('vareform').hidden = true; $('vareform').reset(); ['varegruppe', 'sortiment'].forEach(i => $(i).dispatchEvent(new Event('change'))); nulstil(); tegn(); visBa(); });
   document.querySelectorAll('.ret-vare').forEach(k => k.addEventListener('click', () => {
     const v = JSON.parse(k.dataset.vare);
     $('levvarenr').value = v.levvarenr; $('dessin').value = v.dessin; $('kost').value = v.kost; $('salg').value = v.salg;
@@ -102,7 +119,7 @@
     $('farver').value = v.farver.filter(Boolean).join(', '); $('stoerrelser').value = v.stoerrelser.filter(Boolean).join(', ');
     tegn(); document.querySelectorAll('#gitter input').forEach(i => { i.value = v.antal[i.dataset.k] || ''; });
     $('erstat').value = v.noegle; $('vareoverskrift').textContent = 'Ret vare ' + (v.levvarenr || v.dessin);
-    $('varegem').textContent = 'Gem rettelser'; $('retannuller').hidden = false; visBa();
+    $('varegem').textContent = 'Gem rettelser'; $('retannuller').hidden = false; $('vareform').hidden = false; visBa();
     $('vareform').scrollIntoView({behavior: 'smooth'});
   }));
   $('dessin').addEventListener('change', async () => {
@@ -112,6 +129,52 @@
     if (j.varegruppe) { $('varegruppe').value = j.varegruppe; $('varegruppe').dispatchEvent(new Event('change')); }
     if (j.sortiment && !$('sortiment').value) { $('sortiment').value = j.sortiment; $('sortiment').dispatchEvent(new Event('change')); }
   });
+  // ---------- Find produkt ----------
+  const MID = {{ m.id }}, LEV = {{ m.levnr }}, CSRF = {{ csrf|tojson }};
+  const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  $('nyprodukt').addEventListener('click', () => { $('vareform').reset(); ['varegruppe', 'sortiment'].forEach(i => $(i).dispatchEvent(new Event('change')));
+    nulstil(); tegn(); visBa(); $('retannuller').hidden = false; $('vareform').hidden = false;
+    if ($('findq').value.trim() && !/^\d{13}$/.test($('findq').value.trim())) $('dessin').value = $('findq').value.trim();
+    $('vareform').scrollIntoView({behavior: 'smooth'}); setTimeout(() => $('levvarenr').focus(), 300); });
+  let timer = null, sidst = '';
+  const soeg = async () => {
+    const q = $('findq').value.trim(), lev = $('findlev').value, key = q + '|' + lev;
+    if (key === sidst) return; sidst = key;
+    if (q.length < 2) { $('fundne').innerHTML = ''; $('findinfo').hidden = false; return; }
+    const r = await fetch(`/butiksdata/varemodtagelse/${MID}/soeg?q=${encodeURIComponent(q)}&levnr=${lev || 0}`);
+    if (!r.ok || key !== sidst) return; const j = await r.json();
+    $('findinfo').hidden = j.varer.length > 0;
+    $('fundne').innerHTML = j.varer.length ? '' : '<div class="fund"><span class="info">Ingen varer fundet. Brug "+ Opret nyt produkt".</span></div>';
+    j.varer.forEach(v => {
+      const d = document.createElement('div'); d.className = 'fund';
+      d.innerHTML = `<div class="navn"><b>${esc(v.dessin || v.varenr)}</b><div class="info">${esc(v.varenr)} · ${v.varianter.length} varianter · ${esc(v.levnavn)}${v.vgrnavn ? ' · ' + esc(v.vgrnavn) : ''}${v.lager ? ' · ' + v.lager + ' på lager' : ''}</div></div><div class="pris">${esc(v.salg)} kr</div>`;
+      d.addEventListener('click', () => aaben(d, v)); $('fundne').append(d);
+    });
+  };
+  const aaben = (d, v) => {
+    const naeste = d.nextElementSibling;
+    if (naeste && naeste.classList.contains('fundgitter')) { naeste.remove(); d.classList.remove('aaben'); return; }
+    document.querySelectorAll('.fundgitter').forEach(x => x.remove()); document.querySelectorAll('.fund.aaben').forEach(x => x.classList.remove('aaben'));
+    d.classList.add('aaben');
+    const g = document.createElement('form'); g.className = 'fundgitter'; g.method = 'post'; g.action = `/butiksdata/varemodtagelse/${MID}/fra-katalog`;
+    const S = v.stoerrelser.length ? v.stoerrelser : [''];
+    const idx = {}; v.varianter.forEach(x => idx[x.farve + '|' + x.str] = x);
+    let h = `<input type="hidden" name="csrf" value="${esc(CSRF)}"><input type="hidden" name="pid" value="${v.id}">`;
+    if (v.levnr !== LEV) h += `<p class="besked advarsel">Varen er fra ${esc(v.levnavn)}, men leverancen er fra en anden leverandør. Ret leverandøren øverst, hvis det er den rigtige.</p>`;
+    h += '<div class="fstrboks"><table class="fstr"><tr><th>Farve</th>' + S.map(x => `<th>${esc(x) || 'Antal'}</th>`).join('') + '<th class="tal">I alt</th><th class="fyld"></th></tr>';
+    v.farver.forEach(f => { h += `<tr><td class="farvenavn">${esc(f) || '-'}</td>` + S.map(x => { const vv = idx[f + '|' + x];
+      return vv ? `<td><input name="a_${vv.edbnr}" inputmode="numeric" title="EDB ${vv.edbnr}"><span class="lager">lager ${vv.lager}</span></td>` : '<td></td>'; }).join('') + '<td class="tal"><span class="fTot"></span></td><td class="fyld"></td></tr>'; });
+    h += `</table></div><div class="linje"><div><label>Kostpris</label><input name="kost" value="${esc(v.kost)}" inputmode="decimal"></div>
+      <div><label>Salgspris</label><input name="salg" value="${esc(v.salg)}" inputmode="decimal"></div>
+      <button ${v.levnr !== LEV ? 'disabled' : ''}>Læg i kladden</button></div>
+      <p class="lille">Varen findes i DDD, så den bliver ikke oprettet igen. Mangler en farve eller størrelse, så tilføj den i DDD.</p>`;
+    g.innerHTML = h; d.after(g);
+    g.addEventListener('input', () => g.querySelectorAll('tr').forEach(tr => { const t = tr.querySelector('.fTot'); if (t) t.textContent = [...tr.querySelectorAll('input')].reduce((a, i) => a + (parseInt(i.value) || 0), 0) || ''; }));
+    const f1 = g.querySelector('input[name^="a_"]'); if (f1) f1.focus();
+  };
+  $('findq').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(soeg, 250); });
+  $('findlev').addEventListener('change', () => { sidst = ''; soeg(); });
+  $('findq').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); soeg(); } });
 })();
 </script>{% endif %}
 {% endblock %}

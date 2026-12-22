@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block titel %}Opsætning · Faktura-indbakke{% endblock %}
 {% block indhold %}
-<div class="undermenu"><a href="/butiksdata/varemodtagelse">Modtagelser</a><a href="/butiksdata/varemodtagelse/indbakke" class="valgt">Faktura-indbakke</a><a href="/butiksdata/varemodtagelse/leverandoerer">Leverandører</a></div>
+{% with fane = 'pdf' %}{% include 'butiksdata/_vm_faner.html' %}{% endwith %}
 <form class="kort" method="post" action="/butiksdata/varemodtagelse/indbakke/opsaetning"><input type="hidden" name="csrf" value="{{ csrf }}">
 <h1>Opsætning af faktura-indbakken</h1>
 <p>Vælg de leverandører, hvis fakturaer skal læses. Kun bilag fra dem bliver læst af AI'en, og det er kun dem, der koster noget. Alt andet lægges under "Ikke godkendte afsendere" uden at blive læst. Du kan godkende dem derfra med ét klik.</p>

@@ -97,6 +97,7 @@ class Vare:
     sortiment: int | None
     varianter: list[Variant] = field(default_factory=list)
     lager_nul: bool = False
+    opret: bool = True  # må robotten oprette varen, hvis den ikke findes i DDD ("Opret som nyt produkt")
 
     @property
     def farver(self) -> list[str]:
@@ -115,7 +116,7 @@ def saml_varer(linjer: list[dict]) -> list[Vare]:
         v = varer.get(noegle)
         if v is None:
             v = varer[noegle] = Vare(l["levvarenr"].strip(), l["dessin"].strip(), l["kost_oere"], l["salg_oere"],
-                                     l["varegruppe"], l["sortiment"])
+                                     l["varegruppe"], l["sortiment"], opret=bool(l.get("opret", 1)))
         v.varianter.append(Variant(l["farve"].strip(), l["stoerrelse"].strip(), int(l["antal"]), l.get("id"),
                                    (l.get("ean") or "").strip()))
     return list(varer.values())
@@ -187,6 +188,8 @@ class Varemodtagelser:
         with self.db.forbindelse() as c:
             if "stoerrelser" not in [r["name"] for r in c.execute("PRAGMA table_info(sortiment)")]:
                 c.execute("ALTER TABLE sortiment ADD COLUMN stoerrelser TEXT NOT NULL DEFAULT ''")
+            if "opret" not in [r["name"] for r in c.execute("PRAGMA table_info(linje)")]:
+                c.execute("ALTER TABLE linje ADD COLUMN opret INTEGER NOT NULL DEFAULT 1")
 
     def varer_paa_vej(self) -> set[tuple[int, str]]:
         """(levnr, lev. varenr. med små bogstaver) på det seneste halve års varemodtagelser. De må ikke slettes i DDD."""
@@ -292,6 +295,27 @@ class Varemodtagelser:
                              "VALUES (?,?,?,?,?,?)", (levnr, fakturanr[:30], dato, (maskine or STANDARD_MASKINE).strip(),
                                                       nu_iso(), af)).lastrowid
 
+    def saet_leverance(self, mid: int, levnr: int, fakturanr: str, dato: str, maskine: str) -> None:
+        self._kan_rettes(mid)
+        fakturanr = (fakturanr or "").strip()
+        if not self.leverandoer(levnr):
+            raise Fejl("Vælg en leverandør.")
+        if not fakturanr:
+            raise Fejl("Skriv faktura- eller følgeseddelnummeret.")
+        with self.db.forbindelse() as c:
+            c.execute("UPDATE modtagelse SET levnr=?, fakturanr=?, dato=?, maskine=? WHERE id=?",
+                      (levnr, fakturanr[:30], dato, (maskine or STANDARD_MASKINE).strip(), mid))
+
+    def saet_opret(self, mid: int, noegle: str, ja: bool) -> None:
+        """Flueben "Opret som nyt produkt" for én vare (nøgle som i saml_varer)."""
+        self._kan_rettes(mid)
+        with self.db.forbindelse() as c:
+            if noegle.startswith("d:"):
+                c.execute("UPDATE linje SET opret=? WHERE modtagelse_id=? AND levvarenr='' AND lower(trim(dessin))=?",
+                          (int(ja), mid, noegle[2:]))
+            else:
+                c.execute("UPDATE linje SET opret=? WHERE modtagelse_id=? AND lower(trim(levvarenr))=?", (int(ja), mid, noegle))
+
     def saet_maskine(self, mid: int, maskine: str) -> None:
         self._kan_rettes(mid)
         with self.db.forbindelse() as c:
@@ -324,7 +348,7 @@ class Varemodtagelser:
     def tilfoej_linjer(self, mid: int, *, levvarenr: str, dessin: str, farver: list[str], stoerrelser: list[str],
                        antal: dict[tuple[str, str], int], kost: str, salg: str,
                        varegruppe: int | None, sortiment: int | None, husk: bool = True, besked: str = "",
-                       erstat: str = "") -> int:
+                       erstat: str = "", opret: bool = True) -> int:
         """Én vare med et antal pr. (farve, størrelse). Tomme antal springes over. husk=False for forslag fra
         fakturalæsningen: kun det, en person selv har valgt, huskes som varegruppe for varetypen."""
         m = self._kan_rettes(mid)
@@ -346,9 +370,9 @@ class Varemodtagelser:
                     c.execute("DELETE FROM linje WHERE modtagelse_id=? AND lower(trim(levvarenr))=?", (mid, erstat))
             for f, st, a in raekker:
                 c.execute("INSERT INTO linje (modtagelse_id, levvarenr, dessin, farve, stoerrelse, antal, kost_oere, "
-                          "salg_oere, varegruppe, sortiment, status, besked) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                          "salg_oere, varegruppe, sortiment, status, besked, opret) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                           (mid, levvarenr, dessin, f.strip(), st.strip(), a, k, s, varegruppe, sortiment,
-                           "tjek" if besked else "", besked))
+                           "tjek" if besked else "", besked, int(opret)))
         if husk:
             self.husk(m["levnr"], dessin, varegruppe, sortiment)
         return len(raekker)
