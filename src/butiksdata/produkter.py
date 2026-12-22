@@ -37,6 +37,12 @@ CREATE TABLE IF NOT EXISTS sumo_vare (  -- varer i SUMOshop, typisk én pr. farv
     id INTEGER PRIMARY KEY, titel TEXT NOT NULL, aktiv INTEGER NOT NULL, billede INTEGER NOT NULL DEFAULT 0, tjekket TEXT);
 CREATE TABLE IF NOT EXISTS sumo_variant (edbnr INTEGER PRIMARY KEY, sumo_id INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS sumo_variant_vare ON sumo_variant (sumo_id);
+CREATE TABLE IF NOT EXISTS eget_billede (  -- lagt op i appen (se egne_billeder.py). Laveste orden er hovedbilledet
+    id INTEGER PRIMARY KEY AUTOINCREMENT, fil TEXT NOT NULL, bredde INTEGER NOT NULL, hoejde INTEGER NOT NULL,
+    orden INTEGER NOT NULL, tid TEXT NOT NULL, fjernet TEXT);
+CREATE TABLE IF NOT EXISTS eget_billede_variant (
+    billede_id INTEGER NOT NULL REFERENCES eget_billede(id), edbnr INTEGER NOT NULL, PRIMARY KEY (billede_id, edbnr));
+CREATE INDEX IF NOT EXISTS eget_billede_edb ON eget_billede_variant (edbnr);
 CREATE TABLE IF NOT EXISTS tom_vare (  -- katalogvarer uden varianter på varelisten: oprettet i DDD, men aldrig handlet
     id INTEGER PRIMARY KEY, levnr INTEGER NOT NULL, vgr INTEGER NOT NULL, varenr TEXT NOT NULL, dessin TEXT NOT NULL,
     webshop TEXT NOT NULL, antal INTEGER NOT NULL, foerst_set TEXT NOT NULL, sidst_set TEXT NOT NULL,
@@ -78,13 +84,26 @@ def _del(tekst: str, orden: dict) -> tuple[str, str]:
     return (farve, stoerrelse) if farve else (t, "")
 
 
-def sorter(p: dict, efter: str = "stoerrelse") -> dict:
-    """Varianterne samlet efter 'stoerrelse' eller 'farve', i rækkefølgen fra DDD's Varianter. Er den ikke læst endnu,
-    bruges rækkefølgen i opslaget og ellers den på varelisten."""
+def _orden(p: dict) -> dict:
     orden = json.loads(p["orden"]) if p["orden"] else {"farver": [], "stoerrelser": []}
     rk = (p.get("tal") or {}).get("varianter") or []  # rækkerne i opslagets vindue Varianter
     if rk and not orden["farver"]:
         orden = {"farver": list(dict.fromkeys(_n(r["Farve"]) for r in rk)), "stoerrelser": list(dict.fromkeys(_n(r["Størrelse"]) for r in rk))}
+    return orden
+
+
+def farver(p: dict) -> dict[str, list[dict]]:
+    """Varens varianter samlet pr. farve."""
+    orden, ud = _orden(p), {}
+    for v in p["variantliste"]:
+        ud.setdefault(_del(v["tekst"], orden)[0], []).append(v)
+    return ud
+
+
+def sorter(p: dict, efter: str = "stoerrelse") -> dict:
+    """Varianterne samlet efter 'stoerrelse' eller 'farve', i rækkefølgen fra DDD's Varianter. Er den ikke læst endnu,
+    bruges rækkefølgen i opslaget og ellers den på varelisten."""
+    orden, rk = _orden(p), (p.get("tal") or {}).get("varianter") or []
     v = sorted(p["variantliste"], key=lambda x: x["nr"])
     dele = {x["edbnr"]: _del(x["tekst"], orden) for x in v}
     farver, stoerrelser = ({t: i for i, t in enumerate(dict.fromkeys(orden[navn] + [_n(r[("Farve", "Størrelse")[n]]) for r in rk] + [d[n] for d in dele.values()]))}
@@ -315,12 +334,23 @@ class Produkter:
                 "LEFT JOIN variant_ean a ON a.edbnr=v.edbnr ")
 
     @staticmethod
-    def _med_billeder(p: dict) -> dict:
-        """billeder: SUMOshop-varer med billede, på lager og aktive først. sumo: '' (findes ikke), 'ja' eller 'nej' (vises)."""
+    def _egne(c, pid: int | None = None) -> dict[int, list[dict]]:
+        """produkt-id -> de billeder, der er lagt op i appen, med hovedbilledet først."""
+        ud: dict[int, dict[int, dict]] = {}
+        for r in c.execute("SELECT v.produkt_id, v.edbnr, b.id, b.bredde, b.hoejde, b.tid FROM eget_billede b JOIN eget_billede_variant k "
+                           "ON k.billede_id=b.id JOIN variant v ON v.edbnr=k.edbnr WHERE b.fjernet IS NULL"
+                           + (" AND v.produkt_id=?" if pid is not None else "") + " ORDER BY b.orden, b.id", (pid,) if pid is not None else ()):
+            ud.setdefault(r["produkt_id"], {}).setdefault(r["id"], {k: r[k] for k in ("id", "bredde", "hoejde", "tid")} | {"edb": set()})["edb"].add(r["edbnr"])
+        return {p: list(b.values()) for p, b in ud.items()}
+
+    @staticmethod
+    def _med_billeder(p: dict, egne: list[dict]) -> dict:
+        """billeder: egne billeder ('e' og nummeret) og derefter SUMOshop-varer med billede, på lager og aktive først. sumo: '' (findes ikke), 'ja' eller 'nej' (vises)."""
         v = p["variantliste"]
         for x in v:
             x["ean"] = x["laest_ean"] or ddd_ean(x["edbnr"])
-        p["billeder"] = list(dict.fromkeys(x["sumo_id"] for x in sorted(
+        p["egne"], lager = egne, {x["edbnr"] for x in v if x["antal"] > 0}
+        p["billeder"] = [f"e{b['id']}" for b in sorted(egne, key=lambda b: not b["edb"] & lager)] + list(dict.fromkeys(x["sumo_id"] for x in sorted(
             (x for x in v if x["har_billede"]), key=lambda x: (x["antal"] <= 0, not x["sumo_aktiv"]))))
         # Klar til oprydning: 0 på lager i både vareliste og opslag, og ingen køb eller salg i 13 måneder. En vare helt
         # uden datoer er ikke med: den kan være nyoprettet og på vej hjem.
@@ -339,11 +369,12 @@ class Produkter:
             return [r[0] for r in c.execute("SELECT DISTINCT k.sumo_id FROM variant v JOIN sumo_variant k ON k.edbnr=v.edbnr "
                                             "WHERE v.produkt_id=? ORDER BY k.sumo_id", (pid,))]
 
-    def foerste_billeder(self) -> dict[int, int]:
-        """produkt-id -> en SUMOshop-vare med billede."""
+    def foerste_billeder(self) -> dict[int, int | str]:
+        """produkt-id -> et eget billede eller en SUMOshop-vare med billede."""
         with self.db.forbindelse() as c:
             return dict(c.execute("SELECT v.produkt_id, MAX(s.id) FROM variant v JOIN sumo_variant k ON k.edbnr=v.edbnr "
-                                  "JOIN sumo_vare s ON s.id=k.sumo_id WHERE s.billede=1 GROUP BY v.produkt_id").fetchall())
+                                  "JOIN sumo_vare s ON s.id=k.sumo_id WHERE s.billede=1 GROUP BY v.produkt_id").fetchall()) | {
+                p: f"e{b[0]['id']}" for p, b in self._egne(c).items()}
 
     def leverandoerer(self) -> list[dict]:
         with self.db.forbindelse() as c:
@@ -352,8 +383,8 @@ class Produkter:
                 "AS paa_lager, SUM(web IN ('ja','delvis') AND NOT EXISTS (SELECT 1 FROM variant v WHERE v.produkt_id=p.id AND v.antal>0)) AS med_flueben, "
                 "SUM(web IN ('','fejl') AND NOT EXISTS (SELECT 1 FROM variant v WHERE v.produkt_id=p.id AND v.antal>0)) AS ulaest, MAX(sidst_set) AS sidst_set FROM produkt p GROUP BY levnr ORDER BY levnr")]
 
-    def liste(self, levnr: int | None = None, soeg: str = "", lager: str = "", web: str = "", maks: int | None = None) -> list[dict]:
-        """lager: 'ja' = mindst én farve/størrelse på lager, 'nej' = hele familien er udsolgt."""
+    def liste(self, levnr: int | None = None, soeg: str = "", lager: str = "", web: str = "", maks: int | None = None, billede: str = "") -> list[dict]:
+        """lager: 'ja' = mindst én farve/størrelse på lager, 'nej' = hele familien er udsolgt. billede: 'mangler' = varen har slet intet billede."""
         hvor, arg = [], []
         if levnr is not None:
             hvor.append("p.levnr=?")
@@ -370,6 +401,10 @@ class Produkter:
         elif web:  # 'ulaest' = fluebenene er ikke læst endnu
             hvor.append("p.web=?")
             arg.append("" if web == "ulaest" else web)
+        if billede == "mangler":
+            hvor.append("NOT EXISTS (SELECT 1 FROM variant e JOIN sumo_variant s ON s.edbnr=e.edbnr JOIN sumo_vare w ON w.id=s.sumo_id "
+                        "WHERE e.produkt_id=p.id AND w.billede=1) AND NOT EXISTS (SELECT 1 FROM variant e JOIN eget_billede_variant k "
+                        "ON k.edbnr=e.edbnr JOIN eget_billede b ON b.id=k.billede_id WHERE e.produkt_id=p.id AND b.fjernet IS NULL)")
         sql = self._VARE + ("WHERE " + " AND ".join(hvor) if hvor else "") + " GROUP BY p.id"
         sql += {"ja": " HAVING paa_lager", "nej": " HAVING NOT paa_lager"}.get(lager, "")
         sql += " ORDER BY p.levnr, p.varenr, p.dessin, p.id"
@@ -380,7 +415,8 @@ class Produkter:
             for r in c.execute(self._VARIANT + "ORDER BY v.produkt_id, v.nr"):
                 if r["produkt_id"] in varer:
                     varer[r["produkt_id"]]["variantliste"].append(dict(r))
-        return [self._med_billeder(v) for v in varer.values()]
+            egne = self._egne(c)
+        return [self._med_billeder(v, egne.get(v["id"], [])) for v in varer.values()]
 
     def hent(self, pid: int) -> dict | None:
         with self.db.forbindelse() as c:
@@ -388,7 +424,8 @@ class Produkter:
             if not p:
                 return None
             v = [dict(r) for r in c.execute(self._VARIANT + "WHERE v.produkt_id=? ORDER BY v.nr", (pid,))]
-        return sorter(self._med_billeder({**dict(p), "variantliste": v}))
+            egne = self._egne(c, pid).get(pid, [])
+        return sorter(self._med_billeder({**dict(p), "variantliste": v}, egne))
 
     def seneste(self, antal: int = 5) -> list[dict]:
         with self.db.forbindelse() as c:

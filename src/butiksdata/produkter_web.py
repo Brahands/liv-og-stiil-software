@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 
 from ..liv_og_stiil.brugere import kraev_rolle
 from ..web import besked, tjek_csrf, vis
+from .egne_billeder import WEBSHOP_SIDE, BilledFejl
 from .produkter import WEB_TEKST, bevaegelser, sorter as sorter_varianter
 from .vareliste import IkkeVareliste
 from .webshop_oprydning import OprydningFejl
@@ -20,13 +21,13 @@ router = APIRouter(prefix=STI, dependencies=[Depends(kraev_rolle("ejer")), Depen
 
 
 @router.get("")
-def oversigt(request: Request, lev: str = "", soeg: str = "", lager: str = "", web: str = "", sorter: str = ""):
+def oversigt(request: Request, lev: str = "", soeg: str = "", lager: str = "", web: str = "", sorter: str = "", billede: str = ""):
     p = request.app.state.produkter
     navne = levnavne(request)
     leverandoerer = sorted(p.leverandoerer(), key=lambda x: navne.get(x["levnr"], "Leverandør").lower())
-    varer = p.liste(int(lev) if lev.isdigit() else None, soeg[:60], lager, web, MAKS_VIST + 1)
+    varer = p.liste(int(lev) if lev.isdigit() else None, soeg[:60], lager, web, MAKS_VIST + 1, billede)
     vist = [sorter_varianter(v, sorter) for v in varer[:MAKS_VIST]]
-    return vis(request, "butiksdata/produkter.html", varer=vist, sorter=sorter, flere=len(varer) > MAKS_VIST, lev=lev,
+    return vis(request, "butiksdata/produkter.html", varer=vist, sorter=sorter, billede=billede, flere=len(varer) > MAKS_VIST, lev=lev,
                soeg=soeg, lager=lager, web=web, web_tekst=WEB_TEKST, leverandoerer=leverandoerer, navne=navne, seneste=p.seneste(),
                billeder=request.app.state.produktbilleder)
 
@@ -88,9 +89,63 @@ def opdater_opslag(request: Request, pid: int, sorter: str = ""):
     return _opslag(request, pid, sorter, fejl)
 
 
-@router.get("/billede/{sumo_id}")
-def billede(request: Request, sumo_id: int):
-    fil = request.app.state.produktbilleder.fil(sumo_id)
+def _billeder(request: Request, pid: int, fejl: str = "", fjernet: int = 0):
+    p = request.app.state.produkter.hent(pid)
+    if not p:
+        raise HTTPException(404, "Varen findes ikke.")
+    return vis(request, "butiksdata/_billeder.html", p=p, farver=request.app.state.egne_billeder.pr_farve(p), fejl=fejl, fjernet=fjernet,
+               webshop_side=WEBSHOP_SIDE)
+
+
+@router.get("/{pid}/billeder")
+def billeder(request: Request, pid: int):
+    """Varens billeder pr. farve med et felt til at lægge nye ind."""
+    return _billeder(request, pid)
+
+
+@router.post("/{pid}/billeder")
+async def laeg_billede_op(request: Request, pid: int):
+    form = await request.form()
+    fil = form.get("billede")
+    if not hasattr(fil, "read"):
+        return await asyncio.to_thread(_billeder, request, pid, "Vælg et billede først.")
+    data, fejl = await fil.read(), ""
+    try:
+        await asyncio.to_thread(request.app.state.egne_billeder.gem, pid, str(form.get("farve", "")), data)
+    except BilledFejl as e:
+        fejl = f"{fil.filename or 'Billedet'} blev ikke gemt. {e}"
+    return await asyncio.to_thread(_billeder, request, pid, fejl)
+
+
+@router.post("/{pid}/billeder/{bid}/{handling}")
+def ret_billede(request: Request, pid: int, bid: int, handling: str):
+    e, fejl = request.app.state.egne_billeder, ""
+    goer = {"fjern": lambda: e.fjern(pid, bid), "fortryd": lambda: e.fjern(pid, bid, fortryd=True),
+            "hovedbillede": lambda: e.hovedbillede(pid, bid)}.get(handling)
+    if not goer:
+        raise HTTPException(404)
+    try:
+        goer()
+    except BilledFejl as x:
+        fejl = str(x)
+    return _billeder(request, pid, fejl, bid if handling == "fjern" and not fejl else 0)
+
+
+@router.get("/original/{bid}")
+def original(request: Request, bid: int):
+    fil = request.app.state.egne_billeder.original(bid)
+    if not fil or not fil.is_file():
+        raise HTTPException(404, "Billedet findes ikke.")
+    return FileResponse(fil, filename=fil.name)
+
+
+@router.get("/billede/{noegle}")
+def billede(request: Request, noegle: str):
+    """Tallet er en vare i SUMOshop. Med 'e' foran er det et billede, der er lagt op i appen."""
+    nr = noegle.removeprefix("e")
+    if not (nr.isascii() and nr.isdigit()):
+        raise HTTPException(404, "Billedet findes ikke.")
+    fil = request.app.state.egne_billeder.vis_fil(int(nr)) if noegle[0] == "e" else request.app.state.produktbilleder.fil(int(nr))
     if not fil.is_file():
         raise HTTPException(404, "Billedet findes ikke.")
     return FileResponse(fil, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})

@@ -16,6 +16,7 @@ from .butiksdata import web as butiksdata_web
 from .butiksdata.tjeneste import DddHentning
 from .butiksdata import produkter_web, varemodtagelse_web, varesletning_web, webshop_web
 from .butiksdata.natkoersel import Natkoersel
+from .butiksdata.egne_billeder import EgneBilleder
 from .butiksdata.produktbilleder import Produktbilleder
 from .butiksdata.produkter import Produkter
 from .butiksdata.varesletning import VareSletning
@@ -117,6 +118,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.state.varemodtagelse = varemodtagelse_web.VaremodtagelseTjeneste(ind)
     app.state.produkter = Produkter(ind.data_dir)
     app.state.varemodtagelse.saet_produkter(app.state.produkter)
+    app.state.egne_billeder = EgneBilleder(ind.data_dir, app.state.produkter)
     app.state.produktbilleder = Produktbilleder(ind.data_dir, app.state.produkter,
                                                 SumoShop(ind.sumoshop_bruger, ind.sumoshop_noegle))
     app.state.webshop_oprydning = WebshopOprydning(ind.data_dir, WebshopRobot(
