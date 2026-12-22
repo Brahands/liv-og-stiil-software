@@ -77,7 +77,7 @@
         return;
       }
       const k = e.target.closest('[data-handling]');
-      if (k) { k.disabled = true; await kald(boks, `${sti(boks.dataset.billeder)}/${k.dataset.handling}`, formular([])); }
+      if (k) { k.disabled = true; if (k.dataset.handling.startsWith('forslag/')) { k.textContent = 'Henter ...'; boks.classList.add('arbejder'); } await kald(boks, `${sti(boks.dataset.billeder)}/${k.dataset.handling}`, formular([['farve', farve(e) || '']])); boks.classList.remove('arbejder'); }
       else if (felt(e) && !e.target.closest('.indsaet')) vaelg(e);
     });
     boks.addEventListener('keydown', e => {

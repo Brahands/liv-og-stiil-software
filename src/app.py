@@ -18,6 +18,7 @@ from .butiksdata import produkter_web, varemodtagelse_web, varesletning_web, web
 from .butiksdata.livesalg import Livesalg
 from .butiksdata.natkoersel import Natkoersel
 from .butiksdata.billedbank import Billedbank
+from .butiksdata.leverandoerbilleder import Leverandoerbilleder
 from .butiksdata.egne_billeder import EgneBilleder
 from .butiksdata.produktbilleder import Produktbilleder
 from .butiksdata.produkter import Produkter
@@ -93,6 +94,17 @@ async def produktbilleder(app: FastAPI):
         await asyncio.sleep(600)
 
 
+async def leverandoerbilleder(app: FastAPI):
+    """Læs leverandørernes produktlister én gang i døgnet, så varer uden billede får forslag."""
+    await asyncio.sleep(60)
+    while True:
+        try:
+            await asyncio.to_thread(app.state.leverandoerbilleder.tik)
+        except Exception:  # noqa: BLE001
+            log.exception("Leverandørernes billeder fejlede")
+        await asyncio.sleep(600)
+
+
 async def natkoersel(app: FastAPI):
     """Hvert andet minut: læs nye varelister, og lad om natten robotten læse varerne i DDD."""
     while True:
@@ -120,6 +132,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     async def livsforloeb(app: FastAPI):
         opgaver = [asyncio.create_task(daglig_oprydning(app)), asyncio.create_task(ddd_hentning(app)),
                    asyncio.create_task(faktura_indbakke(app)), asyncio.create_task(produktbilleder(app)),
+                   asyncio.create_task(leverandoerbilleder(app)),
                    asyncio.create_task(natkoersel(app)), asyncio.create_task(livesalg(app))]
         yield
         for o in opgaver:
@@ -140,6 +153,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.state.varemodtagelse.saet_produkter(app.state.produkter)
     app.state.egne_billeder = EgneBilleder(ind.data_dir, app.state.produkter)
     app.state.billedbank = Billedbank(ind.data_dir, app.state.egne_billeder)
+    app.state.leverandoerbilleder = Leverandoerbilleder(app.state.egne_billeder)
     app.state.produktbilleder = Produktbilleder(ind.data_dir, app.state.produkter,
                                                 SumoShop(ind.sumoshop_bruger, ind.sumoshop_noegle))
     # Teksterne på varerne. Testmiljøet ændrer aldrig noget i SUMOshop, medmindre SUMOSHOP_SKRIV_I_TEST=1
