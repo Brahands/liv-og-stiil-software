@@ -144,18 +144,18 @@ def test_siderne_i_browseren(side, monkeypatch):  # noqa: F811
     app.state.varemodtagelse.vm.gem_leverandoerer([(1, "Kaffe"), (2, "Woden")])
     s.goto("/webshop/uden-billeder")
     assert "2 varer mangler billede" in s.inner_text("main") and not s.locator(".varelinje").count()
-    assert [r.split("\t")[:3] for r in s.locator("tbody tr, table tr").all_inner_texts()[1:]] == [["Kaffe", "1", "DK Company"], ["Woden", "1", "Ikke sat op"]]
+    assert [r.split("\t")[:3] for r in s.locator("tbody tr, table tr").all_inner_texts()[1:]] == [["Kaffe", "1", "DK Company"], ["Woden", "1", "Ikke angivet"]]
     if skaerm:
         s.screenshot(path=skaerm.replace(".png", "-lev.png"), full_page=True)
     s.get_by_role("link", name="Vis varer fra Woden").click()
     assert "DK Company" not in s.inner_text("main") and s.locator(".varelinje").count() == 1
-    s.get_by_role("link", name="Sæt billedsted op").click()
+    s.get_by_role("link", name="Angiv stedet").click()
     s.fill("#adresse", "https://images.woden.dk/")
     s.fill("#navn", "Wodens imagebank")
     s.fill("#note", "Anette har login")
-    s.get_by_role("button", name="Gem billedsted").click()
+    s.get_by_role("button", name="Gem stedet").click()
     s.get_by_text("Der var ikke et varenummer i adressen").wait_for()
-    s.get_by_role("link", name="Varer uden billeder").click()
+    s.get_by_role("link", name="Find billeder til 1 vare").click()
     assert s.get_by_role("link", name="Åbn Wodens imagebank").get_attribute("href") == "https://images.woden.dk/"
     if skaerm:
         s.screenshot(path=skaerm.replace(".png", "-woden.png"), full_page=True)

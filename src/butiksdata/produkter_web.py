@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from ..liv_og_stiil.brugere import kraev_rolle
-from ..web import besked, tjek_csrf, vis
+from ..web import besked, maa, tjek_csrf, vis
 from .egne_billeder import WEBSHOP_SIDE, BilledFejl
 from .produkter import WEB_TEKST, bevaegelser, sorter as sorter_varianter
 from .vareliste import IkkeVareliste
@@ -163,7 +163,7 @@ def opdater_opslag(request: Request, pid: int, sorter: str = ""):
     return _opslag(request, pid, sorter, fejl)
 
 
-def _billeder(request: Request, pid: int, fejl: str = "", fjernet: int = 0):
+def _billeder(request: Request, pid: int, fejl: str = "", fjernet: int = 0, gemt: str = ""):
     p = request.app.state.produkter.hent(pid)
     if not p:
         raise HTTPException(404, "Varen findes ikke.")
@@ -171,7 +171,7 @@ def _billeder(request: Request, pid: int, fejl: str = "", fjernet: int = 0):
     steder = e.billedsteder({p["levnr"]: navn}).get(p["levnr"], [])
     farver = [{**f, "soeg": e.soeg(p, f["farve"], navn, steder)} for f in e.pr_farve(p)]
     return vis(request, "butiksdata/_billeder.html", p=p, farver=farver, fejl=fejl, fjernet=fjernet,
-               webshop_side=WEBSHOP_SIDE, levnavn=navn or f"Leverandør {p['levnr']}")
+               gemt=gemt, steder=steder, webshop_side=WEBSHOP_SIDE, levnavn=navn or f"Leverandør {p['levnr']}")
 
 
 @router.get("/{pid}/billeder")
@@ -192,6 +192,24 @@ async def laeg_billede_op(request: Request, pid: int):
     except BilledFejl as e:
         fejl = f"{fil.filename or 'Billedet'} blev ikke gemt. {e}"
     return await asyncio.to_thread(_billeder, request, pid, fejl)
+
+
+@router.post("/{pid}/billeder/sted")
+async def gem_billedsted(request: Request, pid: int):
+    """Leverandørens billedsted, skrevet direkte på varen. Gælder alle leverandørens varer. Kun for dem, der må rette leverandører."""
+    if not maa(request, "/webshop/billedsteder"):
+        raise HTTPException(403, "Kun en administrator kan rette billedstederne.")
+    p, form = request.app.state.produkter.hent(pid), await request.form()
+    if not p:
+        raise HTTPException(404, "Varen findes ikke.")
+    e, navn = request.app.state.egne_billeder, levnavne(request).get(p["levnr"], "")
+    gammelt = str(form.get("erstat") or "")  # udfyldt, når man retter et sted i stedet for at tilføje
+    try:
+        direkte = e.tilfoej_sted(p["levnr"], navn, str(form.get("navn") or ""), str(form.get("adresse") or "")[:500],
+                                  erstat=int(gammelt) if gammelt.isdigit() else None)
+    except BilledFejl as x:
+        return _billeder(request, pid, str(x))
+    return _billeder(request, pid, gemt=e.sted_besked(direkte))
 
 
 @router.post("/{pid}/billeder/{bid}/{handling}")

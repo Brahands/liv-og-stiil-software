@@ -63,14 +63,14 @@ OMRAADER = [
         "tekst": "Nye produkter, billeder og fokusgrupper på livogstiil.dk.",
         "start": "/webshop", "roller": ("ejer",), "stier": ("/webshop",),
         "menu": [("Nye varer", "/webshop/vedligehold"), ("Find billeder", "/webshop/uden-billeder"), ("Læg i SUMOshop", "/webshop/klar"),
-                 ("Varer efter dato", "/webshop/nye"), ("Billedsteder", "/webshop/billedsteder")],
+                 ("Varer efter dato", "/webshop/nye"), ("Leverandører", "/webshop/billedsteder")],
         # De tre første er ét forløb. Antallet sættes på i webshop/web.py
         "undersider": [
             {"navn": "1. Nye varer", "tekst": "Varer, der skal gøres klar til webshoppen. Start her om morgenen.", "href": "/webshop/vedligehold"},
             {"navn": "2. Find billeder", "tekst": "Varer uden billede. Find det hos leverandøren, og læg det på varen.", "href": "/webshop/uden-billeder"},
             {"navn": "3. Læg i SUMOshop", "tekst": "Billedet er fundet, men er ikke i webshoppen endnu.", "href": "/webshop/klar"},
             {"navn": "Varer efter dato", "tekst": "Slå op, hvad der er oprettet i dag, de sidste dage eller mellem to datoer.", "href": "/webshop/nye"},
-            {"navn": "Billedsteder", "tekst": "Hvor billederne hentes hos hver leverandør.", "href": "/webshop/billedsteder"},
+            {"navn": "Leverandører", "tekst": "Hvor billederne ligger hos hver leverandør, og hvem der har login.", "href": "/webshop/billedsteder"},
             {"navn": "Fokusgrupper", "tekst": "Udvalgte varer på forsiden af webshoppen.", "href": None},
         ],
     },

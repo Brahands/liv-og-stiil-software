@@ -119,8 +119,7 @@ def billedsteder(request: Request):
     steder = request.app.state.egne_billeder.billedsteder(f["navne"])
     antal = Counter(v["levnr"] for v in _varer(request).uden_billeder())
     alle = [{"nr": nr, "navn": navn, "antal": antal[nr], "steder": steder.get(nr, [])} for nr, navn in f["leverandoerer"]]
-    return vis(request, "webshop/billedsteder.html", sat=[x for x in alle if x["steder"]], mangler=sorted((x for x in alle if not x["steder"] and x["antal"]), key=lambda x: -x["antal"]),
-               andre=[x for x in alle if not x["steder"] and not x["antal"]])
+    return vis(request, "webshop/billedsteder.html", alle=sorted(alle, key=lambda x: (not x["steder"], -x["antal"])))
 
 
 @router.get("/billedsteder/{nr}")
@@ -132,7 +131,7 @@ def billedsted(request: Request, nr: int):
     p = varer[0]
     steder = [{**s, "proev": e.sted_adresse(s["adresse"], p, next(iter(farver(p)), "")), "direkte": "{" in s["adresse"]}
               for s in e.billedsteder({nr: navne.get(nr, "")}).get(nr, [])]
-    return vis(request, "webshop/billedsted.html", nr=nr, levnavn=_navn(navne, nr), steder=steder, p=p)
+    return vis(request, "webshop/billedsted.html", antal=len(_varer(request).uden_billeder(nr)), nr=nr, levnavn=_navn(navne, nr), steder=steder, p=p)
 
 
 @router.post("/billedsteder/{nr}/{handling}")
@@ -145,8 +144,7 @@ async def billedsted_gem(request: Request, nr: int, handling: Literal["tilfoej",
     else:
         try:
             direkte = e.tilfoej_sted(nr, navn, felt("navn"), felt("adresse")[:500], felt("note"))
-            besked(request, "Billedstedet er gemt. Appen fandt varenummeret i adressen, så knappen åbner den rigtige vare hver gang. Tryk Prøv for at se det."
-                   if direkte else "Billedstedet er gemt. Der var ikke et varenummer i adressen, så knappen åbner den samme side hver gang, og du søger selv videre.")
+            besked(request, e.sted_besked(direkte))
         except BilledFejl as x:
             besked(request, str(x), "fejl")
     return RedirectResponse(f"/webshop/billedsteder/{nr}", 303)

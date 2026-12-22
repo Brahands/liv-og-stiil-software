@@ -129,6 +129,16 @@ def test_dk_company_er_sat_op_paa_forhaand_og_kan_fjernes(e):
     assert [s["navn"] for s in e.billedsteder(navne)[1]] == ["DK Company", "Andet"]
     e.fjern_sted(1, "b.young", e.billedsteder(navne)[1][0]["id"])
     assert [s["navn"] for s in e.billedsteder(navne)[1]] == ["Andet"]
+    # Ret på det forudfyldte sted, hvor kun navnet er nyt
+    assert e.tilfoej_sted(4, "Pulz", "Pulz-bank", "https://assets.dkcompany.com/?styleCodes={varenr}", erstat=0)
+    assert [s["navn"] for s in e.billedsteder({4: "Pulz"})[4]] == ["Pulz-bank"]
+    # Noten følger med, når adressen rettes, og en ugyldig adresse fjerner ikke det gamle
+    e.tilfoej_sted(2, "Woden", "Bank", "https://w.dk/", "Anette har login")
+    gammel = e.billedsteder(navne)[2][0]["id"]
+    with pytest.raises(BilledFejl):
+        e.tilfoej_sted(2, "Woden", "Bank", "forkert", erstat=gammel)
+    e.tilfoej_sted(2, "Woden", "Bank", "https://w2.dk/", erstat=gammel)
+    assert [(s["adresse"], s["note"]) for s in e.billedsteder(navne)[2]] == [("https://w2.dk/", "Anette har login")]
     assert e.fjern_sted(3, "Kaffe", 0) and 3 not in e.billedsteder({3: "Kaffe"})
 
 
@@ -184,17 +194,27 @@ def test_i_browseren(side, tmp_path):  # noqa: F811
     s.wait_for_function("document.querySelectorAll('figure').length == 4")
     s.goto(f"/butiksdata/produkter/{pid(app.state.egne_billeder)}")
     s.locator("figure").nth(3).wait_for()
-    varen = s.url
-    s.get_by_text("Sæt det op").click()
-    s.fill("#adresse", "https://billeder.dk/?q=17003")
-    s.fill("#navn", "Billedbanken")
+    s.get_by_text("Angiv, hvor billederne ligger").click()
+    s.locator("[data-felt=adresse]").fill("ikke en adresse")
+    s.get_by_role("button", name="Gem for alle varer").click()
+    s.get_by_text("Adressen er ikke gyldig").wait_for()
+    s.get_by_text("Angiv, hvor billederne ligger").click()
+    s.locator("[data-felt=adresse]").fill("https://billeder.dk/?q=17003")
+    s.locator("[data-felt=navn]").fill("Billedbanken")
     if skaerm:
         s.screenshot(path=skaerm.replace(".png", "-sted.png"), full_page=True)
-    s.get_by_role("button", name="Gem billedsted").click()
+    s.get_by_role("button", name="Gem for alle varer").click()
     s.get_by_text("Appen fandt varenummeret").wait_for()
-    assert s.get_by_text("Prøv med").get_attribute("href").startswith("https://billeder.dk/?q=")
-    s.goto(varen)
     assert s.get_by_text("Find hos Billedbanken").first.get_attribute("href") == "https://billeder.dk/?q=17003"
+    # Ret afløser det gamle sted, også når adressen allerede har varenummeret som plads
+    s.get_by_text("Ret", exact=True).click()
+    s.locator("[data-felt=navn]").first.fill("Ny bank")
+    s.get_by_role("button", name="Gem for alle varer").first.click()
+    s.get_by_text("Find hos Ny bank").first.wait_for()
+    assert not s.get_by_text("Find hos Billedbanken").count() and s.get_by_text("Find hos Ny bank").first.get_attribute("href") == "https://billeder.dk/?q=17003"
+    if skaerm:
+        s.set_viewport_size({"width": 390, "height": 900})
+        s.screenshot(path=skaerm.replace(".png", "-sted-mobil.png"), full_page=True)
     src = s.locator("figure a").first.get_attribute("href")
     r = s.request.get(src)
     assert r.ok and "attachment" in r.headers["content-disposition"] and re.search(r"17003", r.headers["content-disposition"])

@@ -49,7 +49,7 @@ PUNKTER = [
     Punkt("webshop.klar", "webshop", "Læg i SUMOshop"),
     Punkt("webshop.tekster", "webshop", "Tekstforslag", tekst="Varetekster til webshoppen."),
     Punkt("webshop.nye", "webshop", "Varer efter dato"),
-    Punkt("webshop.billedsteder", "webshop", "Billedsteder", kun_admin=True,
+    Punkt("webshop.billedsteder", "webshop", "Leverandører", kun_admin=True,
           tekst="Hvor billederne hentes hos hver leverandør."),
     Punkt("finans.el", "finans", "El-afregninger"),
     Punkt("finans.economic", "finans", "e-conomic"),
