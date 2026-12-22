@@ -111,6 +111,8 @@ class DddHentning:
             self.laas.release()
 
     def _tjek_log_af(self) -> None:
+        if getattr(self.robot, "logget_ind", False):  # login virker, også selv om en rapport ikke kom frem
+            self.bd.gem_indstilling("login_mangler", "0")
         if getattr(self.robot, "logget_af", True) is False:
             self.bd.gem_indstilling("pause_til", (datetime.now(DK) + timedelta(minutes=20)).isoformat())
             self.bd.log("robot", "fejl", "Robotten kunne ikke logge af i DDD. Brugeren kan være låst i op til 15 minutter.")
@@ -180,8 +182,8 @@ class DddHentning:
         if getattr(robot, "logget_af", True) is False:
             self.bd.gem_indstilling("pause_til", (datetime.now(DK) + timedelta(minutes=20)).isoformat())
         if isinstance(fejl, LoginKraevet):
-            self.bd.gem_indstilling("login_mangler", "1")
             self._fejl(str(fejl), "login")
+            self.bd.gem_indstilling("login_mangler", "1")
 
     def bestil_artikel(self, fra: date, til: date) -> bool:
         def bestil(robot, page):

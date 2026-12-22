@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from src.butiksdata.finansrapport import IkkeFinansrapport, laes_pdf, oere
 from src.butiksdata.lager import Butiksdata, arkiv_sti, regnskabsaar
-from src.butiksdata.robot import LoginKraevet
+from src.butiksdata.robot import LoginKraevet, RobotFejl
 from src.butiksdata.tjeneste import DddHentning
 from src.config import hent_indstillinger
 from src.db import DK
@@ -270,6 +270,19 @@ def test_siden(ind, mapper):
         assert "Daglige salgstal" in r2.text and "26.742,00" in r2.text and "lør 19-12-2026" in r2.text
         r = c.get("/butiksdata/rapporter")
         assert "331.478 kr" in r.text and "venter" in r.text and "Mangler endnu (" in r.text
+
+
+def test_login_mangler_foelger_login_og_ikke_rapporten(ind, mapper):
+    robot = FalskRobot(mapper[0], fejl=RobotFejl("Rapporten kom ikke frem"))
+    h = DddHentning(ind, robot=robot)
+    h.bd.gem_indstilling("login_mangler", "1")
+    h.hent(datoer=[date(2026, 12, 19)])
+    assert h.bd.indstilling("login_mangler") == "1"  # fejlen kom før login
+    robot.logget_ind = True
+    h.hent(datoer=[date(2026, 12, 19)])
+    assert h.bd.indstilling("login_mangler") == "0"
+    h.efter_session(FalskRobot(mapper[0]), LoginKraevet("afvist"))
+    assert h.bd.indstilling("login_mangler") == "1"
 
 
 def test_pause_naar_log_af_fejler(ind, mapper):
