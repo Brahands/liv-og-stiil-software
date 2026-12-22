@@ -52,8 +52,24 @@ def test_enkelt_usikker_linje_springes_over():
     assert "vagna pants" not in [x.dessin for x in l.varer] and len(l.varer) == 302 and len(l.sprunget) == 1
 
 
+def test_tomme_felter_er_udeladt():
+    linjer = {"10552-50/kæde": ("10552-50", "kæde", ""), "708282/ja": ("708282", "", "ja"), "vilhelm 140x220": ("vilhelm 140x220", "", ""),
+              "": ("", "", ""), "2047/støvle m/spænde/jha": ("2047", "støvle m/spænde", "jha"), "12/bluse/slettes": ("12", "bluse", "slettes")}
+    tekst = "".join(f"999 63 {t}\n{60000 + i} {PRIK}DKK 1,00 2,00 0\n" for i, t in enumerate(linjer))
+    l = laes_sider([SIDER[0], SIDER[1].replace("* * * * * * * *\n", tekst + "* * * * * * * *\n")])
+    assert [(v.varenr, v.dessin, v.webshop) for v in l.varer[3:]] == list(linjer.values())
+    assert not l.sprunget and all(len(v.varianter) == 1 for v in l.varer[3:])
+
+
 def vare(varenr, *varianter, lev=1):
     return ListeVare(lev, 2, varenr, "bluse", "ja", [ListeVariant(e, t, 1, 2, a) for e, t, a in varianter])
+
+
+def test_varer_uden_varianter_gemmes_ikke(tmp_path):
+    p = Produkter(tmp_path)
+    for _ in range(2):
+        p.indlaes(Vareliste(date(2026, 12, 22), [vare("1", (10, "RØD", 0)), vare("2")]))
+    assert [v["varenr"] for v in p.liste()] == ["1"]
 
 
 def test_katalog_foelger_edb_numrene(tmp_path):

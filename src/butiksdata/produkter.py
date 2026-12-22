@@ -59,12 +59,13 @@ class Produkter:
     def indlaes(self, liste: Vareliste) -> dict:
         if not any(v.antal == 0 for x in liste.varer for v in x.varianter):
             raise IkkeVareliste("Listen har ingen varer med 0 på lager. Fjern fluebenet Nulskip i DDD, og bestil den igen.")
+        varer = [x for x in liste.varer if x.varianter]  # uden varianter er der hverken lager eller EDB-nr. at kende varen på
         dato, nye = liste.dato.isoformat(), 0
         with self.db.transaktion() as c:
             nyere = c.execute("SELECT MAX(listedato) FROM indlaesning").fetchone()[0]
             if nyere and nyere > dato:
                 raise IkkeVareliste(f"Listen er fra {dato}, men der er allerede indlæst en fra {nyere}.")
-            for x in liste.varer:
+            for x in varer:
                 numre = [v.edbnr for v in x.varianter]
                 pid = None
                 for nr in numre:
@@ -86,10 +87,11 @@ class Produkter:
                 c.executemany("INSERT OR REPLACE INTO variant VALUES (?,?,?,?,?,?,?)",
                               [(v.edbnr, pid, i, v.tekst, v.kost_oere, v.salg_oere, v.antal)
                                for i, v in enumerate(x.varianter)])
-            varianter = sum(len(x.varianter) for x in liste.varer)
+            varianter = sum(len(x.varianter) for x in varer)
+            c.execute("DELETE FROM produkt WHERE id NOT IN (SELECT produkt_id FROM variant)")
             c.execute("INSERT INTO indlaesning (tid, listedato, varer, varianter, nye, leverandoerer) VALUES (?,?,?,?,?,?)",
-                      (nu_iso(), dato, len(liste.varer), varianter, nye, ",".join(map(str, liste.leverandoerer))))
-        return {"varer": len(liste.varer), "varianter": varianter, "nye": nye, "leverandoerer": liste.leverandoerer,
+                      (nu_iso(), dato, len(varer), varianter, nye, ",".join(map(str, liste.leverandoerer))))
+        return {"varer": len(varer), "varianter": varianter, "nye": nye, "leverandoerer": liste.leverandoerer,
                 "sprunget_over": len(liste.sprunget)}
 
     def saet_web(self, pid: int, status: str) -> None:
