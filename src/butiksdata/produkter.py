@@ -55,10 +55,10 @@ CREATE TABLE IF NOT EXISTS farvekode (  -- DK Companys farvekoder, som de er val
 CREATE TABLE IF NOT EXISTS billedsted (  -- hvor en leverandørs billeder hentes (se egne_billeder.py)
     id INTEGER PRIMARY KEY, levnr INTEGER NOT NULL, navn TEXT NOT NULL, adresse TEXT NOT NULL, note TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS billedkilde (  -- leverandørsider, appen selv læser produktlisten på (se leverandoerbilleder.py)
-    vaert TEXT PRIMARY KEY, art TEXT NOT NULL, antal INTEGER NOT NULL, laest TEXT, proevet TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS billedkilde_vare (  -- én pr. vare og farve på listen
+    vaert TEXT PRIMARY KEY, art TEXT NOT NULL, antal INTEGER NOT NULL DEFAULT 0, laest TEXT, side INTEGER NOT NULL DEFAULT 1, klar_fra TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS billedkilde_vare (  -- én pr. vare og farve på listen. ny=1: læst i en runde, der ikke er færdig
     id INTEGER PRIMARY KEY AUTOINCREMENT, vaert TEXT NOT NULL, sku TEXT NOT NULL, titel TEXT NOT NULL, handle TEXT NOT NULL,
-    farver TEXT NOT NULL, billeder TEXT NOT NULL);
+    farver TEXT NOT NULL, billeder TEXT NOT NULL, ny INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS billedkilde_sku ON billedkilde_vare (vaert, sku);
 CREATE TABLE IF NOT EXISTS billedsted_valgt (levnr INTEGER PRIMARY KEY);  -- har selv rettet stederne, også hvis der ingen er
 CREATE TABLE IF NOT EXISTS tom_vare (  -- katalogvarer uden varianter på varelisten: oprettet i DDD, men aldrig handlet

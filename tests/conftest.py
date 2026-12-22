@@ -15,4 +15,4 @@ def uden_maskinens_indstillinger(monkeypatch):
 def ingen_leverandoersider(monkeypatch):
     """Et nyt billedsted bliver ellers læst på nettet med det samme."""
     from src.butiksdata.leverandoerbilleder import Leverandoerbilleder
-    monkeypatch.setattr(Leverandoerbilleder, "_laes", lambda self, vaert: None)
+    monkeypatch.setattr(Leverandoerbilleder, "_laes", lambda self, vaert, side: None)

@@ -1,7 +1,7 @@
 """Finder selv billeder på leverandørens hjemmeside til de varer, der mangler et.
 
 Kører leverandørens side på Shopify, ligger hele produktlisten offentligt på /products.json: varenummer, farve og
-billeder i fuld størrelse. Appen læser listen én gang i døgnet, stille og roligt, og matcher på varenummer og farve med
+billeder i fuld størrelse. Appen læser listen én gang i døgnet, en side i minuttet, og matcher på varenummer og farve med
 almindelig kode. Billederne bliver kun vist som forslag. De hentes først og lægges på varen, når en person trykker.
 Kan stedet ikke læses sådan, står det på varen, og knappen til stedet virker som før.
 
@@ -13,21 +13,20 @@ import json
 import logging
 import re
 import threading
-import time
 from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
 import httpx
 
-from ..db import nu, nu_iso
+from ..db import iso, nu, nu_iso
 from .billedbank import VAERT as DK_VAERT
 from .egne_billeder import MAKS_BYTES, BilledFejl, EgneBilleder, _navn
 
 log = logging.getLogger(__name__)
-PAUSE = 5               # sekunder mellem to sider af listen
-MAKS_SIDER = 40         # 250 varer pr. side
+PR_SIDE, MAKS_SIDER = 250, 40
+PAUSE = timedelta(seconds=55)      # mellem to sider. Woden beder om ro ved 10 sekunder
 LAES_IGEN = timedelta(hours=24)
-FEJL_IGEN = timedelta(hours=6)
+FEJL_IGEN = timedelta(hours=1)     # når siden har bedt om ro
 CDN = "cdn.shopify.com"
 HOVEDER = {"User-Agent": "ButiksBilleder/1.0"}
 
@@ -82,62 +81,60 @@ class Leverandoerbilleder:
         return [v for v in dict.fromkeys(_vaert(s["adresse"]) for s in steder) if v and v != DK_VAERT]
 
     def status(self, steder: list[dict]) -> dict[str, dict]:
-        """vært -> hvad appen ved om stedet. art: 'ok', 'ikke' (kan ikke læses automatisk) eller 'vent'."""
+        """vært -> hvad appen ved om stedet. art: 'ny', 'laeser', 'ok', 'vent' (siden har bedt om ro) eller 'ikke' (kan ikke læses automatisk).
+        antal: varer på den liste, der søges i lige nu."""
         with self.db.forbindelse() as c:
             r = {x["vaert"]: dict(x) for x in c.execute("SELECT * FROM billedkilde")}
         return {v: r.get(v, {"art": "ny", "antal": 0, "laest": None}) for v in self._vaerter(steder)}
 
     def tik(self) -> None:
-        """Læser de lister, der er over et døgn gamle. Kaldes hvert 10. minut og lige efter, at et sted er angivet."""
+        """Læser den næste side af hver liste, der er klar til det. Kaldes hvert minut og lige efter, at et sted er angivet.
+        En afbrudt læsning fortsætter fra den side, den nåede til, også efter en genstart."""
         if not self.laas.acquire(blocking=False):
             return
         try:
             with self.db.forbindelse() as c:
                 kendt = {x["vaert"]: x for x in c.execute("SELECT * FROM billedkilde")}
-            alle = self._vaerter([s for l in self.egne.billedsteder({}).values() for s in l])
-            for v in alle:
+            for v in self._vaerter([s for l in self.egne.billedsteder({}).values() for s in l]):
                 k = kendt.get(v)
-                if k and nu() - datetime.fromisoformat(k["proevet"]) < (FEJL_IGEN if k["art"] == "vent" else LAES_IGEN):
-                    continue
-                self._laes(v)
+                if not k or nu() >= datetime.fromisoformat(k["klar_fra"]):
+                    self._laes(v, k["side"] if k else 1)
         finally:
             self.laas.release()
 
-    def _laes(self, vaert: str) -> None:
-        raekker, art, sidste = [], "ok", ""
-        for side in range(1, MAKS_SIDER + 1):
-            if side > 1:
-                time.sleep(PAUSE)
-            try:
-                r = self.klient.get(f"https://{vaert}/products.json", params={"limit": 250, "page": side})
-                if r.status_code == 429 or r.status_code >= 500:
-                    art = "vent"
-                    break
-                if r.status_code != 200:
-                    raise ValueError(r.status_code)
-                produkter = r.json()["products"]
-                if not isinstance(produkter, list) or (produkter and r.text == sidste):
-                    raise ValueError("uventet svar")
-                sidste = r.text
-                raekker += udpak(produkter)
-            except httpx.HTTPError:
-                art = "vent"
-                break
-            except (ValueError, KeyError, TypeError, AttributeError):
-                art = "ikke"
-                break
-            if len(produkter) < 250:
-                break
-        with self.db.transaktion() as c:
-            if art == "ok":  # ved fejl beholdes den liste, der blev læst sidst
-                c.execute("DELETE FROM billedkilde_vare WHERE vaert=?", (vaert,))
-                c.executemany("INSERT INTO billedkilde_vare (vaert, sku, titel, handle, farver, billeder) VALUES (?,?,?,?,?,?)",
-                              [(vaert, *x) for x in raekker])
-                c.execute("INSERT OR REPLACE INTO billedkilde VALUES (?,?,?,?,?)", (vaert, "ok", len(raekker), nu_iso(), nu_iso()))
+    def _laes(self, vaert: str, side: int) -> None:
+        produkter, raekker, ro = None, [], FEJL_IGEN
+        try:
+            r = self.klient.get(f"https://{vaert}/products.json", params={"limit": PR_SIDE, "page": side})
+            if r.status_code == 429 or r.status_code >= 500:
+                if (sek := r.headers.get("Retry-After", "")).isdigit():
+                    ro = min(max(ro, timedelta(seconds=int(sek))), LAES_IGEN)
             else:
-                c.execute("INSERT INTO billedkilde VALUES (?,?,0,NULL,?) ON CONFLICT (vaert) DO UPDATE SET art=excluded.art, proevet=excluded.proevet",
-                          (vaert, art, nu_iso()))
-        log.info("Billeder hos %s: %s, %s varer", vaert, art, len(raekker))
+                produkter = r.json()["products"] if r.status_code == 200 else False
+                raekker = udpak(produkter) if isinstance(produkter, list) else []
+        except httpx.HTTPError:
+            pass
+        except (ValueError, KeyError, TypeError, AttributeError):
+            produkter = False
+        with self.db.transaktion() as c:
+            c.execute("INSERT OR IGNORE INTO billedkilde (vaert, art, klar_fra) VALUES (?,'ny',?)", (vaert, nu_iso()))
+            if not isinstance(produkter, list):
+                # Siden vil ikke svare. På side 1 kan det være, fordi den slet ikke har sådan en liste
+                art, igen = ("ikke", LAES_IGEN) if produkter is False and side == 1 else ("vent", ro)
+                c.execute("UPDATE billedkilde SET art=?, klar_fra=? WHERE vaert=?", (art, iso(nu() + igen), vaert))
+                log.info("Billeder hos %s: side %s gav intet, prøver igen om %s", vaert, side, igen)
+                return
+            if side == 1:
+                c.execute("DELETE FROM billedkilde_vare WHERE vaert=? AND ny=1", (vaert,))
+            c.executemany("INSERT INTO billedkilde_vare (vaert, sku, titel, handle, farver, billeder, ny) VALUES (?,?,?,?,?,?,1)",
+                          [(vaert, *x) for x in raekker])
+            if len(produkter) >= PR_SIDE and side < MAKS_SIDER:
+                c.execute("UPDATE billedkilde SET art='laeser', side=?, klar_fra=? WHERE vaert=?", (side + 1, iso(nu() + PAUSE), vaert))
+            else:  # hele listen er læst og afløser den gamle
+                c.execute("DELETE FROM billedkilde_vare WHERE vaert=? AND ny=0", (vaert,))
+                c.execute("UPDATE billedkilde_vare SET ny=0 WHERE vaert=?", (vaert,))
+                c.execute("UPDATE billedkilde SET art='ok', side=1, laest=?, klar_fra=? WHERE vaert=?", (nu_iso(), iso(nu() + LAES_IGEN), vaert))
+            c.execute("UPDATE billedkilde SET antal=(SELECT COUNT(*) FROM billedkilde_vare WHERE vaert=? AND (ny=0 OR laest IS NULL)) WHERE vaert=?", (vaert, vaert))
 
     # ---------- forslag ----------
     def forslag(self, p: dict, farve: str, steder: list[dict]) -> list[dict]:
@@ -147,10 +144,12 @@ class Leverandoerbilleder:
         if not grund or not vaerter or not farve:
             return []
         with self.db.forbindelse() as c:
-            r = c.execute(f"SELECT * FROM billedkilde_vare WHERE vaert IN ({','.join('?' * len(vaerter))}) AND substr(sku,1,?)=? ORDER BY id",
-                          (*vaerter, len(grund), grund)).fetchall()
+            # Første gang bruges det, der er læst indtil nu. Siden den sidste hele liste
+            r = c.execute(f"SELECT v.* FROM billedkilde_vare v JOIN billedkilde k ON k.vaert=v.vaert WHERE v.vaert IN ({','.join('?' * len(vaerter))}) "
+                          "AND (v.ny=0 OR k.laest IS NULL) AND substr(v.sku,1,?)=? ORDER BY v.id", (*vaerter, len(grund), grund)).fetchall()
         sikre, maaske = [], []
-        for x in r:
+        # En vare kan stå på to sider, hvis leverandøren retter listen undervejs
+        for x in {(x["vaert"], x["handle"], x["sku"]): x for x in r}.values():
             rest = x["sku"][len(grund):]
             if rest[:1].isalnum():
                 continue  # et længere varenummer, der bare begynder ens

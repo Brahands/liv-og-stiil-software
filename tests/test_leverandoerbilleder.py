@@ -1,6 +1,6 @@
 import os
 import time
-from datetime import date
+from datetime import date, datetime, timedelta
 
 import httpx
 import pytest
@@ -9,6 +9,7 @@ from src.butiksdata import leverandoerbilleder as lb
 from src.butiksdata.egne_billeder import BilledFejl, EgneBilleder
 from src.butiksdata.produkter import Produkter
 from src.butiksdata.vareliste import ListeVare, ListeVariant, Vareliste
+from src.db import nu
 from tests.test_egne_billeder import billede
 from tests.test_oprydning_valg import side  # noqa: F401
 from tests.test_webshop_oprydning import CHROMIUM
@@ -34,7 +35,7 @@ KATALOG = [vare("Ronja Plateau - Clay", "WL599\\340"), vare("Ronja Plateau - Cho
 class Butik:
     """Falsk leverandør på Shopify."""
     def __init__(self, katalog=KATALOG, status=200):
-        self.katalog, self.status, self.kald = katalog, status, []
+        self.katalog, self.status, self.kald, self.stop = katalog, status, [], 0
 
     def __call__(self, r):
         self.kald.append(str(r.url))
@@ -43,6 +44,8 @@ class Butik:
         if self.status != 200:
             return httpx.Response(self.status)
         side = int(r.url.params["page"])
+        if side == self.stop:
+            return httpx.Response(429, headers={"Retry-After": "7200"})
         return httpx.Response(200, json={"products": self.katalog[(side - 1) * 250:side * 250]})
 
 
@@ -57,7 +60,7 @@ def liste():
 @pytest.fixture
 def b(tmp_path, monkeypatch):
     monkeypatch.setattr(lb.Leverandoerbilleder, "_laes", LAES)
-    monkeypatch.setattr(lb, "PAUSE", 0)
+    monkeypatch.setattr(lb, "PAUSE", timedelta(0))
     p = Produkter(tmp_path)
     p.indlaes(liste())
     e = EgneBilleder(tmp_path, p)
@@ -90,18 +93,38 @@ def test_finder_paa_varenummer_og_farve(b):
     assert len(b.butik.kald) == n == 1
 
 
-def test_flere_sider_og_fejl_beholder_den_gamle_liste(b):
-    b.butik.katalog = [vare(f"Andet {i} - Blå", f"XX{i:04}\\1", 1) for i in range(260)] + KATALOG
-    b.tik()
-    assert len(b.butik.kald) == 2 and b.status(steder(b))["woden.dk"]["antal"] == 268
+def klar_igen(b):
     with b.db.forbindelse() as c:
-        c.execute("UPDATE billedkilde SET proevet='2026-01-01T00:00:00+00:00'")
-    b.butik.status = 429
+        c.execute("UPDATE billedkilde SET klar_fra='2026-01-01T00:00:00+00:00'")
+
+
+def test_fortsaetter_hvor_den_blev_afbrudt(b):
+    b.butik.katalog = KATALOG + [vare(f"Andet {i} - Blå", f"XX{i:04}\\1", 1) for i in range(600)]
+    s, sider = lambda: b.status(steder(b))["woden.dk"], lambda: [int(k.split("page=")[1]) for k in b.butik.kald]
+    b.butik.stop = 3
+    for _ in range(4):
+        b.tik()
+    # Side 3 bad om ro. Det, der er læst, bruges allerede, og der spørges ikke igen før de to timer
+    assert sider() == [1, 2, 3] and s()["art"] == "vent" and s()["antal"] == 501 and not s()["laest"]
+    assert timedelta(minutes=115) < datetime.fromisoformat(s()["klar_fra"]) - nu() <= timedelta(hours=2)
+    assert fund(b)[("wl599", "340 CLAY")] == [("Ronja Plateau - Clay", True)]
+    b.butik.stop = 0
+    klar_igen(b)
     b.tik()
-    s = b.status(steder(b))["woden.dk"]
-    assert s["art"] == "vent" and s["laest"] and fund(b)[("wl599", "340 CLAY")]
+    assert sider() == [1, 2, 3, 3] and s()["art"] == "ok" and s()["laest"] and s()["antal"] == 608
+    # Næste runde: den gamle liste gælder, til den nye er læst helt
+    klar_igen(b)
+    b.butik.katalog = [vare(f"Nyt {i} - Blå", f"YY{i:04}\\1", 1) for i in range(260)]
     b.tik()
-    assert len(b.butik.kald) == 3  # venter, når siden har bedt om ro
+    assert s()["art"] == "laeser" and s()["antal"] == 608 and fund(b)[("wl599", "340 CLAY")]
+    b.tik()
+    assert s()["antal"] == 260 and not fund(b)[("wl599", "340 CLAY")]
+
+
+def test_samme_vare_paa_to_sider_er_stadig_sikker(b):
+    b.butik.katalog = KATALOG + [KATALOG[0]]
+    b.tik()
+    assert fund(b)[("wl599", "340 CLAY")] == [("Ronja Plateau - Clay", True)]
 
 
 def test_ikke_shopify_og_dk_company(b):
