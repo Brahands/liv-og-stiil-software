@@ -44,13 +44,44 @@
 <form method="post" action="/k/{{ m.side_token }}/mobil"><input type="hidden" name="csrf" value="{{ csrf }}">
 <label>Mobilnummer: {{ mobil }}</label><div style="display:flex;gap:.6rem"><input name="mobil" inputmode="tel" placeholder="Nyt nummer" style="max-width:14rem"><button class="sekundaer">Skift nummer</button></div>
 <p class="lille">Du får en kode på sms til det nye nummer, som du skal bekræfte.</p></form>
-<div id="kodeord"><h3>Kodeord</h3>{% if m.kodeord_hash %}<p>Du har et kodeord. Du kan logge ind med mobilnummer eller e-mail og kodeord.</p>{% else %}<p>Lav et kodeord, så du nemt kan logge ind igen uden at vente på en kode.</p>{% endif %}
-<form method="post" action="/k/{{ m.side_token }}/kodeord"><input type="hidden" name="csrf" value="{{ csrf }}">
+<div id="kodeord"><h3>Kodeord</h3>
+{% if m.kodeord_hash %}<div class="kodeord-linje"><span class="kodeord-prikker" aria-label="Kodeord gemt">&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;</span>
+<span class="lille">Du logger ind med mobilnummer eller e-mail og kodeord.</span></div>
+<div class="knaprække"><button type="button" class="sekundaer" data-aabn="kodeord-dialog">Skift kodeord</button><button type="button" class="sekundaer" data-aabn="fjern-dialog">Fjern kodeord</button></div>
+{% else %}<p class="lille">Du har ikke et kodeord. Lav et, så du kan logge ind uden at vente på en kode.</p>
+<div class="knaprække"><button type="button" class="sekundaer" data-aabn="kodeord-dialog">Opret kodeord</button></div>{% endif %}
+<dialog id="kodeord-dialog"><form method="post" action="/k/{{ m.side_token }}/kodeord" id="kodeord-form"><input type="hidden" name="csrf" value="{{ csrf }}">
 <input type="text" name="brugernavn" value="{{ m.email or mobil }}" autocomplete="username" hidden>
+<div data-trin="1"><h2>{% if m.kodeord_hash %}Skift kodeord{% else %}Opret kodeord{% endif %}</h2>
 <label>{% if m.kodeord_hash %}Nyt kodeord{% else %}Kodeord{% endif %} (mindst 8 tegn)</label><input name="kodeord" type="password" autocomplete="new-password" minlength="8" required>
 <label>Skriv det igen</label><input name="kodeord2" type="password" autocomplete="new-password" minlength="8" required>
-<p><button class="sekundaer">Gem kodeord</button></p></form>
-{% if m.kodeord_hash %}<form method="post" action="/k/{{ m.side_token }}/kodeord"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer" name="fjern" value="ja">Fjern kodeord</button></form>{% endif %}</div>
+<p class="fejltekst lille" data-fejl hidden></p>
+<div class="knaprække"><button type="submit">Gem</button><button type="button" class="sekundaer" data-luk>Fortryd</button></div></div>
+{% if m.kodeord_hash %}<div data-trin="2" hidden><h2>Er du sikker?</h2><p>Dit gamle kodeord holder op med at virke, og fremover logger du ind med det nye.</p>
+<div class="knaprække"><button type="submit" name="bekraeftet" value="ja">Ja, gem det nye</button><button type="button" class="sekundaer" data-tilbage>Nej, gå tilbage</button></div></div>{% endif %}
+</form></dialog>
+{% if m.kodeord_hash %}<dialog id="fjern-dialog"><form method="post" action="/k/{{ m.side_token }}/kodeord"><input type="hidden" name="csrf" value="{{ csrf }}">
+<h2>Fjern kodeord?</h2><p>Så logger du ind med en kode på sms eller mail i stedet.</p>
+<div class="knaprække"><button class="fare" name="fjern" value="ja">Ja, fjern det</button><button type="button" class="sekundaer" data-luk>Fortryd</button></div></form></dialog>{% endif %}
+<script>
+(function () {
+  document.querySelectorAll("[data-aabn]").forEach(function (k) {
+    k.addEventListener("click", function () { document.getElementById(k.dataset.aabn).showModal(); });
+  });
+  document.querySelectorAll("dialog [data-luk]").forEach(function (k) {
+    k.addEventListener("click", function () { var d = k.closest("dialog"); var f = d.querySelector("form"); f.reset(); vis(1); d.close(); });
+  });
+  var f = document.getElementById("kodeord-form"), fejl = f.querySelector("[data-fejl]"), trin2 = f.querySelector('[data-trin="2"]');
+  function vis(n) { f.querySelector('[data-trin="1"]').hidden = n !== 1; if (trin2) trin2.hidden = n !== 2; fejl.hidden = true; }
+  f.addEventListener("submit", function (e) {
+    if (e.submitter && e.submitter.name === "bekraeftet") return;  // trin 2: send
+    if (f.kodeord.value !== f.kodeord2.value) { e.preventDefault(); fejl.textContent = "De to kodeord er ikke ens."; fejl.hidden = false; return; }
+    if (trin2) { e.preventDefault(); vis(2); }
+  });
+  var tilbage = f.querySelector("[data-tilbage]");
+  if (tilbage) tilbage.addEventListener("click", function () { vis(1); });
+})();
+</script></div>
 <p><a class="knap sekundaer" href="/k/{{ m.side_token }}/oplysninger">Se alt, vi har gemt om dig</a> <a class="knap sekundaer" href="/k/privatliv">Sådan passer vi på dine data</a></p>
 <details><summary>Slet mig fra kundeklubben</summary><form method="post" action="/k/{{ m.side_token }}/slet"><input type="hidden" name="csrf" value="{{ csrf }}">
 <p>Dine oplysninger, klip og ubrugte gavekort bliver slettet. Det kan ikke fortrydes.</p>

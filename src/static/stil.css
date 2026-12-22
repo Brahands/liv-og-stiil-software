@@ -410,3 +410,6 @@ dialog ul{max-height:12rem;overflow:auto;padding-left:1.2rem;margin:.6rem 0}
 .samtykke-valg{border:0;padding:0;margin:0;min-width:0}
 .samtykke-valg:disabled .valg{opacity:.55}
 .samtykke-valg:disabled input{cursor:not-allowed}
+.kodeord-linje{display:flex;flex-direction:column;gap:.2rem;padding:.7rem 1rem;background:var(--offwhite);border:1px solid var(--linje);border-radius:8px;color:var(--daempet)}
+.kodeord-prikker{letter-spacing:.2em;font-size:2rem;line-height:1;color:var(--moerk)}
+.fejltekst{color:var(--roed)}
