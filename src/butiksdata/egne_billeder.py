@@ -154,5 +154,6 @@ class EgneBilleder:
             ud.append({"farve": farve, "antal": sum(v["antal"] for v in varianter),
                        "egne": [{**b, "lille": max(b["bredde"], b["hoejde"]) < WEBSHOP_SIDE} for b in p["egne"] if b["edb"] & edb],
                        "webshop": list(dict.fromkeys(v["sumo_id"] for v in varianter if v["har_billede"])),
+                       "tjekket": any(v["sumo_tjekket"] for v in varianter),  # appen har set efter et billede i webshoppen
                        "sumo": "ja" if any(sumo.values()) else "nej" if sumo else ""})
         return sorted(ud, key=lambda f: f["antal"] <= 0)

@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% from "butiksdata/_varelinje.html" import varelinje, opslag_dialog, billedskript %}{% from "webshop/_faelles.html" import leverandoervalg, laes_igen %}{% block titel %}Produkter uden billeder · Webshop{% endblock %}
+{% block indhold %}
+<div class="kort"><h1>Produkter uden billeder</h1>
+<p>Varer, der er oprettet i SUMOshop, men mangler billede på mindst én farve. De nyeste står øverst. Fold en vare ud for at lægge billeder ind.</p>
+<form method="get" class="gitter">{{ leverandoervalg(leverandoerer, lev) }}
+<div><label for="lager">Lager</label><select id="lager" name="lager"><option value="ja" {{ 'selected' if lager == 'ja' }}>Farven er på lager</option><option value="alle" {{ 'selected' if lager != 'ja' }}>Alle varer</option></select></div>
+<div><label for="vises">I webshoppen</label><select id="vises" name="vises"><option value="">Alle</option><option value="ja" {{ 'selected' if vises == 'ja' }}>Vises for kunderne</option><option value="nej" {{ 'selected' if vises == 'nej' }}>Skjult</option></select></div>
+<div style="align-self:end"><button>Vis</button></div></form>
+<div class="knaprække"><a class="knap sekundaer" href="/butiksdata/produkter/billedbank">Hent billeder fra DK Company</a></div></div>
+{% if varer %}<div class="kort vareliste"><h2>{{ varer|length }} {{ 'vare' if varer|length == 1 else 'varer' }} mangler billede</h2>
+{% for v in varer[:maks] %}{{ varelinje(v, navne.get(v.levnr, 'Leverandør ' ~ v.levnr), web_tekst, note=v.note) }}{% endfor %}
+{% if varer|length > maks %}<p class="lille">Viser de første {{ maks }}. Vælg en leverandør for at se resten.</p>{% endif %}</div>
+{% else %}<div class="kort"><p>Ingen varer mangler billede med det valg.</p></div>{% endif %}
+{{ laes_igen(csrf, 'billeder', henter, hentebesked) }}
+{{ opslag_dialog() }}{{ billedskript(csrf) }}
+{% endblock %}

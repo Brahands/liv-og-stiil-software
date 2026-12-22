@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% from "butiksdata/_varelinje.html" import varelinje, opslag_dialog, billedskript %}{% from "webshop/_faelles.html" import leverandoervalg, laes_igen %}{% block titel %}Nye produkter · Webshop{% endblock %}
+{% block indhold %}
+<div class="kort"><h1>Nye produkter</h1>
+<div class="knaprække">{% for navn, d in valg %}<a class="knap {{ 'sekundaer' if not (fra == d and til == idag) }}" {{ 'aria-current=true' if fra == d and til == idag }} href="/webshop/nye?fra={{ d }}&amp;til={{ idag }}&amp;lev={{ lev }}&amp;status={{ status|urlencode }}">{{ navn }}</a>{% endfor %}</div>
+<form method="get" class="gitter"><div><label for="fra">Oprettet fra</label><input type="date" id="fra" name="fra" value="{{ fra }}" max="{{ idag }}"></div>
+<div><label for="til">til og med</label><input type="date" id="til" name="til" value="{{ til }}" max="{{ idag }}"></div>
+{{ leverandoervalg(leverandoerer, lev) }}
+<div><label for="status">Vis</label><select id="status" name="status">{% for k, t in status_tekst.items() %}<option value="{{ k }}" {{ 'selected' if status == k }}>{{ t }} ({{ antal[k] }})</option>{% endfor %}</select></div>
+<div style="align-self:end"><button>Vis</button></div></form>
+<p class="lille">Datoen er den dag, varen blev oprettet i SUMOshop. Er varen der ikke endnu, er det den dag, den først stod på DDD's vareliste. "Ca." betyder, at SUMOshop ikke har gemt datoen, og at appen har anslået den ud fra varerne omkring.</p></div>
+{% if varer %}<div class="kort vareliste"><h2>{{ varer|length }} {{ 'produkt' if varer|length == 1 else 'produkter' }} fra {{ fra|dkdato }} til {{ til|dkdato }}</h2>
+{% for v in varer[:maks] %}{{ varelinje(v, navne.get(v.levnr, 'Leverandør ' ~ v.levnr), web_tekst, note='Oprettet ' ~ ('ca. ' if v.anslaaet) ~ (v.oprettet|dkdato) ~ ('. ' ~ v.note if v.note)) }}{% endfor %}
+{% if varer|length > maks %}<p class="lille">Viser de første {{ maks }}. Vælg færre dage eller en leverandør for at se resten.</p>{% endif %}</div>
+{% else %}<div class="kort"><p>Ingen produkter passer til valget.</p></div>{% endif %}
+{% if log %}<details class="kort"><summary><b>Hvor langt er oprettelserne i DDD?</b> Højeste EDB-nummer er {{ log[0].hoejeste }}</summary>
+<div class="tabelboks"><table><tr><th>Vareliste</th><th class="tal">Højeste EDB-nr.</th><th class="tal">Nye EDB-numre</th><th class="tal">Nye varer</th></tr>
+{% for l in log %}<tr><td>{{ l.dato|dkdato }}</td><td class="tal">{{ l.hoejeste }}</td><td class="tal">{{ l.nye_varianter }}</td><td class="tal">{{ l.nye_varer }}</td></tr>{% endfor %}</table></div>
+<p class="lille">Skrives, hver gang varelisten fra DDD bliver læst. Et EDB-nummer er én farve i én størrelse.</p></details>{% endif %}
+{{ laes_igen(csrf, 'nye', henter, hentebesked) }}
+{{ opslag_dialog() }}{{ billedskript(csrf) }}
+{% endblock %}

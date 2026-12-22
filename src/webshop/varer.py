@@ -1,0 +1,82 @@
+"""Overblik over webshoppens varer: hvad er nyt, og hvad mangler billede. Læser kun i kataloget, ikke direkte i SUMOshop."""
+from __future__ import annotations
+
+from bisect import bisect_left
+from statistics import median_low
+
+from ..butiksdata.egne_billeder import EgneBilleder
+
+STATUS = {"": "Alle nye", "billede": "Mangler billede i SUMOshop", "skjult": "Skjult i SUMOshop", "mangler": "Findes ikke i SUMOshop"}
+
+
+class WebshopVarer:
+    def __init__(self, egne: EgneBilleder):
+        self.egne, self.produkter, self.db = egne, egne.produkter, egne.db
+
+    def oprettet(self) -> dict[int, tuple[str, bool]]:
+        """SUMOshop-vare -> (dato, anslået). SUMOshop mangler datoen på nogle varer. Så bruges den dag, appen først så
+        varen, og ellers datoen på varerne med nærmeste numre, fordi numrene følger rækkefølgen."""
+        with self.db.forbindelse() as c:
+            r = c.execute("SELECT id, oprettet, set_foerst FROM sumo_vare ORDER BY id").fetchall()
+        kendt = [(x["id"], x["oprettet"] or x["set_foerst"]) for x in r if x["oprettet"] or x["set_foerst"]]
+        numre, ud = [k[0] for k in kendt], {}
+        for x in r:
+            if x["oprettet"] or x["set_foerst"]:
+                ud[x["id"]] = (x["oprettet"] or x["set_foerst"], not x["oprettet"])
+            elif kendt:
+                i = bisect_left(numre, x["id"])
+                ud[x["id"]] = (median_low(d for _, d in kendt[max(0, i - 5):i + 5]), True)
+        return ud
+
+    def _berig(self, v: dict, datoer: dict) -> dict:
+        """Hvilke farver mangler hvad i SUMOshop."""
+        farver = self.egne.pr_farve(v)
+        kendt = [datoer[x["sumo_id"]] for x in v["variantliste"] if x["sumo_id"] in datoer]
+        v["oprettet"], v["anslaaet"] = max(kendt, key=lambda d: d[0]) if kendt else (v["foerst_set"], False)
+        # Kun farver, hvis side appen har set efter på. Et egent billede ligger i appen, men er ikke i SUMOshop endnu
+        v["uden_billede"] = [f for f in farver if f["tjekket"] and not f["webshop"]]
+        noter = []
+        if v["uden_billede"]:
+            noter.append("Mangler billede i SUMOshop: " + ", ".join((f["farve"] or "varen") + (" (klar i appen)" if f["egne"] else "") for f in v["uden_billede"]))
+        if ikke := [f["farve"] or "varen" for f in farver if not f["sumo"]]:
+            noter.append("Findes ikke i SUMOshop: " + ", ".join(ikke))
+        v["note"] = ". ".join(noter)
+        return v
+
+    def uden_billeder(self, levnr: int | None = None, lager: str = "ja", vises: str = "") -> list[dict]:
+        """Varer med mindst én farve, der er i SUMOshop uden billede. lager='ja': netop den farve er på lager. Nyeste først."""
+        hvor = ["s.billede=0", "s.tjekket IS NOT NULL"]
+        if lager == "ja":
+            hvor.append("v.antal>0")
+        if vises:
+            hvor.append("s.aktiv=" + ("1" if vises == "ja" else "0"))
+        with self.db.forbindelse() as c:
+            nyeste = dict(c.execute("SELECT v.produkt_id, MAX(s.id) FROM variant v JOIN sumo_variant k ON k.edbnr=v.edbnr JOIN sumo_vare s "
+                                    f"ON s.id=k.sumo_id WHERE {' AND '.join(hvor)} GROUP BY v.produkt_id").fetchall())
+        datoer = self.oprettet()
+        varer = [self._berig(v, datoer) for v in self.produkter.liste(levnr, ider=list(nyeste))]
+        return sorted(varer, key=lambda v: nyeste[v["id"]], reverse=True)
+
+    def nye(self, fra: str, til: str, levnr: int | None = None) -> list[dict]:
+        """Varer oprettet i SUMOshop mellem de to datoer, begge med. Er varen der ikke endnu, tæller den dag, den først
+        stod på DDD's vareliste. Det kan kun ses for varer, der er kommet til efter den første vareliste."""
+        datoer = self.oprettet()
+        ider = [i for i, (d, _) in datoer.items() if fra <= d <= til]
+        with self.db.forbindelse() as c:
+            c.execute("CREATE TEMP TABLE nye_sumo (id INTEGER PRIMARY KEY)")
+            c.executemany("INSERT INTO nye_sumo VALUES (?)", [(i,) for i in ider])
+            pids = {r[0] for r in c.execute("SELECT DISTINCT v.produkt_id FROM nye_sumo n JOIN sumo_variant k ON k.sumo_id=n.id JOIN variant v ON v.edbnr=k.edbnr")}
+            c.execute("DROP TABLE nye_sumo")
+            pids |= {r[0] for r in c.execute(
+                "SELECT p.id FROM produkt p WHERE p.foerst_set BETWEEN ? AND ? AND p.foerst_set > (SELECT MIN(listedato) FROM indlaesning) "
+                "AND NOT EXISTS (SELECT 1 FROM variant v JOIN sumo_variant k ON k.edbnr=v.edbnr WHERE v.produkt_id=p.id)", (fra, til))}
+        varer = [self._berig(v, datoer) for v in self.produkter.liste(levnr, ider=sorted(pids))]
+        return sorted(varer, key=lambda v: (v["oprettet"], max(x["edbnr"] for x in v["variantliste"])), reverse=True)
+
+    @staticmethod
+    def passer(v: dict, status: str) -> bool:
+        return {"billede": bool(v["uden_billede"]), "skjult": v["sumo"] == "nej", "mangler": not v["sumo"]}.get(status, True)
+
+    def edb_log(self, dage: int = 30) -> list[dict]:
+        with self.db.forbindelse() as c:
+            return [dict(r) for r in c.execute("SELECT * FROM edb_log ORDER BY dato DESC LIMIT ?", (dage,))]

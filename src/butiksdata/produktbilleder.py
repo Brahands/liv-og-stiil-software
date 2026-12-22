@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 import threading
 from datetime import timedelta
 from pathlib import Path
@@ -20,7 +21,13 @@ from .produkter import Produkter
 
 log = logging.getLogger(__name__)
 MAKS_PR_KOERSEL = 1500
-TIDLIGST_KL = 2  # den daglige hentning kører om natten
+TIDLIGST_KL = 5  # efter kl. 4, hvor SUMOshop får nattens ændringer fra DDD
+
+
+def _dato(t) -> str:
+    """SUMOshops oprettelsesdato. Nogle varer har 1901-01-01, som betyder, at datoen ikke kendes."""
+    t = str(t or "")[:10]
+    return t if re.fullmatch(r"20\d\d-\d\d-\d\d", t) else ""
 
 
 class Produktbilleder:
@@ -30,15 +37,17 @@ class Produktbilleder:
         self.sumo = sumo
         self.arbejder = threading.Lock()
         self.besked = ""
+        self.tving = False  # læs varerne, selvom de er læst i dag
         self.igen = None  # efter en fejl: hvornår der tidligst prøves igen
 
     def fil(self, sumo_id: int) -> Path:
         return self.mappe / f"{int(sumo_id)}.jpg"
 
-    def start(self) -> bool:
+    def start(self, tving: bool = False) -> bool:
         """Henter i baggrunden. False, hvis den allerede er i gang."""
         if not self.arbejder.acquire(blocking=False):
             return False
+        self.tving = tving
         threading.Thread(target=self._koer, daemon=True).start()
         return True
 
@@ -50,16 +59,18 @@ class Produktbilleder:
         with self.db.forbindelse() as c:
             sidst = c.execute("SELECT vaerdi FROM sumo_status WHERE noegle='laest'").fetchone()
             varer = c.execute("SELECT EXISTS (SELECT 1 FROM produkt)").fetchone()[0]
-        if self.sumo.klar and varer and (
+            # Læst, før appen gemte oprettelsesdatoen: så læses varerne igen med det samme
+            uden_dato = c.execute("SELECT EXISTS (SELECT 1 FROM sumo_vare WHERE oprettet IS NULL AND aktiv=1)").fetchone()[0]
+        if self.sumo.klar and varer and (uden_dato or
                 t.hour >= TIDLIGST_KL and (not sidst or sidst[0] != t.date().isoformat()) or self.mangler(1)):
-            self.start()
+            self.start(tving=bool(uden_dato))
 
     def _koer(self) -> None:
         try:
             dag = nu().astimezone(DK).date().isoformat()
             with self.db.forbindelse() as c:
                 sidst = c.execute("SELECT vaerdi FROM sumo_status WHERE noegle='laest'").fetchone()
-            if not sidst or sidst[0] != dag or not self.mangler(1):
+            if self.tving or not sidst or sidst[0] != dag or not self.mangler(1):
                 self.besked = "Læser varerne i SUMOshop."
                 self.hent_varer()
                 with self.db.forbindelse() as c:
@@ -83,7 +94,7 @@ class Produktbilleder:
         """Læser alle varer i SUMOshop. Koblingen skiftes først ud, når hele listen er læst."""
         varer, varianter = [], []
         for v in self.sumo.varer():
-            varer.append((int(v["id"]), v.get("title") or "", 1 if v.get("enabled") in (True, 1, "true", "1") else 0))
+            varer.append((int(v["id"]), v.get("title") or "", 1 if v.get("enabled") in (True, 1, "true", "1") else 0, _dato(v.get("created"))))
             for i in v.get("items") or []:
                 if str(i.get("externalid") or "").isdigit():
                     varianter.append((int(i["externalid"]), int(v["id"])))
@@ -92,8 +103,9 @@ class Produktbilleder:
             if len(varianter) < foer / 2:
                 raise SumoFejl(f"SUMOshop viser kun {len(varianter)} varianter mod {foer} sidst. Den gamle liste er beholdt.")
             c.execute("UPDATE sumo_vare SET aktiv=0")
-            c.executemany("INSERT INTO sumo_vare (id, titel, aktiv) VALUES (?,?,?) "
-                          "ON CONFLICT(id) DO UPDATE SET titel=excluded.titel, aktiv=excluded.aktiv", varer)
+            dag = nu().astimezone(DK).date().isoformat() if foer else None
+            c.executemany("INSERT INTO sumo_vare (id, titel, aktiv, oprettet, set_foerst) VALUES (?,?,?,?,?) ON CONFLICT(id) "
+                          "DO UPDATE SET titel=excluded.titel, aktiv=excluded.aktiv, oprettet=excluded.oprettet", [(*v, dag) for v in varer])
             # Koblinger slettes ikke: et billede skal kunne findes, selvom varen er væk fra webshoppen
             c.executemany("INSERT OR REPLACE INTO sumo_variant VALUES (?,?)", varianter)
         return len(varer)
