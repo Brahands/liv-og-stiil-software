@@ -371,7 +371,7 @@ async def samtykke(request: Request, token: str):
         if typ != "medlem" and givet != nu[typ]:
             k.saet_samtykke(m["id"], typ, givet, "kundens egen side")
     besked(request, "Dine valg er gemt.")
-    return RedirectResponse(f"/k/{token}", 303)
+    return RedirectResponse(f"/k/{token}#samtykker", 303)
 
 
 @router.get("/k/{token}/bekraeft")
