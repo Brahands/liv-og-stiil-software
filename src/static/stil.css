@@ -370,3 +370,25 @@ dialog ul{max-height:12rem;overflow:auto;padding-left:1.2rem;margin:.6rem 0}
 .dash-varer .tal{min-width:5.5rem}
 @media (max-width:900px){.dash-gitter{grid-template-columns:1fr}.dash-smaa{grid-template-columns:repeat(2,1fr)}}
 .dash-top form.linje select{width:auto}
+
+/* Sociale medier: Facebook og Instagram side om side, under hinanden på mobil */
+.sm-intro{color:var(--daempet);max-width:60ch;margin:0 0 1.2rem}
+.sm-gitter{display:grid;grid-template-columns:1fr 1fr;gap:1.2rem;width:100%}
+.sm-kort{display:flex;flex-direction:column;align-items:center;text-align:center;gap:.6rem;padding:2.4rem 1.6rem;
+  background:var(--offwhite);border:1px solid var(--linje);border-radius:var(--runding);color:var(--tekst);text-decoration:none;
+  min-height:420px;justify-content:center;transition:border-color .15s,background .15s}
+.sm-kort:hover{border-color:var(--taupe);background:var(--flade)}
+.sm-instagram{background:var(--sandbeige)}
+.sm-instagram:hover{background:var(--champagne)}
+.sm-ikon svg{width:56px;height:56px;fill:none;stroke:var(--sort);stroke-width:1.4}
+.sm-ikon .fyld{fill:var(--sort);stroke:none}
+.sm-navn{font-family:var(--serif);font-size:2.2rem;line-height:1.1}
+.sm-konto{font-size:1rem;letter-spacing:.04em;color:var(--daempet)}
+.sm-logo{width:200px;max-width:70%;margin:.8rem 0}
+.sm-tekst{max-width:34ch;line-height:1.5}
+.sm-knap{margin-top:.8rem;background:var(--sort);color:var(--offwhite);padding:.7rem 1.4rem;border-radius:999px;font-size:.95rem}
+.sm-lille .sm-kort{min-height:0;padding:1.4rem 1rem}
+.sm-lille .sm-navn{font-size:1.6rem}
+.sm-lille .sm-ikon svg{width:40px;height:40px}
+@media (max-width:720px){.sm-gitter{grid-template-columns:1fr}.sm-kort{min-height:0;padding:1.8rem 1.2rem}}
+@media print{.sm-gitter{grid-template-columns:1fr 1fr}.sm-knap{background:none;color:var(--sort);border:1px solid var(--sort)}}

@@ -436,14 +436,14 @@ def test_kundeklubnummer_fortloebende_8_cifre_genbruges_aldrig(ind, klub):
     assert Klub(ind).hent(a)["klubnr"] == 10000004
 
 
-def test_min_side_viser_sociale_feed_kun_naar_det_findes(ind, monkeypatch):
+def test_min_side_viser_sociale_feed(ind, monkeypatch):
     import sys, types
     from src.app import lav_app
     app = lav_app(ind)
     m = aktivt_medlem(app.state.klub, "Helle Jensen", "20304050")
     with TestClient(app) as c:
         side = c.get(f"/k/{app.state.klub.hent(m)['side_token']}").text
-        assert 'id="foelg-os"' not in side
+        assert 'id="foelg-os"' in side and "https://www.instagram.com/livogstiil/" in side
         modul = types.ModuleType("src.sociale_medier")
         modul.feed_blok = lambda app: '<div class="feed">Seneste opslag</div>'
         monkeypatch.setitem(sys.modules, "src.sociale_medier", modul)
