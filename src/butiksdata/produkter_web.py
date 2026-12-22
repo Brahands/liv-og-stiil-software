@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import threading
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
@@ -169,9 +170,11 @@ def _billeder(request: Request, pid: int, fejl: str = "", fjernet: int = 0, gemt
         raise HTTPException(404, "Varen findes ikke.")
     e, navn = request.app.state.egne_billeder, levnavne(request).get(p["levnr"], "")
     steder = e.billedsteder({p["levnr"]: navn}).get(p["levnr"], [])
-    farver = [{**f, "soeg": e.soeg(p, f["farve"], navn, steder)} for f in e.pr_farve(p)]
+    lb = request.app.state.leverandoerbilleder
+    farver = [{**f, "soeg": e.soeg(p, f["farve"], navn, steder),
+               "forslag": [] if f["egne"] or f["webshop"] else lb.forslag(p, f["farve"], steder)} for f in e.pr_farve(p)]
     return vis(request, "butiksdata/_billeder.html", p=p, farver=farver, fejl=fejl, fjernet=fjernet,
-               gemt=gemt, steder=steder, webshop_side=WEBSHOP_SIDE, levnavn=navn or f"Leverandør {p['levnr']}")
+               gemt=gemt, steder=steder, kilder=lb.status(steder), webshop_side=WEBSHOP_SIDE, levnavn=navn or f"Leverandør {p['levnr']}")
 
 
 @router.get("/{pid}/billeder")
@@ -209,7 +212,23 @@ async def gem_billedsted(request: Request, pid: int):
                                   erstat=int(gammelt) if gammelt.isdigit() else None)
     except BilledFejl as x:
         return _billeder(request, pid, str(x))
+    threading.Thread(target=request.app.state.leverandoerbilleder.tik, daemon=True).start()  # læs stedet med det samme
     return _billeder(request, pid, gemt=e.sted_besked(direkte))
+
+
+@router.post("/{pid}/billeder/forslag/{fid}/{nr}")
+async def brug_forslag(request: Request, pid: int, fid: int, nr: str):
+    """Henter de billeder, appen har fundet hos leverandøren, og lægger dem på farven. nr: 'alle' eller ét billede."""
+    p, farve, fejl, gemt = request.app.state.produkter.hent(pid), str((await request.form()).get("farve") or ""), "", ""
+    if not p or not (nr == "alle" or nr.isdigit()):
+        raise HTTPException(404, "Varen findes ikke.")
+    steder = request.app.state.egne_billeder.billedsteder({p["levnr"]: levnavne(request).get(p["levnr"], "")}).get(p["levnr"], [])
+    try:
+        n = await asyncio.to_thread(request.app.state.leverandoerbilleder.brug, pid, farve, fid, None if nr == "alle" else int(nr), steder)
+        gemt = f"{n} {'billede er' if n == 1 else 'billeder er'} lagt på {farve or 'varen'}."
+    except BilledFejl as x:
+        fejl = str(x)
+    return _billeder(request, pid, fejl, gemt=gemt)
 
 
 @router.post("/{pid}/billeder/{bid}/{handling}")

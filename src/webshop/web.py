@@ -1,6 +1,7 @@
 """Området Webshop. Kun for ejere, fordi kostpriserne vises."""
 from __future__ import annotations
 
+import threading
 from collections import Counter
 from datetime import date, timedelta
 from typing import Literal
@@ -82,8 +83,24 @@ def uden_billeder(request: Request, lev: str = "", lager: str = "ja", vises: str
         oversigt = [{"nr": n, "navn": _navn(f["navne"], n), "antal": a, "steder": steder.get(n, [])} for n, a in antal.items()]
         return vis(request, "webshop/uden_billeder_oversigt.html", oversigt=sorted(oversigt, key=lambda x: (-x["antal"], x["navn"].lower())),
                    ialt=len(varer), lager=lager, vises=vises, forloeb=_forloeb(request), **f)
-    return vis(request, "webshop/uden_billeder.html", varer=varer, lager=lager, vises=vises, forloeb=_forloeb(request), nr=nr, levnavn=_navn(f["navne"], nr) if nr is not None else "",
+    lb, fundet = request.app.state.leverandoerbilleder, []
+    if nr is not None:
+        fundet = [m["forslag"][0]["sikker"] for m in lb.mangler(nr, steder.get(nr, [])) if m["forslag"]]
+    job = lb.job if lb.job.get("levnr") == nr else {}
+    if job and not job["koerer"]:
+        lb.job = {}  # resultatet vises én gang
+    return vis(request, "webshop/uden_billeder.html", sikre=sum(fundet), maaske=len(fundet) - sum(fundet), kilder=lb.status(steder.get(nr, [])),
+               job=job, varer=varer, lager=lager, vises=vises, forloeb=_forloeb(request), nr=nr, levnavn=_navn(f["navne"], nr) if nr is not None else "",
                steder=[{**s, "forside": _forside(s["adresse"])} for s in steder.get(nr, [])], zip=nr in request.app.state.billedbank.leverandoerer(f["navne"]), **f)
+
+
+@router.post("/uden-billeder/{nr}/hent")
+def hent_sikre(request: Request, nr: int):
+    """Lægger alle de billeder på, hvor både varenummer og farve passer."""
+    steder = request.app.state.egne_billeder.billedsteder({nr: levnavne(request).get(nr, "")}).get(nr, [])
+    if not request.app.state.leverandoerbilleder.brug_sikre(nr, steder):
+        besked(request, "Appen er allerede ved at hente billeder. Prøv igen om lidt.", "advarsel")
+    return RedirectResponse(f"/webshop/uden-billeder?lev={nr}", 303)
 
 
 @router.get("/klar")
@@ -145,6 +162,7 @@ async def billedsted_gem(request: Request, nr: int, handling: Literal["tilfoej",
         try:
             direkte = e.tilfoej_sted(nr, navn, felt("navn"), felt("adresse")[:500], felt("note"))
             besked(request, e.sted_besked(direkte))
+            threading.Thread(target=request.app.state.leverandoerbilleder.tik, daemon=True).start()  # læs stedet med det samme
         except BilledFejl as x:
             besked(request, str(x), "fejl")
     return RedirectResponse(f"/webshop/billedsteder/{nr}", 303)
