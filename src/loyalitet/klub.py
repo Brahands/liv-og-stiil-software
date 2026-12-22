@@ -148,6 +148,29 @@ def kr_til_oere(tekst: str) -> int:
     return v
 
 
+def navne(navn: str | None = None, fornavn: str | None = None, efternavn: str | None = None) -> tuple[str, str, str]:
+    """(fulde navn, fornavn, efternavn). Formularerne har to felter; gamle kald giver ét samlet navn."""
+    if fornavn is not None or efternavn is not None:
+        f_, e_ = " ".join((fornavn or "").split()), " ".join((efternavn or "").split())
+        if len(f_) < 2:
+            raise KlubFejl("Skriv fornavn.")
+        if len(e_) < 2:
+            raise KlubFejl("Skriv efternavn.")
+    else:
+        hele = " ".join((navn or "").split())
+        if len(hele) < 2:
+            raise KlubFejl("Skriv et navn.")
+        f_, _, e_ = hele.partition(" ")
+    return f"{f_} {e_}".strip(), f_, e_
+
+
+def navne_fra_form(form) -> dict:
+    """Til kald som opret_medlem(**navne_fra_form(f), ...): virker med både fornavn/efternavn og ét navnefelt."""
+    if "fornavn" in form or "efternavn" in form:
+        return {"navn": None, "fornavn": str(form.get("fornavn", "")), "efternavn": str(form.get("efternavn", ""))}
+    return {"navn": str(form.get("navn", ""))}
+
+
 def fornavn(navn: str) -> str:
     return (navn or "").split(" ")[0]
 
@@ -167,9 +190,13 @@ class Klub:
         self.afsender = Afsender(ind, self.db)
         with self.db.forbindelse() as c:
             kolonner = [r[1] for r in c.execute("PRAGMA table_info(medlemmer)")]
-            for kol in ("kodeord_hash", "adresse"):
+            for kol in ("kodeord_hash", "adresse", "fornavn", "efternavn"):
                 if kol not in kolonner:
                     c.execute(f"ALTER TABLE medlemmer ADD COLUMN {kol} TEXT")
+            # Kunder fra før 22-12-2026 har kun ét navnefelt: første ord bliver fornavn, resten efternavn
+            for r in c.execute("SELECT id, navn FROM medlemmer WHERE fornavn IS NULL").fetchall():
+                f_, _, e_ = (r["navn"] or "").strip().partition(" ")
+                c.execute("UPDATE medlemmer SET fornavn=?, efternavn=? WHERE id=?", (f_, e_.strip(), r["id"]))
             # Hvor klippene kommer fra: 'manuel' (tastet i appen), 'butik' (med bonnummer) og senere 'webshop'
             koeb_kol = [r[1] for r in c.execute("PRAGMA table_info(koeb)")]
             if "kilde" not in koeb_kol:
@@ -262,10 +289,9 @@ class Klub:
             antal += 1
         return antal
 
-    def opret_medlem(self, navn: str, mobil: str, email: str | None, *, status: str, oprettet_af: str) -> int:
-        navn = (navn or "").strip()
-        if len(navn) < 2:
-            raise KlubFejl("Skriv kundens navn.")
+    def opret_medlem(self, navn: str | None, mobil: str, email: str | None, *, status: str, oprettet_af: str,
+                     fornavn: str | None = None, efternavn: str | None = None) -> int:
+        navn, fornavn_, efternavn_ = navne(navn, fornavn, efternavn)
         mobil = normaliser_mobil(mobil)
         email = (email or "").strip().lower() or None
         if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
@@ -276,23 +302,24 @@ class Klub:
             self._tjek_email_fri(c, email, None)
             t = nu_iso()
             cur = c.execute(
-                "INSERT INTO medlemmer (navn, mobil, email, status, side_token, oprettet, oprettet_af, sidst_aktiv)"
-                " VALUES (?,?,?,?,?,?,?,?)",
-                (navn, mobil, email, status, secrets.token_urlsafe(24), t, oprettet_af, t),
+                "INSERT INTO medlemmer (navn, fornavn, efternavn, mobil, email, status, side_token, oprettet, oprettet_af, sidst_aktiv)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (navn, fornavn_, efternavn_, mobil, email, status, secrets.token_urlsafe(24), t, oprettet_af, t),
             )
             self._haendelse(c, cur.lastrowid, f"Oprettet ({'af personale' if status == 'afventer' else 'selv via tilmelding'})", oprettet_af)
             return cur.lastrowid
 
-    def opdater_kontakt(self, medlem_id: int, navn: str, email: str | None, bruger: str, adresse: str | None = None) -> None:
+    def opdater_kontakt(self, medlem_id: int, navn: str | None, email: str | None, bruger: str, adresse: str | None = None,
+                        fornavn: str | None = None, efternavn: str | None = None) -> None:
         """adresse=None lader adressen være, som den er."""
         email = (email or "").strip().lower() or None
         if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
             raise KlubFejl("E-mailadressen ser forkert ud.")
-        if len((navn or "").strip()) < 2:
-            raise KlubFejl("Skriv et navn.")
+        navn, fornavn_, efternavn_ = navne(navn, fornavn, efternavn)
         with self.db.transaktion() as c:
             self._tjek_email_fri(c, email, medlem_id)
-            c.execute("UPDATE medlemmer SET navn=?, email=? WHERE id=?", (navn.strip(), email, medlem_id))
+            c.execute("UPDATE medlemmer SET navn=?, fornavn=?, efternavn=?, email=? WHERE id=?",
+                      (navn, fornavn_, efternavn_, email, medlem_id))
             if adresse is not None:
                 c.execute("UPDATE medlemmer SET adresse=? WHERE id=?", (adresse.strip()[:200] or None, medlem_id))
             self._haendelse(c, medlem_id, "Kontaktoplysninger rettet", bruger)

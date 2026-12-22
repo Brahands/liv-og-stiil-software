@@ -7,7 +7,7 @@ from fastapi.responses import RedirectResponse, Response
 
 from ..liv_og_stiil.brugere import kraev_rolle
 from ..web import besked, tjek_csrf, vis
-from .klub import KLIP_TIL_GAVEKORT, KlubFejl, kr_til_oere, normaliser_mobil, vis_mobil
+from .klub import KLIP_TIL_GAVEKORT, KlubFejl, kr_til_oere, navne_fra_form, normaliser_mobil, vis_mobil
 
 router = APIRouter(prefix="/loyalitet", dependencies=[Depends(kraev_rolle("ejer", "personale")), Depends(tjek_csrf)])
 
@@ -50,7 +50,7 @@ async def opret(request: Request):
     f = await request.form()
     k = klub(request)
     try:
-        mid = k.opret_medlem(str(f.get("navn", "")), str(f.get("mobil", "")), str(f.get("email", "")),
+        mid = k.opret_medlem(**navne_fra_form(f), mobil=str(f.get("mobil", "")), email=str(f.get("email", "")),
                              status="afventer", oprettet_af=f"personale: {navn(request)}")
     except KlubFejl as e:
         try:
@@ -118,7 +118,7 @@ async def retur(request: Request, koeb_id: int):
 async def rediger(request: Request, medlem_id: int):
     f = await request.form()
     try:
-        klub(request).opdater_kontakt(medlem_id, str(f.get("navn", "")), str(f.get("email", "")), navn(request))
+        klub(request).opdater_kontakt(medlem_id, email=str(f.get("email", "")), bruger=navn(request), **navne_fra_form(f))
         besked(request, "Oplysningerne er gemt.")
     except KlubFejl as e:
         besked(request, str(e), "fejl")

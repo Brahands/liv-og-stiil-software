@@ -20,7 +20,7 @@
 </script>
 <div class="kort"><h2>Opret ny kunde</h2><p class="lille">Kunden får en sms og bekræfter selv sit medlemskab og hvad de vil modtage. Du kan give klip med det samme.</p>
 <form method="post" action="/loyalitet/kunde"><input type="hidden" name="csrf" value="{{ csrf }}">
-<div class="gitter"><div><label>Navn</label><input name="navn" required></div><div><label>Mobil</label><input name="mobil" inputmode="tel" required></div><div><label>E-mail (valgfri)</label><input name="email" type="email"></div></div>
+<div class="gitter"><div><label>Fornavn</label><input name="fornavn" required></div><div><label>Efternavn</label><input name="efternavn" required></div><div><label>Mobil</label><input name="mobil" inputmode="tel" required></div><div><label>E-mail (valgfri)</label><input name="email" type="email"></div></div>
 <label>Send bekræftelse på</label><select name="bekraeft_via" style="max-width:20rem"><option value="sms">Sms</option><option value="mail">E-mail (kræver e-mail)</option></select>
 <p><button>Opret og send bekræftelse</button></p></form></div>
 {% endblock %}

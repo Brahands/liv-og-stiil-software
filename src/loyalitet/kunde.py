@@ -13,7 +13,7 @@ from fastapi.responses import RedirectResponse, Response
 from ..web import besked, tjek_csrf, vis
 from .gavekort_pdf import lav_pdf
 from .kundeaften import dansk_dato_tid
-from .klub import KLIP_TIL_GAVEKORT, SAMTYKKE_TYPER, KlubFejl, normaliser_mobil, vis_mobil
+from .klub import KLIP_TIL_GAVEKORT, SAMTYKKE_TYPER, KlubFejl, navne, navne_fra_form, normaliser_mobil, vis_mobil
 
 router = APIRouter(dependencies=[Depends(tjek_csrf)])
 
@@ -39,6 +39,10 @@ def privatliv(request: Request):
                maaneder=request.app.state.ind.slet_inaktive_efter_maaneder)
 
 
+def data_navne(data: dict) -> dict:
+    return {k: data.get(k) for k in ("navn", "fornavn", "efternavn") if k in data}
+
+
 # ---------------------------------------------------------------- tilmelding
 @router.get("/k/tilmeld")
 def tilmeld_side(request: Request):
@@ -49,12 +53,11 @@ def tilmeld_side(request: Request):
 async def tilmeld(request: Request):
     f = await request.form()
     k = klub(request)
-    data = {"navn": str(f.get("navn", "")).strip(), "mobil": str(f.get("mobil", "")),
+    data = {**navne_fra_form(f), "mobil": str(f.get("mobil", "")),
             "email": str(f.get("email", "")).strip(), "samtykker": valgte_samtykker(f),
             "kanal": "mail" if f.get("kode_via") == "mail" and k.afsender.mail_klar else "sms"}
     try:
-        if len(data["navn"]) < 2:
-            raise KlubFejl("Skriv dit navn.")
+        data["navn"] = navne(**data_navne(data))[0]  # tjekker for- og efternavn og samler det fulde navn
         if not data["samtykker"]["medlem"]:
             raise KlubFejl("Sæt flueben ved medlemskab for at melde dig ind.")
         data["mobil"] = normaliser_mobil(data["mobil"])
@@ -109,7 +112,7 @@ async def findes(request: Request):
         return RedirectResponse("/k/tilmeld/findes", 303)
     try:
         if f.get("valg") == "opdater":
-            k.opdater_kontakt(m["id"], data["navn"], data["email"] or m["email"], "kunde (ny tilmelding)")
+            k.opdater_kontakt(m["id"], email=data["email"] or m["email"], bruger="kunde (ny tilmelding)", **data_navne(data))
         k.aktiver(m["id"], data["samtykker"], "tilmelding igen, kunden bekræftede sin profil")
     except KlubFejl as e:
         besked(request, str(e), "fejl")
@@ -197,7 +200,8 @@ async def kode(request: Request):
             request.session["tilmelding"] = data
             return RedirectResponse("/k/tilmeld/findes", 303)
         try:
-            mid = k.opret_medlem(data["navn"], data["mobil"], data["email"], status="afventer", oprettet_af="kunde: QR-tilmelding")
+            mid = k.opret_medlem(mobil=data["mobil"], email=data["email"], status="afventer", oprettet_af="kunde: QR-tilmelding",
+                                 **data_navne(data))
             k.aktiver(mid, data["samtykker"], f"tilmelding (QR) med {'mail' if data.get('kanal') == 'mail' else 'sms'}-kode")
         except KlubFejl as e:
             besked(request, str(e), "fejl")
@@ -244,7 +248,8 @@ async def profil(request: Request, token: str):
     m = _aktivt_medlem(request, token)
     f = await request.form()
     try:
-        klub(request).opdater_kontakt(m["id"], str(f.get("navn", "")), str(f.get("email", "")), "kunde", str(f.get("adresse", "")))
+        klub(request).opdater_kontakt(m["id"], email=str(f.get("email", "")), bruger="kunde", adresse=str(f.get("adresse", "")),
+                                      **navne_fra_form(f))
         besked(request, "Dine oplysninger er gemt.")
     except KlubFejl as e:
         besked(request, str(e), "fejl")
