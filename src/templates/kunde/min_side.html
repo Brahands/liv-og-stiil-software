@@ -21,7 +21,7 @@
 <div class="kort" id="samtykker"><h2>Hvad vil du modtage?</h2><form method="post" action="/k/{{ m.side_token }}/samtykke" id="samtykke-form"><input type="hidden" name="csrf" value="{{ csrf }}">
 <fieldset class="samtykke-valg">{% for t, tekst in typer.items() if t != 'medlem' %}<label class="valg"><input type="checkbox" name="{{ t }}" value="ja" {% if samtykker[t] %}checked{% endif %}> <span>{{ tekst }}</span></label>{% endfor %}</fieldset>
 <p class="lille" data-laast hidden>Dine valg er låst, så du ikke kommer til at ændre dem, når du scroller.</p>
-<div class="knaprække"><button type="button" class="sekundaer" data-ret style="display:none">Ret mine valg</button><button data-gem>Gem mine valg</button><button type="button" class="sekundaer" data-annuller style="display:none">Annuller</button></div></form></div>
+<div class="knaprække"><button type="button" class="sekundaer" data-ret style="display:none">Ret mine valg</button><button data-gem>Gem mine valg</button><button type="button" class="sekundaer" data-annuller style="display:none">Fortryd</button></div></form></div>
 <script>
 (function () {
   var f = document.getElementById("samtykke-form"), fs = f.querySelector("fieldset");
