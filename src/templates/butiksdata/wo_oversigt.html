@@ -2,11 +2,11 @@
 {% block indhold %}
 {{ igang(aktiv, koerer) }}
 <div class="kort"><h1>Webshop-oprydning</h1>
-<p>Her fjerner du varer fra livogstiil.dk ved at slette deres webshop-flueben i DDD. Selve varen bliver i DDD.</p>
+<p>Her fjerner du varer fra webshoppen ved at slette deres webshop-flueben i DDD. Selve varen bliver i DDD.</p>
 <ol class="trin"><li>Find leverandøren nedenfor, og tryk på <b>Ryd op</b>.</li><li>Vælg varerne, og tryk på den røde knap <b>Slet webshop-artikler i DDD</b>.</li>
 <li>Du bliver spurgt, om du er sikker, og kan se antallet og navnene. Der sker intet, før du svarer ja.</li><li>Robotten gemmer en kopi, fjerner fluebenene og viser, hvor langt den er. Bagefter kan du fortryde.</li></ol>
-{% if loft == 1 %}<p class="besked advarsel">Den første gang kan du kun vælge 1 vare. Når varen er fjernet, ført tilbage, og du har set den på hjemmesiden igen, kan du vælge flere.</p>{% else %}<p class="lille">Du kan højst tage {{ loft }} varer ad gangen.</p>{% endif %}</div>
-<div class="kort"><h2>Det har vi ryddet op i</h2>
+{% if loft == 1 %}<p class="besked advarsel">Den første gang kan du kun vælge 1 vare. Når varen er fjernet og lagt tilbage, og du har set, at den stadig har tekst og billede i SUMOshop, kan du vælge flere.</p>{% else %}<p class="lille">Du kan højst tage {{ loft }} varer ad gangen.</p>{% endif %}</div>
+<div class="kort"><h2>Job og oprydninger</h2>
 {% if koersler %}<p class="lille">Tryk på et job for at se produkterne og lægge dem tilbage.</p>
 {% for k in koersler %}<details class="job"><summary><span class="varetekst"><b>{{ k.levnavn }}</b><span class="lille">Job {{ k.id }} · {{ k.oprettet|tid }} · {{ k.oprettet_af }}</span></span>
 <span>{{ k.varer|length }} {{ 'vare' if k.varer|length == 1 else 'varer' }}</span><span class="maerke {{ 'aktiv' if k.status == 'fortrudt' else 'afventer' if k.status in ('klar', 'stoppet', 'laeser', 'koerer', 'fortryder') }}">{{ status_tekst[k.status] }}</span></summary>
