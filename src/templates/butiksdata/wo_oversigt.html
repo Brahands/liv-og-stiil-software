@@ -8,7 +8,7 @@
 {% if loft == 1 and har_varer %}<p class="besked advarsel">Den første gang skal du vælge 1 vare. Når robotten har fjernet den og kontrolleret det i DDD, kan du vælge frit, også hele leverandører.</p>{% endif %}
 {% if kendte %}<a class="knap{{ '' if loft == 1 else ' sekundaer' }}" href="/butiksdata/oprydning/webshop/varer">Se de {{ kendte }} varer, der har flueben</a>{% endif %}</div>
 <div class="kort" id="leverandoerer"><h2>Leverandører</h2>
-{% if leverandoerer %}<p>Her er leverandører med udsolgte varer, der har eller kan have webshop-flueben i DDD. Varer på lager bliver ikke rørt.</p>
+{% if leverandoerer %}<p>Her er leverandører med udsolgte varer, der har eller kan have webshop-flueben i DDD. Robotten fjerner kun fluebenet, hvis DDD viser 0 på lager, og varen ikke er købt eller solgt i {{ maaneder }} måneder.</p>
 <form method="post" action="/butiksdata/oprydning/webshop/leverandoerer" id="levvalg"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="antal" id="antal-felt" value="0">
 <div class="valglinje"><div class="knaprække"><label class="antalvalg" for="find">Find leverandør <input id="find" type="search" autocomplete="off"></label><button type="button" class="sekundaer" id="alle" {{ 'disabled' if loft == 1 }}>Markér alle viste</button><button type="button" class="sekundaer" id="ingen" disabled>Fjern alle markeringer</button></div>
 <div class="knaprække"><button type="button" class="fare" id="slet" data-spoerg="sikker" disabled>Ryd op</button><span id="valgt" role="status">Ingen leverandører valgt</span></div></div>
@@ -16,7 +16,7 @@
 <label class="varetekst" for="lev{{ l.levnr }}"><b>{{ l.navn }}</b><span class="lille">{{ l.kendte }} med flueben{% if l.ulaeste %} · {{ l.ulaeste }} ikke læst endnu{% endif %}</span></label>
 <a class="knap sekundaer lille-knap" href="/butiksdata/oprydning/webshop/leverandoer/{{ l.levnr }}" aria-label="Se varer fra {{ l.navn }}">Se varer</a></div>{% endfor %}
 <dialog id="sikker" aria-labelledby="sikker-titel"><h2 id="sikker-titel">Er du sikker?</h2>
-<p id="sikker-tekst"></p><ul id="sikker-liste"></ul><p id="sikker-ulaest"></p><p id="sikker-tid"></p>
+<p id="sikker-tekst"></p><ul id="sikker-liste"></ul><p id="sikker-ulaest"></p><p>Varer med noget på lager eller handel inden for {{ maaneder }} måneder bliver sprunget over.</p><p id="sikker-tid"></p>
 <p class="lille">Varerne bliver i DDD, men sendes ikke længere til webshoppen. Robotten gemmer en kopi af hver vare først, så du kan fortryde bagefter.</p>
 <div class="knaprække"><button class="fare" id="ja"></button><button type="button" class="sekundaer" data-luk autofocus>Nej, gå tilbage</button></div></dialog></form>
 <script>(() => {

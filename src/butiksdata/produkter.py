@@ -133,6 +133,28 @@ def sorter(p: dict, efter: str = "stoerrelse") -> dict:
 PERIODER = ("Måned", "År til dato", "Varens levetid")
 
 
+def nylig_handel(b) -> str:
+    """Brians regel (22-12-2026): fluebenene må kun fjernes, når DDD viser 0 på lager, og varen slet ikke har været på lager eller
+    handlet i 13 måneder. b er DDD's opslag (webshop_robot.Bevaegelser). Returnerer grunden til at lade varen være, eller ''."""
+    if b.lager != 0:
+        return f"DDD viser {b.lager} på lager."
+    graense = stille_graense()
+    for d, hvad in ((b.salg_sidst, "solgt"), (b.koeb_sidst, "købt hjem")):
+        if d and d.isoformat() >= graense:
+            return f"Varen er {hvad} {d:%d-%m-%Y}, altså inden for {STILLE_MAANEDER} måneder."
+    if not (b.salg_sidst or b.koeb_sidst):
+        return "Varen har ingen køb eller salg i DDD og kan være nyoprettet."
+    linjer = (b.tal or {}).get("bevaegelser") or {}
+    for navn in ("Korrektion status", "Korrektion manuel"):
+        if any(x.strip("0,.- ") for x in linjer.get(navn, {}).get("År til dato") or []):
+            return "Varens lager er rettet i DDD i år."
+    return ""
+
+
+def stille_graense() -> str:
+    return plus_maaneder(nu().astimezone(DK), -STILLE_MAANEDER).date().isoformat()
+
+
 def bevaegelser(tal: dict) -> list[tuple[str, list[tuple[str, str]]]]:
     """Linjerne i tabellen Varebevægelser som [(navn, [(antal eller procent, beløb) pr. periode])]. DDD's to slags
     korrektioner er lagt sammen til én linje (Brian 22-12-2026)."""
@@ -387,7 +409,7 @@ class Produkter:
         p["stille"] = bool(
             p["sidst_aktiv"] and p["opslag_lager"] == 0 and all(x["antal"] == 0 for x in v)
             and p["opslag_tid"] >= iso(nu() - timedelta(days=OPSLAG_GYLDIG_DAGE))
-            and p["sidst_aktiv"] < plus_maaneder(nu().astimezone(DK), -STILLE_MAANEDER).date().isoformat())
+            and p["sidst_aktiv"] < stille_graense())
         p["tal"] = json.loads(p["tal"]) if p["tal"] else p["tal"]
         p["sumo"] = "ja" if any(x["sumo_aktiv"] for x in v) else "nej" if any(x["sumo_id"] for x in v) else ""
         return p
@@ -432,14 +454,15 @@ class Produkter:
                 "AS paa_lager, SUM(web IN ('ja','delvis') AND NOT EXISTS (SELECT 1 FROM variant v WHERE v.produkt_id=p.id AND v.antal>0)) AS med_flueben, "
                 "SUM(web IN ('','fejl') AND NOT EXISTS (SELECT 1 FROM variant v WHERE v.produkt_id=p.id AND v.antal>0)) AS ulaest, MAX(sidst_set) AS sidst_set FROM produkt p GROUP BY levnr ORDER BY levnr")]
 
-    def til_oprydning(self, levnre=None, med_lager: bool = False) -> list[dict]:
+    def til_oprydning(self, levnre=None) -> list[dict]:
         """Varer, hvis webshop-flueben kan fjernes: {id, levnr, kendt}. kendt=False: fluebenene er ikke læst i DDD endnu.
-        Dem med kendt flueben først, så dem med ja på varelisten, for de har næsten altid flueben. Dobbelte varer er ikke med."""
+        Kun udsolgte varer, og ikke dem, vi ved er købt eller solgt inden for 13 måneder. Dem med kendt flueben først, så dem med ja på varelisten, for de har næsten altid flueben. Dobbelte varer er ikke med."""
         hvor, arg = "", []
         if levnre is not None:
             hvor, arg = " AND p.levnr IN (SELECT value FROM json_each(?))", [json.dumps(list(levnre))]
-        if not med_lager:
-            hvor += " AND NOT EXISTS (SELECT 1 FROM variant v WHERE v.produkt_id=p.id AND v.antal>0)"
+        arg.append(stille_graense())
+        hvor += (" AND NOT EXISTS (SELECT 1 FROM variant v WHERE v.produkt_id=p.id AND v.antal>0) AND COALESCE(p.opslag_lager,0)=0 "
+                 "AND MAX(COALESCE(p.koeb_sidst,''), COALESCE(p.salg_sidst,''))<?")
         with self.db.forbindelse() as c:
             return [{**dict(r), "kendt": bool(r["kendt"])} for r in c.execute(
                 "SELECT p.id, p.levnr, p.web IN ('ja','delvis') AS kendt FROM produkt p WHERE p.web<>'nej'" + hvor +
