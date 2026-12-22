@@ -246,6 +246,7 @@ def test_stopper_ved_fejl_og_kan_foeres_tilbage(w):
     k = w.koersel(kid)
     assert k["status"] == "stoppet"
     assert [v["status"] for v in k["varer"]] == ["fjernet", "fjernet", "i_gang", "kopieret", "kopieret"]
+    assert "2 varer nåede at blive fjernet. 1 vare er usikker" in k["besked"]
     w.robot.fejl_ved = None
     w.fortryd(kid, "Brian")
     vent(w)
