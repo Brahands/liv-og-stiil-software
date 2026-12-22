@@ -225,6 +225,8 @@ class FalskDdd:
                        "var": [["COGNAC", "36", True], ["COGNAC", "37", n % 2 == 0]]} for n in range(20)]
         self.varer += [{"vgr": 219, "varenr": "2047", "dessin": d, "kat": True, "ff": True, "tekst": "Lækker & varm",
                         "var": [["SORT", "38", True]]} for d in ("støvle m/spænde", "2047 støvle")]
+        self.varer.append({"vgr": 7, "varenr": "0303", "dessin": "forklæde 70x73", "kat": True, "ff": False, "tekst": "",
+                           "var": [["BEIGE/BROWN", "", True], ["SLATE BLUE", "", False]]})  # kun farve, ingen størrelse
         self.varer.append({"vgr": 7, "varenr": "0101", "dessin": "effekt sko creme", "kamp": "jul", "kat": True, "ff": False,
                            "tekst": "", "var": []})
 
@@ -288,7 +290,7 @@ class FalskDdd:
                     f"<tr><td>Overfør fritekst</td><td><input type=checkbox name=ff {c(v['ff'])}></td></tr></table><input type=submit value=OK>"
                     f"<input type=button value=Varianter onclick=\"window.open('/var?i={i}','v','width=500,height=500')\"></form>")
         if sti == "/var":
-            r = "".join(f"<tr><td>{f}</td><td>{s}</td><td><input type=checkbox name=v{n} {'checked' if t else ''}></td></tr>"
+            r = "".join(f"<tr><td>{f}</td>{f'<td>{s}</td>' if s else ''}<td><input type=checkbox name=v{n} {'checked' if t else ''}></td></tr>"
                         for n, (f, s, t) in enumerate(v["var"]))
             return (f"<form action=/gemvar><input type=hidden name=i value={i}><table><tr><td>Farve</td><td>Størrelse</td><td>Til webshop</td></tr>{r}"
                     "<tr><td></td><td>Alle:</td><td><input type=checkbox name=alle checked></td></tr></table><input type=submit value=OK></form>")
@@ -422,3 +424,13 @@ def test_kun_stille_varer_er_klar(w):
         d.execute("UPDATE produkt SET opslag_tid='2026-01-01T00:00:00+00:00' WHERE id=?", (p["7"],))  # for gammelt opslag
     assert sorted(v["varenr"] for v in w.varer(4) if v["stille"]) == ["1", "6"]
     assert len(w.produkter.naeste_uden_opslag(4, 999)) == 60 - 6
+
+
+def test_robot_laeser_varer_uden_stoerrelse(ddd):
+    sider, robot = ddd
+    ud, ean = {}, {}
+    robot.laes_flueben([KatalogVare(4, 7, "0303", "forklæde 70x73")], ud.__setitem__, None, ean.__setitem__)
+    f, = ud.values()
+    assert f.varianter == [["BEIGE/BROWN", "", True], ["SLATE BLUE", "", False]] and f.status == "delvis"
+    assert [t for t, _ in next(iter(ean.values()))] == ["BEIGE/BROWN", "SLATE BLUE"]
+    assert not sider.slettet

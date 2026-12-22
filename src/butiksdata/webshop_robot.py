@@ -337,14 +337,15 @@ class WebshopRobot(VareRobot):
 
     @staticmethod
     def _variantbokse(f) -> list[tuple[str, str, object]]:
-        """Rækkerne farve, størrelse, flueben. Rækken "Alle" har ikke tre celler med farve først og tages ikke med."""
-        h = f.evaluate_handle("""() => [...document.querySelectorAll('tr')].filter(tr => tr.cells.length == 3
-            && tr.cells[2].querySelectorAll('input[type=checkbox]').length == 1
-            && !/^alle:?$/i.test(tr.cells[0].textContent.trim()) && !/^alle:?$/i.test(tr.cells[1].textContent.trim()))""")
+        """Rækkerne farve, størrelse, flueben. Varer uden størrelser har kun farve og flueben. Rækken "Alle" tages ikke med."""
+        h = f.evaluate_handle("""() => [...document.querySelectorAll('tr')].filter(tr => (tr.cells.length == 2 || tr.cells.length == 3)
+            && !tr.querySelector('table') && tr.querySelectorAll('input').length == 1
+            && tr.cells[tr.cells.length - 1].querySelector('input[type=checkbox]')
+            && [...tr.cells].every(c => !/^(alle:?|overfør .*)$/i.test(c.textContent.trim())))""")
         ud = []
         for i in range(h.evaluate("a => a.length")):
-            celler = h.evaluate("(a, i) => [a[i].cells[0].textContent.trim(), a[i].cells[1].textContent.trim()]", i)
-            boks = h.evaluate_handle("(a, i) => a[i].cells[2].querySelector('input[type=checkbox]')", i).as_element()
+            celler = h.evaluate("(a, i) => { const t = [...a[i].cells].slice(0, -1).map(c => c.textContent.trim()); return [t[0], t[1] || ''] }", i)
+            boks = h.evaluate_handle("(a, i) => a[i].querySelector('input[type=checkbox]')", i).as_element()
             ud.append((celler[0], celler[1], boks))
         return ud
 
@@ -369,6 +370,9 @@ class WebshopRobot(VareRobot):
                 var, g = self._vindue(kat, f, "Varianter", "Til webshop")
                 ud.varianter = [[a, b, boks.is_checked()] for a, b, boks in self._variantbokse(g)]
                 if not ud.varianter:
+                    log.warning("%s: rækker i varianternes webshop-vindue: %s", vare.navn, g.evaluate("""() => [...document.querySelectorAll('tr')]
+                        .filter(tr => !tr.querySelector('table')).slice(0, 8).map(tr => [...tr.cells].map(c => c.textContent.trim().slice(0, 30)
+                        + [...c.querySelectorAll('input')].map(i => '[' + i.type + ' ' + i.name + ']').join('')).join(' ; ')).join(' | ')"""))
                     raise RobotFejl(f"{vare.navn}: varianterne kunne ikke læses i DDD's webshop-vindue.")
             return ud
         finally:
