@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block titel %}Varemodtagelse {{ m.fakturanr }} · Butiksdata{% endblock %}
+{% extends "base.html" %}{% block titel %}Varemodtagelse {{ m.fakturanr }} · Butiksdata{% endblock %}{% block kropklasse %}bred{% endblock %}
 {% block indhold %}{% set kan_rettes = m.status in ('kladde', 'fejl') %}
 {% if m.status == 'koerer' or faktura.laeser %}<meta http-equiv="refresh" content="5">{% endif %}
 <div class="undermenu"><a href="/butiksdata/varemodtagelse" class="valgt">Modtagelser</a><a href="/butiksdata/varemodtagelse/indbakke">Faktura-indbakke</a><a href="/butiksdata/varemodtagelse/leverandoerer">Leverandører</a></div>
@@ -41,27 +41,28 @@
 
 {% if kan_rettes %}<form class="kort" method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/vare" id="vareform"><input type="hidden" name="csrf" value="{{ csrf }}">
 <h2 id="vareoverskrift">Tilføj vare</h2><input type="hidden" name="erstat" id="erstat" value="">
-<div class="gitter">
-<div><label>Leverandørens varenr.</label><input name="levvarenr" id="levvarenr" placeholder="Fx 20814918"></div>
-<div><label>Dessin (navn)</label><input name="dessin" id="dessin" placeholder="Fx jiya bluse"></div>
+<div class="fvare">
+<div class="fvgrid tilfoej1">
+<div><label>Lev. varenr.</label><input name="levvarenr" id="levvarenr" placeholder="Fx 20814918"></div>
+<div><label>Produktnavn (dessin)</label><input name="dessin" id="dessin" placeholder="Fx jiya bluse"></div>
+<div><label title="Bruges kun, hvis varen er ny i DDD">Varegruppe</label><select name="varegruppe" id="varegruppe" class="soeg"><option value="">Søg varegruppe ...</option>{% for g in varegrupper %}<option value="{{ g.nr }}">{{ g.navn }}</option>{% endfor %}</select></div>
+<div><label title="Størrelsessortiment i DDD">Størrelsessortiment</label><select name="sortiment" id="sortiment" class="soeg"><option value="">Uden størrelser</option>{% for so in sortimenter %}<option value="{{ so.nr }}" data-str="{{ so.str_liste|join(', ') }}">{{ so.navn }}</option>{% endfor %}</select></div>
 </div>
-<div class="gitter">
+<div class="fvgrid tilfoej2" style="margin-top:.7rem">
 <div><label>Kostpris ekskl. moms</label><input name="kost" id="kost" inputmode="decimal" placeholder="0,00"></div>
 <div><label>Faktor</label><input id="faktor" inputmode="decimal" value="{{ '%.2f'|format(standard_faktor)|replace('.', ',') }}"></div>
 <div><label>Salgspris inkl. moms</label><input name="salg" id="salg" inputmode="decimal" required placeholder="0,00"></div>
+<div></div>
 </div>
-<p class="lille" id="ba"></p>
-<div class="gitter">
-<div><label>Varegruppe (bruges kun hvis varen er ny i DDD)</label><select name="varegruppe" id="varegruppe"><option value="">Vælg ...</option>{% for g in varegrupper %}<option value="{{ g.nr }}">{{ g.navn }}</option>{% endfor %}</select></div>
-<div><label>Størrelsessortiment</label><select name="sortiment" id="sortiment"><option value="">Uden størrelser</option>{% for s in sortimenter %}<option value="{{ s.nr }}">{{ s.navn }}</option>{% endfor %}</select></div>
-</div>
-<div class="gitter">
+<div class="ba" id="ba"></div>
+<div class="fvgrid tilfoej3">
 <div><label>Farver (adskil med komma)</label><input name="farver" id="farver" placeholder="Fx BLACK, MID GREY"></div>
-<div><label>Størrelser (adskil med komma, som i DDD)</label><input name="stoerrelser" id="stoerrelser" placeholder="Fx XS, S, M, L, XL"></div>
+<div><label>Størrelser (fyldes ud fra sortimentet, kan rettes)</label><input name="stoerrelser" id="stoerrelser" placeholder="Fx XS, S, M, L, XL"></div>
 </div>
-<div id="gitter" class="tabelboks" style="margin-top:1rem"></div>
-<p><button id="varegem">Læg i modtagelsen</button> <button type="button" class="sekundaer" id="retannuller" hidden>Annuller</button></p>
-<p class="lille">Kostpris gange faktor foreslår salgsprisen. Retter du salgsprisen (fx til 299,95), rettes faktoren. Farver skrives som fri tekst. Varegruppen huskes pr. leverandør og varetype, så den foreslås næste gang.</p></form>
+<div id="gitter" class="fstrboks" style="margin-top:.8rem"></div>
+</div>
+<div class="fknapper"><button id="varegem">Læg i modtagelsen</button> <button type="button" class="sekundaer" id="retannuller" hidden>Annuller</button></div>
+<p class="lille">Skriv i varegruppe og sortiment for at søge, fx "t-sh". Kostpris gange faktor foreslår salgsprisen. Retter du salgsprisen (fx til 299,95), rettes faktoren. Varegruppen huskes pr. leverandør og varetype, så den foreslås næste gang.</p></form>
 <script>
 (() => {
   const $ = id => document.getElementById(id);
@@ -69,30 +70,35 @@
     const f = $('farver').value.split(',').map(x => x.trim()).filter(Boolean); const s = $('stoerrelser').value.split(',').map(x => x.trim()).filter(Boolean);
     const F = f.length ? f : [''], S = s.length ? s : [''];
     const gl = {}; document.querySelectorAll('#gitter input').forEach(i => gl[i.dataset.k] = i.value);
-    let h = '<table><tr><th>Antal</th>' + S.map(x => `<th>${x.replace(/</g,'&lt;') || 'Stk.'}</th>`).join('') + '</tr>';
-    F.forEach((fv, fi) => { h += `<tr><td>${fv.replace(/</g,'&lt;') || 'Uden farve'}</td>` + S.map((sv, si) => { const k = fv + '|' + sv;
-      return `<td><input name="antal_${fi}_${si}" data-k="${k.replace(/"/g,'&quot;')}" inputmode="numeric" style="max-width:5rem" value="${(gl[k]||'').replace(/"/g,'')}"></td>` }).join('') + '</tr>' });
-    $('gitter').innerHTML = h + '</table>';
+    let h = '<table class="fstr"><tr><th>Farve</th>' + S.map(x => `<th>${x.replace(/</g,'&lt;') || 'Antal'}</th>`).join('') + '<th class="tal">I alt</th><th class="fyld"></th></tr>';
+    F.forEach((fv, fi) => { h += `<tr><td class="farvenavn">${fv.replace(/</g,'&lt;') || 'Uden farve'}</td>` + S.map((sv, si) => { const k = fv + '|' + sv;
+      return `<td><input name="antal_${fi}_${si}" data-k="${k.replace(/"/g,'&quot;')}" inputmode="numeric" value="${(gl[k]||'').replace(/"/g,'')}"></td>` }).join('') + '<td class="tal"><span class="fTot"></span></td><td class="fyld"></td></tr>' });
+    $('gitter').innerHTML = h + '</table>'; summer();
   };
+  const summer = () => document.querySelectorAll('#gitter tr').forEach(tr => { const t = tr.querySelector('.fTot'); if (t) t.textContent = [...tr.querySelectorAll('input')].reduce((a, i) => a + (parseInt(i.value) || 0), 0) || ''; });
+  $('gitter').addEventListener('input', summer);
+  $('sortiment').addEventListener('change', () => { const o = $('sortiment').selectedOptions[0];
+    if (o && o.dataset.str) { $('stoerrelser').value = o.dataset.str; tegn(); } else if (o && !o.value) { $('stoerrelser').value = ''; tegn(); } });
   $('farver').addEventListener('input', tegn); $('stoerrelser').addEventListener('input', tegn); tegn();
   const tal = v => parseFloat(String(v || '').replace(/\s/g, '').replace(/\./g, '').replace(',', '.')) || 0;
   const fmt = n => n.toFixed(2).replace('.', ',');
   const MIN_BA = {{ min_ba }};
   const ba = () => { const k = tal($('kost').value), s = tal($('salg').value), ex = s / 1.25; return k > 0 && ex > 0 ? (ex - k) / ex * 100 : null; };
   const visBa = () => { const b = ba(), s = tal($('salg').value), k = tal($('kost').value);
-    $('ba').textContent = b === null ? '' : `Bruttoavance ${fmt(b)} % (salgspris ekskl. moms ${fmt(s / 1.25)}, avance ${fmt(s / 1.25 - k)} pr. stk.)${b < MIN_BA ? ' - under ' + MIN_BA + ' %' : ''}`;
-    $('ba').style.color = b !== null && b < MIN_BA ? '#b3261e' : ''; };
+    $('ba').innerHTML = b === null ? '' : `Bruttoavance: <b>${b.toFixed(1).replace('.', ',')} %</b> (salgspris ekskl. moms ${fmt(s / 1.25)} kr, avance ${fmt(s / 1.25 - k)} kr pr. stk.)${b < MIN_BA ? ' <b>under ' + MIN_BA + ' %</b>' : ''}`;
+    $('ba').classList.toggle('lav', b !== null && b < MIN_BA); };
   const foreslaa = () => { const k = tal($('kost').value), f = tal($('faktor').value); if (k > 0 && f > 0) $('salg').value = fmt(Math.round(k * f * 100) / 100); visBa(); };
   const nyFaktor = () => { const k = tal($('kost').value), s = tal($('salg').value); if (k > 0 && s > 0) $('faktor').value = fmt(Math.round(s / k * 100) / 100); visBa(); };
   $('kost').addEventListener('input', foreslaa); $('faktor').addEventListener('input', foreslaa); $('salg').addEventListener('input', nyFaktor);
   $('vareform').addEventListener('submit', e => { const b = ba();
     if (b !== null && b < MIN_BA && !confirm(`Bruttoavancen er kun ${fmt(b)} % - det er under ${MIN_BA} %.\n\nEr salgsprisen ${$('salg').value} rigtig?`)) e.preventDefault(); });
   const nulstil = () => { $('erstat').value = ''; $('vareoverskrift').textContent = 'Tilføj vare'; $('varegem').textContent = 'Læg i modtagelsen'; $('retannuller').hidden = true; };
-  $('retannuller').addEventListener('click', () => { $('vareform').reset(); nulstil(); tegn(); visBa(); });
+  $('retannuller').addEventListener('click', () => { $('vareform').reset(); ['varegruppe', 'sortiment'].forEach(i => $(i).dispatchEvent(new Event('change'))); nulstil(); tegn(); visBa(); });
   document.querySelectorAll('.ret-vare').forEach(k => k.addEventListener('click', () => {
     const v = JSON.parse(k.dataset.vare);
     $('levvarenr').value = v.levvarenr; $('dessin').value = v.dessin; $('kost').value = v.kost; $('salg').value = v.salg;
     $('faktor').value = v.faktor || ''; $('varegruppe').value = v.varegruppe || ''; $('sortiment').value = v.sortiment || '';
+    $('varegruppe').dispatchEvent(new Event('change')); $('sortiment').dispatchEvent(new Event('change'));
     $('farver').value = v.farver.filter(Boolean).join(', '); $('stoerrelser').value = v.stoerrelser.filter(Boolean).join(', ');
     tegn(); document.querySelectorAll('#gitter input').forEach(i => { i.value = v.antal[i.dataset.k] || ''; });
     $('erstat').value = v.noegle; $('vareoverskrift').textContent = 'Ret vare ' + (v.levvarenr || v.dessin);
@@ -103,7 +109,8 @@
     if ($('varegruppe').value) return;
     const r = await fetch('/butiksdata/varemodtagelse/{{ m.id }}/forslag?dessin=' + encodeURIComponent($('dessin').value));
     if (!r.ok) return; const j = await r.json();
-    if (j.varegruppe) $('varegruppe').value = j.varegruppe; if (j.sortiment) $('sortiment').value = j.sortiment;
+    if (j.varegruppe) { $('varegruppe').value = j.varegruppe; $('varegruppe').dispatchEvent(new Event('change')); }
+    if (j.sortiment && !$('sortiment').value) { $('sortiment').value = j.sortiment; $('sortiment').dispatchEvent(new Event('change')); }
   });
 })();
 </script>{% endif %}

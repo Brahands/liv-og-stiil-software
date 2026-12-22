@@ -184,6 +184,9 @@ def parse_liste(tekster: list[str]) -> list[tuple[int, str]]:
 class Varemodtagelser:
     def __init__(self, data_dir: Path):
         self.db = Database(data_dir / "varemodtagelse.db", SKEMA)
+        with self.db.forbindelse() as c:
+            if "stoerrelser" not in [r["name"] for r in c.execute("PRAGMA table_info(sortiment)")]:
+                c.execute("ALTER TABLE sortiment ADD COLUMN stoerrelser TEXT NOT NULL DEFAULT ''")
 
     def varer_paa_vej(self) -> set[tuple[int, str]]:
         """(levnr, lev. varenr. med små bogstaver) på det seneste halve års varemodtagelser. De må ikke slettes i DDD."""
@@ -215,14 +218,19 @@ class Varemodtagelser:
                           "ON CONFLICT(nr) DO UPDATE SET navn=excluded.navn, sidst_set=excluded.sidst_set", (nr, navn, t))
         return len(lev)
 
-    def gem_liste(self, tabel: str, raekker: list[tuple[int, str]]) -> None:
+    def gem_liste(self, tabel: str, raekker: list[tuple]) -> None:
+        """Rækker er (nr, navn). Sortimenter kan også have størrelserne med: (nr, navn, ["XS", "S", ...])."""
         assert tabel in ("varegruppe", "sortiment", "maskine")
         if not raekker:
             return
         with self.db.transaktion() as c:
             c.execute(f"DELETE FROM {tabel}")
-            c.executemany(f"INSERT OR REPLACE INTO {tabel} (nr, navn) VALUES (?,?)",
-                          [(n, t) for n, t in raekker if n > 0])
+            if tabel == "sortiment":
+                c.executemany("INSERT OR REPLACE INTO sortiment (nr, navn, stoerrelser) VALUES (?,?,?)",
+                              [(r[0], r[1], "|".join(r[2]) if len(r) > 2 and r[2] else "") for r in raekker if r[0] > 0])
+            else:
+                c.executemany(f"INSERT OR REPLACE INTO {tabel} (nr, navn) VALUES (?,?)",
+                              [(r[0], r[1]) for r in raekker if r[0] > 0])
 
     def leverandoerer(self, kun_aktive: bool = False) -> list[dict]:
         with self.db.forbindelse() as c:
@@ -244,7 +252,10 @@ class Varemodtagelser:
 
     def sortimenter(self) -> list[dict]:
         with self.db.forbindelse() as c:
-            return [dict(r) for r in c.execute("SELECT * FROM sortiment ORDER BY lower(navn)")]
+            rk = [dict(r) for r in c.execute("SELECT * FROM sortiment ORDER BY lower(navn)")]
+        for r in rk:
+            r["str_liste"] = [x for x in (r.get("stoerrelser") or "").split("|") if x]
+        return rk
 
     def maskiner(self) -> list[dict]:
         with self.db.forbindelse() as c:

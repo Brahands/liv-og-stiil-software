@@ -215,3 +215,31 @@ dialog ul{max-height:12rem;overflow:auto;padding-left:1.2rem;margin:.6rem 0}
 .sletlinje{display:flex;align-items:center;gap:1rem;padding:.7rem 0;border-bottom:1px solid var(--linje);cursor:pointer;margin:0;flex-wrap:wrap}
 .sletlinje input{width:auto;margin:0;transform:scale(1.3);accent-color:var(--moerk)}
 .sletlinje:hover{background:var(--offwhite)}
+/* søgbar dropdown (soegvalg.js) */
+.soegvalg{position:relative}.soegvalg input{width:100%;padding-right:2rem;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%231E1D1C' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right .8rem center}
+.soegvalg ul{position:absolute;z-index:30;left:0;right:0;top:calc(100% + 2px);max-height:18rem;overflow:auto;margin:0;padding:.25rem 0;list-style:none;background:#fff;border:1px solid var(--greige,#BBAE9B);border-radius:8px;box-shadow:0 8px 24px rgba(30,29,28,.12)}
+.soegvalg li{padding:.45rem .8rem;cursor:pointer;font-size:.95rem}.soegvalg li.aktiv,.soegvalg li:hover{background:#E8DCC4}.soegvalg li.valgt{font-weight:600}.soegvalg li.tom{color:#8a8178}
+
+/* fakturakort og varekort (varemodtagelse) */
+.flist tr.klik{cursor:pointer}.flist tr.klik:hover td{background:#F6F2EC}.flist tr.aktiv td{background:#E8DCC4}
+.fhoved{display:grid;grid-template-columns:2fr 1fr 1fr 1fr 1.3fr;gap:.8rem;align-items:start}
+.fhoved label,.fvgrid label{margin:0 0 .25rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.85rem;color:#6b645c}
+.fhoved .lille{display:block;margin-top:.3rem}
+.fvare{border:1px solid #DCD0BF;border-radius:12px;padding:1.1rem 1.2rem 1rem;margin:1rem 0;background:#fff}
+.fvgrid{display:grid;grid-template-columns:2.2fr 1fr 1.5fr 1.3fr 1fr 1fr;gap:.7rem}
+.fvgrid input,.fvgrid select,.fhoved input,.fhoved select{margin:0;height:2.9rem;box-sizing:border-box}.fvgrid .laast{background:#F6F2EC}
+.ba{font-size:.92rem;margin:.45rem 0 .7rem;color:#3a3633}.ba.lav{color:#b3261e}
+.fstr{width:100%;border-collapse:separate;border-spacing:0;margin:0}
+.fstr th{background:#1E1D1C;color:#E8DCC4;font-weight:400;font-size:.82rem;letter-spacing:.02em;text-transform:none;padding:.45rem .4rem;text-align:center;border:0}
+.fstr th:first-child{text-align:left;padding-left:.6rem;border-radius:6px 0 0 6px}.fstr th:last-child{border-radius:0 6px 6px 0}
+.fstr td{padding:.35rem .25rem;border:0;text-align:center;vertical-align:middle}
+.fstr td input{width:3.6rem;text-align:center;padding:.4rem .2rem;margin:0}
+.fstr td.farve{text-align:left}.fstr td.farve input{width:15rem;text-align:left;padding:.4rem .6rem}
+.fstr td.tal{font-weight:600;width:3.5rem}.fstr .fyld{width:100%}
+.fnote{font-size:.82rem;color:#6b645c;margin:.35rem 0 0}
+.fknapper{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin-top:1rem}.fknapper .hoejre{margin-left:auto;display:flex;gap:.6rem}
+@media(max-width:1000px){.fhoved,.fvgrid{grid-template-columns:1fr 1fr}.fstrboks{overflow-x:auto}}
+.fvgrid.tilfoej1{grid-template-columns:1fr 2fr 1.6fr 1.6fr}.fvgrid.tilfoej2{grid-template-columns:1fr 1fr 1fr 3.2fr}.fvgrid.tilfoej3{grid-template-columns:1fr 1fr}
+.fstr .fyld{width:100%}.fstr td.farvenavn{text-align:left;padding-left:.6rem;white-space:nowrap;min-width:10rem}
+@media(max-width:1000px){.fvgrid.tilfoej1,.fvgrid.tilfoej2,.fvgrid.tilfoej3{grid-template-columns:1fr 1fr}}
+.fknapper [hidden],.soegvalg [hidden]{display:none!important}
