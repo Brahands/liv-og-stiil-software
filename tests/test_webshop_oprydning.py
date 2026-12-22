@@ -209,6 +209,7 @@ def test_siderne(tmp_path, monkeypatch):
         assert "Delvist" in c.get("/butiksdata/produkter/2").text  # størrelse 37 har ikke flueben
         assert "sko 1" in c.get("/butiksdata/produkter?web=delvis").text
         assert "Ingen varer passer" in c.get("/butiksdata/produkter?web=nej").text
+        assert "Ingen varer passer" in c.get("/butiksdata/produkter?web=skjult").text
         assert "Ja, varen er tilbage" in c.get(sti + "/koersel/1").text
         assert c.get(sti + "/koersel/99").status_code == 404
 
