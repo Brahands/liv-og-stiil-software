@@ -57,8 +57,10 @@ OMRAADER = [
         "noegle": "webshop", "navn": "Webshop",
         "tekst": "Nye produkter, billeder og fokusgrupper på livogstiil.dk.",
         "start": "/webshop", "roller": ("ejer",), "stier": ("/webshop",),
-        "menu": [("Nye produkter", "/webshop/nye"), ("Produkter uden billeder", "/webshop/uden-billeder")],
+        "menu": [("Vedligehold", "/webshop/vedligehold"), ("Nye produkter", "/webshop/nye"), ("Produkter uden billeder", "/webshop/uden-billeder")],
         "undersider": [
+            {"navn": "Vedligehold", "tekst": "Nye varer, der skal gøres klar til webshoppen. Start her om morgenen.",
+             "href": "/webshop/vedligehold"},
             {"navn": "Nye produkter", "tekst": "Varer oprettet i dag, de sidste 7 eller 14 dage, sidste måned eller mellem to datoer.",
              "href": "/webshop/nye"},
             {"navn": "Produkter uden billeder", "tekst": "Varer, der mangler billede i SUMOshop.", "href": "/webshop/uden-billeder"},

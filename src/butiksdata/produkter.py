@@ -39,6 +39,9 @@ CREATE TABLE IF NOT EXISTS sumo_vare (  -- varer i SUMOshop, typisk én pr. farv
     set_foerst TEXT);  -- den dag, appen så varen første gang (NULL for dem fra før 22-12-2026)
 CREATE TABLE IF NOT EXISTS edb_log (  -- hvor langt oprettelserne i DDD er nået, dag for dag
     dato TEXT PRIMARY KEY, hoejeste INTEGER NOT NULL, nye_varianter INTEGER NOT NULL, nye_varer INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS vedligeholdt (  -- nye varer, der er gjort færdige under Webshop, Vedligehold
+    produkt_id INTEGER PRIMARY KEY REFERENCES produkt(id), hoejeste INTEGER NOT NULL,  -- varens højeste EDB-nummer dengang
+    tid TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sumo_variant (edbnr INTEGER PRIMARY KEY, sumo_id INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS sumo_variant_vare ON sumo_variant (sumo_id);
 CREATE TABLE IF NOT EXISTS eget_billede (  -- lagt op i appen (se egne_billeder.py). Laveste orden er hovedbilledet
