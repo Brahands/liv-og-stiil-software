@@ -8,6 +8,11 @@
 <div id="punkter"{% if valgt_profil == 'admin' %} hidden{% endif %}>{{ flueben(grupper, punkter) }}</div>
 <p><button>Gem adgang</button> <a class="knap sekundaer" href="/brugere">Tilbage til brugere</a></p>
 </form></div>
+{% if face_id %}<div class="kort"><h2>Face ID</h2>
+<p>{{ den.navn.split(' ')[0] }} kan logge ind med Face ID på {{ face_id|length }} {{ 'enhed' if face_id|length == 1 else 'enheder' }}: {{ face_id|map(attribute='navn')|join(', ') }}.</p>
+<form method="post" action="/brugere/{{ den.id }}/face-id/slet" onsubmit="return confirm('Slå Face ID fra på alle enheder?')"><input type="hidden" name="csrf" value="{{ csrf }}">
+<button class="sekundaer">Slå Face ID fra på alle enheder</button></form>
+<p class="lille">Brug den, hvis en telefon er blevet væk. Kodeordet virker stadig.</p></div>{% endif %}
 <script>
 (function(){
   const profiler = {{ profiler|tojson }};

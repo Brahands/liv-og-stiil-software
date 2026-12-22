@@ -17,5 +17,7 @@
 {% endfor %}
 </div>
 </div>
+{% if uden_face_id %}<p class="velkomst-ud lille" id="face-id-tip" hidden>Log ind hurtigere næste gang: <a href="/konto">slå Face ID til</a>.</p>
+<script>if (window.PublicKeyCredential) document.getElementById("face-id-tip").hidden = false;</script>{% endif %}
 <form method="post" action="/logout" class="velkomst-ud"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer lille-knap">Log ud ({{ bruger.navn }})</button></form>
 {% endblock %}

@@ -199,6 +199,10 @@ class Brugere:
             c.execute("UPDATE brugere SET sidst_logget_ind=? WHERE id=?", (nu_iso(), r["id"]))
             return r
 
+    def marker_login(self, bruger_id: int) -> None:
+        with self.db.forbindelse() as c:
+            c.execute("UPDATE brugere SET sidst_logget_ind=? WHERE id=?", (nu_iso(), bruger_id))
+
     def deaktiver(self, bruger_id: int) -> None:
         with self.db.forbindelse() as c:
             c.execute("UPDATE brugere SET aktiv=0 WHERE id=?", (bruger_id,))
@@ -262,7 +266,9 @@ def logout(request: Request):
 
 @router.get("/")
 def forside(request: Request, bruger=Depends(kraev_rolle())):
-    return vis(request, "velkommen.html", omraader=omraader.synlige(bruger, request.state.punkter, request.state.admin))
+    an = getattr(request.app.state, "adgangsnoegler", None)
+    return vis(request, "velkommen.html", omraader=omraader.synlige(bruger, request.state.punkter, request.state.admin),
+               uden_face_id=bool(an) and not an.for_bruger(bruger["id"]))
 
 
 def _profilvalg(request: Request) -> list[dict]:
@@ -364,8 +370,19 @@ def ret_bruger_side(bruger_id: int, request: Request, bruger=Depends(kraev_rolle
         raise HTTPException(404)
     _maa_rette(request, den)
     profil = adgang.ADMIN if b.er_admin(den) else den["profil_id"]
+    an = getattr(request.app.state, "adgangsnoegler", None)
     return vis(request, "fundament/bruger.html", den=den, valgt_profil=profil, profiler=_profilvalg(request),
-               punkter=b.punkter(den), grupper=adgang.grupperet())
+               punkter=b.punkter(den), grupper=adgang.grupperet(),
+               face_id=an.for_bruger(bruger_id) if an else [])
+
+
+@router.post("/brugere/{bruger_id}/face-id/slet", dependencies=[Depends(tjek_csrf)])
+def slet_face_id(bruger_id: int, request: Request, bruger=Depends(kraev_rolle("ejer"))):
+    """Fx hvis en telefon er blevet væk: ingen af brugerens enheder kan længere logge ind med Face ID."""
+    _maa_rette(request, request.app.state.brugere.hent_inkl_inaktive(bruger_id))
+    request.app.state.adgangsnoegler.slet_alle(bruger_id)
+    besked(request, "Face ID er slået fra på alle brugerens enheder.")
+    return RedirectResponse(f"/brugere/{bruger_id}", 303)
 
 
 @router.post("/brugere/{bruger_id}", dependencies=[Depends(tjek_csrf)])

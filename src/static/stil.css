@@ -124,6 +124,7 @@ a.kasse:hover .kasse-pil{right:1.1rem}
   .top-menu{order:5;flex-basis:100%;gap:1.1rem;padding-left:0;overflow-x:auto;flex-wrap:nowrap}
   .top-bruger{margin-left:auto}
   .top-bruger .skift{display:none}
+  .top-bruger .skift.konto{display:inline}
   .velkomst-gitter{grid-template-columns:1fr}
   .velkomst-billede{min-height:240px}
   h1{font-size:2rem}

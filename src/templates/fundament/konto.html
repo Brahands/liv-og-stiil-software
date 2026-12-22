@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% block titel %}Min konto · Liv & Stiil{% endblock %}
+{% block indhold %}<div class="kort"><h1>Min konto</h1>
+<p>{{ bruger.navn }} · brugernavn <b>{{ bruger.brugernavn }}</b></p></div>
+<div class="kort"><h2>Log ind med Face ID</h2>
+<p>Slå Face ID til på den telefon, iPad eller computer, du sidder ved nu. Næste gang trykker du bare <b>Log ind med Face ID</b> på login-siden.
+På en pc bruges Windows Hello (ansigt, fingeraftryk eller pinkode), og på en Mac Touch ID.</p>
+<p class="lille">Dit ansigt eller fingeraftryk bliver på enheden. Appen gemmer kun en nøgle, der passer til den.</p>
+<p id="face-id-fejl" class="besked fejl" hidden></p>
+<p id="face-id-mangler" class="besked advarsel" hidden>Denne browser kan ikke bruge Face ID. Prøv Safari på iPhone eller iPad, eller Chrome eller Edge på pc.</p>
+<p><button type="button" id="face-id-knap" class="stor">Slå Face ID til på denne enhed</button></p>
+{% if noegler %}<h3>Enheder med Face ID</h3>
+<table class="liste-mobil"><tr><th>Enhed</th><th>Slået til</th><th>Sidst brugt</th><th></th></tr>
+{% for n in noegler %}<tr><td>{{ n.navn }}</td><td class="lille"><span class="kun-mobil">Slået til </span>{{ n.oprettet|tid }}</td>
+<td class="lille">{% if n.sidst_brugt %}<span class="kun-mobil">Sidst brugt </span>{{ n.sidst_brugt|tid }}{% endif %}</td>
+<td><form method="post" action="/konto/face-id/{{ n.id }}/slet" onsubmit="return confirm('Slå Face ID fra for {{ n.navn }}?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer lille-knap">Slå fra</button></form></td></tr>{% endfor %}
+</table>{% endif %}
+</div>
+<script src="/static/face-id.js?v=1"></script>
+<script>
+(function(){
+  const knap = document.getElementById('face-id-knap');
+  if (!faceIdUnderstoettet()) { knap.hidden = true; document.getElementById('face-id-mangler').hidden = false; return; }
+  knap.addEventListener('click', () => faceIdSlaaTil({{ csrf|tojson }}, document.getElementById('face-id-fejl')));
+})();
+</script>{% endblock %}
