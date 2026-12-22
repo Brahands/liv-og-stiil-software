@@ -75,6 +75,8 @@ Regler:
   materialer. Er noget uklart eller mangler, så skriv det i "usikkerheder" i stedet for at gætte.
 - Teksterne må ALDRIG nævne, at oplysninger mangler, eller bede kunden spørge i butikken. Det hører kun til i
   "usikkerheder". Er der kun navn, mærke og farve, så skriv en kort beskrivelse med det, der er kendt.
+- Skriv ikke noget om mærkets land, historie eller stil, og beskriv ikke farven ud over dens navn. Må du antage noget,
+  så lad det blive ude af teksterne.
 - Nævn ALDRIG størrelser i teksterne. Webshoppen viser selv dem, der er på lager, og de skifter.
 - Tonen er varm, enkel og konkret, som en dygtig ekspedient. Ingen overdrivelser, ingen udråbstegn, ingen emojis.
 - description: HTML med 2-3 korte afsnit i <p>. Første afsnit siger, hvad varen er. Andet giver et enkelt forslag
