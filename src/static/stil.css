@@ -270,3 +270,5 @@ dialog ul{max-height:12rem;overflow:auto;padding-left:1.2rem;margin:.6rem 0}
 .filfelt input{width:auto;margin:0;border:0;padding:0;background:none}.filfelt:hover{border-color:#1E1D1C}
 .vstatus{display:flex;gap:.8rem;align-items:center;margin:-.2rem 0 .6rem;min-height:1.2rem}.vstatus label.valg{margin:0;font-size:.9rem}
 @media(max-width:900px){.uploadlinje{grid-template-columns:1fr}}
+.soeg-resultater{max-height:60vh;overflow-y:auto;border:1px solid var(--linje);border-radius:8px}
+.soeg-resultater table{margin:0}.soeg-resultater th{position:sticky;top:0;background:var(--flade)}

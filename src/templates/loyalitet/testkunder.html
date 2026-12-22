@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block titel %}Testkunder{% endblock %}
+{% block indhold %}<div class="kort"><h1>Opret testkunder</h1>
+<p>Opretter 60 opdigtede kunder (fx Anette Rasmussen, Helle Jensen, Mette Nielsen) med 0 til 6 klip. Numrene starter med 99 og findes ikke. Det virker kun her på testsiden, og der bliver ikke sendt noget.</p>
+<form method="post" action="/loyalitet/opsaetning/testkunder"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Opret testkunder</button></form></div>{% endblock %}
