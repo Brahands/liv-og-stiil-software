@@ -55,7 +55,7 @@ PUNKTER = [
     Punkt("finans.economic", "finans", "e-conomic"),
     Punkt("finans.opsaetning", "finans", "Konti og målere, sletning af afregninger", kun_admin=True),
     Punkt("liv-og-stiil.brugere", "liv-og-stiil", "Brugere",
-          tekst="Opret brugere og ret deres adgang. Ikke administratorer og ikke profilerne."),
+          tekst="Se brugerne og opret nye. Kun administratorer kan rette dem."),
     Punkt("liv-og-stiil.admin", "liv-og-stiil", "Profiler, billeder og integrationer", kun_admin=True),
 ]
 EFTER_NOEGLE = {p.noegle: p for p in PUNKTER}

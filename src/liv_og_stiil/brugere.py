@@ -278,13 +278,10 @@ def _profilvalg(request: Request) -> list[dict]:
 
 
 def _maa_rette(request: Request, den) -> None:
-    """En bruger med punktet Brugere, der ikke er administrator, må ikke rette administratorer eller sig selv."""
-    if request.state.admin:
-        return
-    if not den or request.app.state.brugere.er_admin(den):
-        raise HTTPException(403, "Kun en administrator kan rette en administrator.")
-    if den["id"] == request.state.bruger["id"]:
-        raise HTTPException(403, "Du kan ikke rette din egen adgang. Spørg en administrator.")
+    """Kun administratorer må rette, deaktivere eller slå Face ID fra for en bruger.
+    Punktet Brugere giver kun lov til at se listen og oprette nye brugere (Brian, 22-12-2026)."""
+    if not request.state.admin:
+        raise HTTPException(403, "Kun en administrator kan rette brugere.")
 
 
 def _flueben(form) -> list[str]:
@@ -307,6 +304,9 @@ async def opret_bruger(request: Request, bruger=Depends(kraev_rolle("ejer"))):
     try:
         ny = b.opret(str(f["brugernavn"]), str(f["navn"]), "ejer" if profil == adgang.ADMIN else "personale",
                      str(f["kodeord"]), int(profil) if profil.isdigit() else None)
+        if not request.state.admin:
+            besked(request, f"Brugeren {f['navn']} er oprettet.")
+            return RedirectResponse("/brugere", 303)
         besked(request, f"Brugeren {f['navn']} er oprettet. Du kan give eller fjerne enkelte punkter herunder.")
         return RedirectResponse(f"/brugere/{ny}", 303)
     except Exception as e:  # noqa: BLE001

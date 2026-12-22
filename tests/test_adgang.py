@@ -167,6 +167,11 @@ def test_ejerprofil_kan_alt_undtagen_opsaetning(app):
                                  "profil": str(profil_id(app, "Butikspersonale"))})
     assert r.status_code == 200 and "Helle" in r.text
     hid = next(x["id"] for x in b.alle() if x["brugernavn"] == "helle")
+    # kun administratoren kan rette eller deaktivere brugere
+    assert 'href="/brugere/' not in r.text.replace('href="/brugere/profiler"', "")
+    assert c.get(f"/brugere/{hid}").status_code == 403
+    assert c.post(f"/brugere/{hid}", data={"csrf": csrf, "profil": str(profil_id(app, "Ejer"))}).status_code == 403
+    assert c.post(f"/brugere/{hid}/deaktiver", data={"csrf": csrf}).status_code == 403
     assert c.post(f"/brugere/{hid}", data={"csrf": csrf, "profil": "admin"}).status_code == 403
     assert c.post(f"/brugere/{aid}", data={"csrf": csrf, "profil": str(profil_id(app, "Ejer")),
                                            "punkt": ["liv-og-stiil.brugere"]}).status_code == 403

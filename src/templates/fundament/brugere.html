@@ -1,17 +1,17 @@
 {% extends "base.html" %}{% block titel %}Brugere{% endblock %}
 {% block indhold %}<div class="kort"><h1>Brugere</h1>
-<p>Hver bruger har en profil, der bestemmer, hvad de kan åbne. Klik på <b>Ret</b> for at give eller fjerne enkelte punkter for netop den person.
+<p>Hver bruger har en profil, der bestemmer, hvad de kan åbne.{% if request.state.admin %} Klik på <b>Ret</b> for at skifte profil eller give og fjerne enkelte punkter for netop den person.{% endif %}
 {% if kan('/brugere/profiler') %}<a href="/brugere/profiler">Se og ret profilerne</a>.{% endif %}</p>
 <table class="liste-mobil"><tr><th>Navn</th><th>Brugernavn</th><th>Profil</th><th>Sidst logget ind</th><th></th></tr>
 {% for b in brugere %}<tr><td>{{ b.navn }}</td><td>{{ b.brugernavn }}</td>
 <td>{% if b.rolle == 'ejer' %}Administrator{% else %}{{ b.profil_navn or 'Ingen profil' }}{% if b.ekstra != '[]' or b.fjernet != '[]' %} <span class="maerke">tilpasset</span>{% endif %}{% endif %}</td>
 <td class="lille">{% if b.sidst_logget_ind %}<span class="kun-mobil">Sidst logget ind </span>{{ b.sidst_logget_ind|tid }}{% endif %}</td>
-<td>{% if b.aktiv and (request.state.admin or (b.rolle != 'ejer' and b.id != bruger.id)) %}<a class="knap sekundaer lille-knap" href="/brugere/{{ b.id }}">Ret</a>
+<td>{% if b.aktiv and request.state.admin %}<a class="knap sekundaer lille-knap" href="/brugere/{{ b.id }}">Ret</a>
 <form method="post" action="/brugere/{{ b.id }}/deaktiver" style="display:inline" onsubmit="return confirm('Deaktivér {{ b.navn }}? Brugeren kan ikke længere logge ind.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer lille-knap">Deaktiver</button></form>{% elif not b.aktiv %}<span class="maerke">deaktiveret</span>{% endif %}</td></tr>{% endfor %}
 </table></div>
 <div class="kort"><h2>Ny bruger</h2><form method="post" action="/brugere"><input type="hidden" name="csrf" value="{{ csrf }}">
 <div class="gitter"><div><label>Navn</label><input name="navn" required></div><div><label>Brugernavn</label><input name="brugernavn" required></div>
 <div><label>Profil</label><select name="profil">{% for p in profiler %}<option value="{{ p.id }}"{% if p.navn == 'Butikspersonale' %} selected{% endif %}>{{ p.navn }}</option>{% endfor %}</select></div>
 <div><label>Kodeord (mindst 10 tegn)</label><input name="kodeord" type="password" minlength="10" required></div></div>
-<p class="lille">Når brugeren er oprettet, kan du sætte eller fjerne enkelte flueben.</p>
+{% if request.state.admin %}<p class="lille">Når brugeren er oprettet, kan du sætte eller fjerne enkelte flueben.</p>{% endif %}
 <p><button>Opret bruger</button></p></form></div>{% endblock %}
