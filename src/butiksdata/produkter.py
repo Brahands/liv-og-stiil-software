@@ -215,7 +215,10 @@ class Produkter:
             hvor.append("(p.varenr LIKE ? OR p.dessin LIKE ? OR EXISTS (SELECT 1 FROM variant e LEFT JOIN variant_ean a "
                         "ON a.edbnr=e.edbnr WHERE e.produkt_id=p.id AND (e.edbnr=? OR a.ean=?)))")
             arg += [f"%{t}%"] * 2 + [min(edb, 2**62), t]
-        if web:  # 'ulaest' = fluebenene er ikke læst endnu
+        if web == "skjult":  # flueben i DDD, men varen kan ikke købes i webshoppen
+            aktiv = "FROM variant e JOIN sumo_variant s ON s.edbnr=e.edbnr JOIN sumo_vare w ON w.id=s.sumo_id WHERE e.produkt_id=p.id"
+            hvor.append(f"p.web='ja' AND EXISTS (SELECT 1 {aktiv}) AND NOT EXISTS (SELECT 1 {aktiv} AND w.aktiv=1)")
+        elif web:  # 'ulaest' = fluebenene er ikke læst endnu
             hvor.append("p.web=?")
             arg.append("" if web == "ulaest" else web)
         sql = self._VARE + ("WHERE " + " AND ".join(hvor) if hvor else "") + " GROUP BY p.id"

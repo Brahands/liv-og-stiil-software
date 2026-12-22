@@ -103,3 +103,14 @@ def test_fejl_proeves_igen_efter_en_time(b, monkeypatch):
     assert "tom vareliste" in tik()  # samme time: intet nyt forsøg
     tid[0] += timedelta(minutes=61)
     assert tik().startswith("1 nye billeder")
+
+
+def test_filter_flueben_men_skjult_i_webshoppen(b):
+    b.hent_varer()
+    b.produkter.saet_web(1, "ja")
+    assert b.produkter.liste(web="skjult") == []  # én farve vises, så varen kan købes
+    with b.db.forbindelse() as c:
+        c.execute("UPDATE sumo_vare SET aktiv=0")
+    assert [v["id"] for v in b.produkter.liste(web="skjult")] == [1]
+    b.produkter.saet_web(1, "nej")
+    assert b.produkter.liste(web="skjult") == []

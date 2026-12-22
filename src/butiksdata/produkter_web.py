@@ -22,9 +22,11 @@ router = APIRouter(prefix=STI, dependencies=[Depends(kraev_rolle("ejer")), Depen
 @router.get("")
 def oversigt(request: Request, lev: str = "", soeg: str = "", lager: str = "", web: str = ""):
     p = request.app.state.produkter
+    navne = levnavne(request)
+    leverandoerer = sorted(p.leverandoerer(), key=lambda x: navne.get(x["levnr"], "Leverandør").lower())
     varer = p.liste(int(lev) if lev.isdigit() else None, soeg[:60], lager, web, MAKS_VIST + 1)
     return vis(request, "butiksdata/produkter.html", varer=varer[:MAKS_VIST], flere=len(varer) > MAKS_VIST, lev=lev,
-               soeg=soeg, lager=lager, web=web, web_tekst=WEB_TEKST, leverandoerer=p.leverandoerer(), navne=levnavne(request), seneste=p.seneste(),
+               soeg=soeg, lager=lager, web=web, web_tekst=WEB_TEKST, leverandoerer=leverandoerer, navne=navne, seneste=p.seneste(),
                billeder=request.app.state.produktbilleder)
 
 

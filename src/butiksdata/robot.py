@@ -39,6 +39,10 @@ class LoginKraevet(RobotFejl):
     pass
 
 
+class LoginAfvist(LoginKraevet):
+    """DDD tog ikke imod brugerloginet, typisk fordi DDD er åben et andet sted. Går ofte over af sig selv."""
+
+
 class DddRobot:
     def __init__(self, profil: Path, butik_id: str = "125001", synlig: bool = False,
                  bruger: str = "", kode: str = "", tilladt: bool = True):
@@ -104,8 +108,7 @@ class DddRobot:
             if m is not None and self._er_logget_ind(m):
                 log.info("DDD: brugerlogin som %s", self.bruger)
                 return
-        raise LoginKraevet("DDD afviste brugerloginet. Er DDD åben i en anden browser på MSI'en, så log ud der, og tryk "
-                           "'Hent manglende nu'. Ellers tjek DDD_BRUGER og DDD_KODE i .env.")
+        raise LoginAfvist("DDD afviste brugerloginet. Det sker, når DDD er åben i en anden browser på MSI'en.")
 
     def _aabn_portal(self, page) -> None:
         """Åbner DDD via forsiden, som husker maskinen (master-login). Kommer DDD's brugerlogin, logger

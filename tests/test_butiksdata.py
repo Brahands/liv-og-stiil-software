@@ -2,7 +2,7 @@ import os
 import re
 import shutil
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from src.butiksdata.finansrapport import IkkeFinansrapport, laes_pdf, oere
 from src.butiksdata.lager import Butiksdata, arkiv_sti, regnskabsaar
-from src.butiksdata.robot import LoginKraevet, RobotFejl
+from src.butiksdata.robot import LoginAfvist, LoginKraevet, RobotFejl
 from src.butiksdata.tjeneste import DddHentning
 from src.config import hent_indstillinger
 from src.db import DK
@@ -294,3 +294,28 @@ def test_pause_naar_log_af_fejler(ind, mapper):
     assert any("logge af" in k["besked"] for k in h.bd.koersler(3))
     assert "pause" in h.hent(datoer=[date(2026, 12, 19)])  # ingen nyt login, mens DDD-brugeren kan være låst
     assert robot.bestilt == [date(2026, 12, 19)]
+
+
+def test_afvist_login_proeves_igen_af_sig_selv(ind, mapper):
+    robot = FalskRobot(mapper[0], fejl=LoginAfvist("DDD afviste brugerloginet."))
+    h = DddHentning(ind, robot=robot)
+    h.saet_robot(True)
+    assert "prøver selv igen kl." in h.hent(datoer=[date(2026, 12, 19)])
+    nu = datetime.now(DK)
+    assert h.login_spaerrer() and not h.maa_arbejde()
+    assert h.login_spaerrer(nu + timedelta(minutes=20))  # DDD-brugeren kan være låst i 15 minutter
+    assert not h.login_spaerrer(nu + timedelta(minutes=31))
+    with h.afsender.db.forbindelse() as c:
+        assert c.execute("SELECT COUNT(*) FROM udbakke").fetchone()[0] == 0  # ingen mail, så længe den selv prøver
+    robot.fejl = None
+    assert h.hent(datoer=[date(2026, 12, 19)]).startswith("Hentet")
+    assert h.maa_arbejde() and h.bd.indstilling("login_afvist") == ""
+    # Bliver den ved med at blive afvist, stopper den og siger til
+    robot.fejl = LoginAfvist("DDD afviste brugerloginet.")
+    h.bd.gem_indstilling("login_afvist", f"{datetime.now(DK).date().isoformat()}|7")
+    assert "8 gange" in h.hent(datoer=[date(2026, 12, 19)])
+    assert h.login_spaerrer(nu + timedelta(days=2))
+    # Master-login kræver et menneske og prøves aldrig igen af sig selv
+    h._login_ok()
+    h.efter_session(FalskRobot(mapper[0]), LoginKraevet("master-login"))
+    assert h.login_spaerrer(nu + timedelta(days=2))
