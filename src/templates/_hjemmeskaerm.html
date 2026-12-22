@@ -1,6 +1,6 @@
 {# Boks: læg appen på hjemmeskærmen. Vises kun på telefon/iPad, når den ikke allerede er åbnet fra hjemmeskærmen, og til "Nej tak". #}
 <div class="kort hjemmeskaerm" id="hjemmeskaerm"{% if hjemmeskaerm_altid %} data-altid="1"{% endif %}{% if hjemmeskaerm_noegle %} data-noegle="{{ hjemmeskaerm_noegle }}"{% endif %} hidden>
-<img src="/app-ikon-180.png" alt="" class="hjemmeskaerm-ikon">
+<img src="{{ hjemmeskaerm_ikon or '/app-ikon-portal-180.png' }}" alt="" class="hjemmeskaerm-ikon">
 <div><h3>{{ hjemmeskaerm_titel or "Læg Liv & Stiil på hjemmeskærmen" }}</h3>
 <p class="lille">{{ hjemmeskaerm_tekst }}</p>
 <div data-hs="knap" hidden><div class="knaprække"><button type="button" id="hs-installer">Læg på hjemmeskærmen</button><button type="button" class="sekundaer" data-hs-luk>Nej tak</button></div></div>
