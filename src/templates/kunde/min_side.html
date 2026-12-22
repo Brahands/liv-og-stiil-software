@@ -1,5 +1,5 @@
 {% extends "kunde_base.html" %}{% block titel %}Mine klip - Liv & Stiil{% endblock %}
-{% block indhold %}<div class="kort"><h1>Hej {{ m.navn.split(' ')[0] }}</h1>
+{% block indhold %}<div class="kort"><h1>Hej {{ m.navn.split(' ')[0] }}</h1><p class="lille">Dit kundeklubnummer: <b>{{ m.klubnr }}</b></p>
 <div class="stort-tal">{{ status.klip }} klip</div><p>Du mangler <b>{{ status.mangler }}</b> klip til et gavekort på 350 kr.</p>
 <div class="klip">{% for i in range(klip_til_gavekort) %}<span class="{% if i < status.klip %}fyldt{% endif %}">{{ i+1 }}</span>{% endfor %}</div>
 <p class="lille">Du får 1 klip for hver hele 350 kr i et køb. Klip gælder i 12 måneder.</p>

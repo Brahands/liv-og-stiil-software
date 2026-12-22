@@ -1,7 +1,7 @@
 {% if resultater %}<p class="lille">{{ resultater|length }} {{ 'kunde' if resultater|length == 1 else 'kunder' }}</p>
-<div class="soeg-resultater"><table><tr><th>Navn</th><th>Mobil</th><th>Klip</th><th>Gavekort</th><th></th></tr>
+<div class="soeg-resultater"><table><tr><th>Navn</th><th>Kundeklubnr.</th><th>Mobil</th><th>Klip</th><th>Gavekort</th><th></th></tr>
 {% for m, s in resultater %}<tr><td><a href="/loyalitet/kunde/{{ m.id }}"><b>{{ m.navn }}</b></a>{% if m.status=='afventer' %} <span class="maerke afventer">afventer</span>{% endif %}</td>
-<td>{{ vis_mobil(m.mobil) }}</td><td>{{ s.klip }} / 10</td><td>{% if s.gavekort %}<span class="maerke aktiv">{{ s.gavekort|length }} aktivt</span>{% endif %}</td>
+<td>{{ m.klubnr }}</td><td>{{ vis_mobil(m.mobil) }}</td><td>{{ s.klip }} / 10</td><td>{% if s.gavekort %}<span class="maerke aktiv">{{ s.gavekort|length }} aktivt</span>{% endif %}</td>
 <td><a class="knap" href="/loyalitet/kunde/{{ m.id }}">Åbn</a></td></tr>{% endfor %}</table></div>
 {% elif q|replace(' ', '')|length >= min_soeg %}<p>Ingen kunder fundet.</p>
-{% else %}<p class="lille">Skriv mindst {{ min_soeg }} bogstaver af navnet (fornavn eller efternavn) eller 3 cifre af mobilnummeret.</p>{% endif %}
+{% else %}<p class="lille">Skriv mindst {{ min_soeg }} bogstaver af navnet (fornavn eller efternavn) eller 3 cifre af mobilnummeret eller kundeklubnummeret.</p>{% endif %}
