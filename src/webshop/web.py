@@ -72,7 +72,8 @@ def vedligehold(request: Request):
     alle = v.aabne(idag)
     varer = [x for x in alle if x["sumo"] or x["web"] != "nej"]  # uden flueben i DDD skal varen ikke i webshoppen
     igaar = (idag - timedelta(days=1)).isoformat()
-    tekster = any(getattr(r, "path", "").startswith("/webshop/tekster/") for r in request.app.routes)
+    # Tekstforslagene (produkttekster_web) findes, når appen har sat dem op. app.routes viser ikke de inkluderede ruter
+    tekster = getattr(request.app.state, "produkttekster", None) is not None
     return vis(request, "webshop/vedligehold.html", nye=[x for x in varer if x["oprettet"] >= igaar], aeldre=[x for x in varer if x["oprettet"] < igaar],
                uden_flueben=len(alle) - len(varer), faerdige=v.faerdige(), tekster=tekster, **_faelles(request, ""))
 

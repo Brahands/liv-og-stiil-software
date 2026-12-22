@@ -75,6 +75,7 @@ class Indstillinger:
     economic_aftale_token: str = ""
     miljoe: str = "produktion"   # "test" eller "produktion" (MILJOE i .env)
     ddd_i_test: bool = False     # DDD_I_TEST=1: robotten må arbejde i DDD fra testmiljøet
+    sumoshop_skriv_i_test: bool = False  # SUMOSHOP_SKRIV_I_TEST=1: testmiljøet må ændre tekster i SUMOshop
 
     @property
     def er_test(self) -> bool:
@@ -124,4 +125,5 @@ def hent_indstillinger() -> Indstillinger:
         economic_aftale_token=e("ECONOMIC_AGREEMENT_GRANT_TOKEN", ""),
         miljoe=miljoe,
         ddd_i_test=e("DDD_I_TEST", "0") == "1",
+        sumoshop_skriv_i_test=e("SUMOSHOP_SKRIV_I_TEST", "0") == "1",
     )
