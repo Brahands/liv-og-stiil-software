@@ -14,7 +14,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
-KATALOG = re.compile(r"^(\d+) (\d+) (.*)/([^/]*)$")  # sidste felt er fri tekst i DDD: "ja", men også fx "jha" eller tomt
+KATALOG = re.compile(r"^(\d+) (\d+)(?: (.*))?$")
+JA_NEJ = {"ja", "nej", "jha", "jas", "kja", "hja"}  # webshop-feltet er fritekst, og slåfejlene findes i DDD
 VARIANT = re.compile(r"^(\d+) (.*?)[. ]*\bDKK (-?[\d.]+,\d\d) (-?[\d.]+,\d\d) (-?[\d.]+)[. ]*$")
 HOVED = re.compile(r"^(Vareliste\b|Edb-numre angivet|Side \d+|Dato \d|Tid \d|Lev\. varenr\./Dessin|Lev\. Vgr\.|\*[* ]*$)")
 
@@ -66,6 +67,13 @@ def _oere(t: str) -> int:
     return round(float(t.replace(".", "").replace(",", ".")) * 100)
 
 
+def _felter(tekst: str) -> tuple[str, str, str]:
+    """Varenr., dessin og webshop. DDD udelader tomme felter, så "10552-50/kæde" er en vare uden webshop-tekst."""
+    varenr, *rest = (x.strip() for x in tekst.split("/"))
+    webshop = rest.pop().lower() if rest and (len(rest) > 1 or rest[-1].lower() in JA_NEJ) else ""
+    return varenr, "/".join(rest), webshop
+
+
 def laes_sider(sider: list[str]) -> Vareliste:
     if not sider or "Vareliste" not in sider[0] or "Edb-numre" not in sider[0]:
         raise IkkeVareliste("Filen er ikke en Vareliste fra DDD.")
@@ -90,10 +98,9 @@ def laes_sider(sider: list[str]) -> Vareliste:
                     raise IkkeVareliste(f"Side {nr}: en variant står uden en vare over sig.")
                 varer[-1].varianter.append(ListeVariant(int(v.group(1)), v.group(2).strip(), _oere(v.group(3)),
                                                         _oere(v.group(4)), int(v.group(5).replace(".", ""))))
-            elif (k := KATALOG.match(linje)):
+            elif "DKK" not in linje and (k := KATALOG.match(linje)):
                 usikker = False
-                varenr, _, dessin = k.group(3).partition("/")
-                varer.append(ListeVare(int(k.group(1)), int(k.group(2)), varenr.strip(), dessin.strip(), k.group(4).lower()))
+                varer.append(ListeVare(int(k.group(1)), int(k.group(2)), *_felter(k.group(3) or "")))
             else:
                 sprunget.append(f"Side {nr}: linjen kan ikke forstås: {linje[:90]}")
                 if varer and not usikker:
