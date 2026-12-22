@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% block titel %}e-conomic · Finans{% endblock %}
+{% block indhold %}
+<div class="kort"><h1>Forbindelse til e-conomic</h1>
+<p>Appen læser fra jeres regnskab i e-conomic. Den kan ikke bogføre eller ændre noget der.</p>
+{% if not klar %}
+<div class="besked advarsel">Nøglerne mangler. Læg ECONOMIC_APP_SECRET_TOKEN og ECONOMIC_AGREEMENT_GRANT_TOKEN i filen .env på MSI'en, og genstart appen.</div>
+<ol>
+<li>Opret en gratis udvikleraftale på <a href="https://www.e-conomic.com/developer/connect" rel="noopener" target="_blank">e-conomic.com/developer/connect</a>.</li>
+<li>Opret en ny app under Apps, og gem App Secret Token i .env med det samme. Den vises kun én gang.</li>
+<li>Klik "tokens" ved appen, åbn installations-linket, mens du er logget ind i Liv &amp; Stiils regnskab, og godkend.</li>
+<li>Læg Agreement Grant Token i .env, og genstart appen.</li>
+</ol>
+{% else %}
+{% if aftale %}<div class="besked">Forbindelsen virker. Firma: <strong>{{ aftale.firma }}</strong>, aftalenummer {{ aftale.aftalenummer }}.</div>{% endif %}
+{% if fejl %}<div class="besked fejl">{{ fejl }}</div>{% endif %}
+<p>Nøglerne ligger i .env. De vises aldrig her.</p>
+<form method="post" action="/finans/economic/test"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Test forbindelsen</button></form>
+{% endif %}
+</div>
+{% endblock %}

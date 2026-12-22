@@ -70,6 +70,8 @@ class Indstillinger:
     faktura_mappe: str = "Faktura"
     sumoshop_bruger: str = ""
     sumoshop_noegle: str = ""
+    economic_app_token: str = ""
+    economic_aftale_token: str = ""
     miljoe: str = "produktion"   # "test" eller "produktion" (MILJOE i .env)
     ddd_i_test: bool = False     # DDD_I_TEST=1: robotten må arbejde i DDD fra testmiljøet
 
@@ -116,6 +118,8 @@ def hent_indstillinger() -> Indstillinger:
         faktura_mappe=e("FAKTURA_MAPPE", "Faktura"),
         sumoshop_bruger=e("SUMOSHOP_BRUGER", ""),
         sumoshop_noegle=e("SUMOSHOP_NOEGLE", ""),
+        economic_app_token=e("ECONOMIC_APP_SECRET_TOKEN", ""),
+        economic_aftale_token=e("ECONOMIC_AGREEMENT_GRANT_TOKEN", ""),
         miljoe=miljoe,
         ddd_i_test=e("DDD_I_TEST", "0") == "1",
     )
