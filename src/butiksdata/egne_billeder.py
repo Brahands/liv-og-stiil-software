@@ -25,6 +25,16 @@ VIS_SIDE = 1000
 WEBSHOP_SIDE = 1160  # webshoppens billeder er 1160 x 1160
 
 
+# Mærker, Brian har peget på som DK Company. Flere kan skrives ind på siden Leverandørernes billedsider
+DK_COMPANY = {"b.young", "kaffe", "pulz"}
+DK_ADRESSE = "https://assets.dkcompany.com/?styleCodes={varenr}"
+
+
+def kort_varenr(varenr: str) -> str:
+    """DK Companys varenumre har otte cifre og i DDD nogle gange et tillæg, fx 20806528-26."""
+    return m[1] if (m := re.fullmatch(r"(\d{8})\D.*", varenr)) else varenr
+
+
 class BilledFejl(ValueError):
     pass
 
@@ -106,9 +116,10 @@ class EgneBilleder:
             c.execute("UPDATE eget_billede SET orden=(SELECT MIN(orden)-1 FROM eget_billede) WHERE id=?", (bid,))
 
     # ---------- leverandørens billedside ----------
-    def billedsider(self) -> dict[int, str]:
+    def billedsider(self, navne: dict[int, str]) -> dict[int, str]:
+        """navne: leverandørernes navne. DK Companys mærker har billedbanken som adresse, til der skrives en anden."""
         with self.db.forbindelse() as c:
-            return dict(c.execute("SELECT levnr, adresse FROM billedside").fetchall())
+            return {n: DK_ADRESSE for n, navn in navne.items() if navn.strip().lower() in DK_COMPANY} | dict(c.execute("SELECT levnr, adresse FROM billedside").fetchall())
 
     def gem_billedsider(self, adresser: dict[int, str]) -> None:
         """Gemmer adresserne. En tom adresse fjerner leverandørens billedside."""
@@ -126,9 +137,8 @@ class EgneBilleder:
 
     def soeg_adresse(self, p: dict, farve: str, levnavn: str) -> str:
         """Leverandørens billedside på netop den vare. Uden en billedside bliver det en billedsøgning på Google."""
-        # DK Companys varenumre har otte cifre og i DDD nogle gange et tillæg, fx 20806528-26
-        varenr = m[1] if (m := re.fullmatch(r"(\d{8})\D.*", p["varenr"])) else p["varenr"]
-        adresse = self.billedsider().get(p["levnr"], "")
+        varenr = kort_varenr(p["varenr"])
+        adresse = self.billedsider({p["levnr"]: levnavn}).get(p["levnr"], "")
         if not adresse:
             return "https://www.google.com/search?udm=2&q=" + quote_plus(" ".join(f"{levnavn} {varenr} {p['dessin']} {farve}".split()))
         for navn, v in (("{varenr}", varenr), ("{navn}", p["dessin"]), ("{farve}", farve)):

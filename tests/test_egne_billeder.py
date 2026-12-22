@@ -104,16 +104,17 @@ def test_hovedbillede_fjern_fortryd_og_filter(e):
 
 def test_leverandoerens_billedside(e):
     p = e.produkter.hent(pid(e))
-    assert e.soeg_adresse(p, "SORT", "b.young") == "https://www.google.com/search?udm=2&q=b.young+17003+viada+bluse+SORT"
+    assert e.soeg_adresse(p, "SORT", "Bubetti") == "https://www.google.com/search?udm=2&q=Bubetti+17003+viada+bluse+SORT"
     e.gem_billedsider({1: "https://billeder.dk/{farve}?q={varenr}&n={navn}"})
     p["varenr"] = "20806528-26"
     assert e.soeg_adresse(p, "OFF/HVID&Å", "x") == "https://billeder.dk/OFF%2FHVID%26%C3%85?q=20806528&n=viada%20bluse"
     for a in ("javascript:alert(1)", "billeder.dk", "https://", "https://{navn}.dk/", "https://[x.dk"):
         with pytest.raises(BilledFejl):
             e.gem_billedsider({1: a})
-    assert e.billedsider()[1].startswith("https://billeder.dk")
+    assert e.billedsider({})[1].startswith("https://billeder.dk")
     e.gem_billedsider({1: ""})
-    assert e.billedsider() == {}
+    assert e.billedsider({1: "Bubetti"}) == {}
+    assert e.soeg_adresse(p, "SORT", "b.young") == "https://assets.dkcompany.com/?styleCodes=20806528"
 
 
 SLIP = """([el, b64, navn]) => { const d = new DataTransfer();

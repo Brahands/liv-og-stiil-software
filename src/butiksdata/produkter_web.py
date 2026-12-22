@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from collections import Counter
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from ..liv_og_stiil.brugere import kraev_rolle
 from ..web import besked, tjek_csrf, vis
@@ -66,7 +67,7 @@ def billedsider(request: Request):
     """Hvor billederne findes hos hver leverandør. Dem med flest varer på lager uden billede står øverst."""
     p, navne = request.app.state.produkter, levnavne(request)
     mangler = Counter(v["levnr"] for v in p.liste(lager="ja", billede="mangler"))
-    adresser = request.app.state.egne_billeder.billedsider()
+    adresser = request.app.state.egne_billeder.billedsider(navne)
     lev = [{"nr": x["levnr"], "navn": navne.get(x["levnr"], f"Leverandør {x['levnr']}"), "mangler": mangler[x["levnr"]],
             "adresse": adresser.get(x["levnr"], "")} for x in p.leverandoerer() if x["paa_lager"] or x["levnr"] in adresser]
     return vis(request, "butiksdata/billedsider.html", lev=sorted(lev, key=lambda x: (-x["mangler"], x["navn"].lower())))
@@ -82,6 +83,71 @@ async def gem_billedsider(request: Request):
     except BilledFejl as e:
         besked(request, f"Intet er gemt. {e}", "fejl")
     return RedirectResponse(f"{STI}/billedsider", 303)
+
+
+def _bank(request: Request):
+    return request.app.state.billedbank
+
+
+@router.get("/billedbank")
+def billedbank(request: Request):
+    """Billeder fra DK Company: link til de varer, der mangler, ZIP-filen ind, og valg af farve."""
+    b, mangler = _bank(request), _bank(request).mangler(levnavne(request))
+    return vis(request, "butiksdata/billedbank.html", mangler=mangler, links=b.links(mangler), forslag=b.forslag(mangler))
+
+
+@router.post("/billedbank/upload")
+async def billedbank_upload(request: Request):
+    form = await request.form()
+    b, fil_id, stykke = _bank(request), str(form.get("id", "")), form.get("stykke")
+    try:
+        if not hasattr(stykke, "read") or not str(form.get("start", "")).isdigit():
+            raise BilledFejl("Filen kunne ikke modtages. Prøv igen.")
+        await asyncio.to_thread(b.modtag, fil_id, int(form["start"]), await stykke.read())
+        if form.get("sidste") != "1":
+            return JSONResponse({"ok": True})
+        r = await asyncio.to_thread(b.indlaes, fil_id, levnavne(request))
+    except BilledFejl as e:
+        return JSONResponse({"ok": False, "fejl": str(e)})
+    tekst = f"{r['billeder']} billeder til {r['varer']} varer ligger klar. Vælg farverne herunder."
+    if r["ukendte"]:
+        tekst += f" {r['ukendte']} billeder hører til varer, der ikke mangler et billede, og er sprunget over."
+    if r["fejl"]:
+        tekst += f" {r['fejl']} billeder kunne ikke læses."
+    besked(request, tekst, "ok" if r["billeder"] else "advarsel")
+    return JSONResponse({"ok": True, "faerdig": True})
+
+
+@router.post("/billedbank/gem")
+async def billedbank_gem(request: Request):
+    form = await request.form()
+    valg = []
+    for k, kode in form.items():
+        m = re.fullmatch(r"valg_(\d+)_(.*)", k, re.S)
+        if m and kode:
+            valg.append((int(m[1]), m[2], str(kode)))
+    try:
+        n = await asyncio.to_thread(_bank(request).gem_valg, valg, levnavne(request))
+        besked(request, f"{n} {'farve har' if n == 1 else 'farver har'} fået billede." if n else "Klik på mindst ét billede først.",
+               "ok" if n else "advarsel")
+    except BilledFejl as e:
+        besked(request, str(e), "fejl")
+    return RedirectResponse(f"{STI}/billedbank", 303)
+
+
+@router.post("/billedbank/{pid}/ryd")
+def billedbank_ryd(request: Request, pid: int):
+    _bank(request).ryd(pid)
+    besked(request, "De ventende billeder til varen er fjernet.")
+    return RedirectResponse(f"{STI}/billedbank", 303)
+
+
+@router.get("/billedbank/{pid}/{kode}")
+def billedbank_billede(request: Request, pid: int, kode: str):
+    fil = _bank(request).vis_fil(pid, kode)
+    if not fil or not fil.is_file():
+        raise HTTPException(404, "Billedet findes ikke.")
+    return FileResponse(fil, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
 
 
 def _opslag(request: Request, pid: int, sorter: str, fejl: str = ""):
@@ -120,7 +186,7 @@ def _billeder(request: Request, pid: int, fejl: str = "", fjernet: int = 0):
     e, navn = request.app.state.egne_billeder, levnavne(request).get(p["levnr"], "")
     farver = [{**f, "soeg": e.soeg_adresse(p, f["farve"], navn)} for f in e.pr_farve(p)]
     return vis(request, "butiksdata/_billeder.html", p=p, farver=farver, fejl=fejl, fjernet=fjernet,
-               webshop_side=WEBSHOP_SIDE, levnavn=navn, egen_side=p["levnr"] in e.billedsider())
+               webshop_side=WEBSHOP_SIDE, levnavn=navn, egen_side=p["levnr"] in e.billedsider({p["levnr"]: navn}))
 
 
 @router.get("/{pid}/billeder")

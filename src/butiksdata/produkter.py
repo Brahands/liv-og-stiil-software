@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS eget_billede (  -- lagt op i appen (se egne_billeder.
 CREATE TABLE IF NOT EXISTS eget_billede_variant (
     billede_id INTEGER NOT NULL REFERENCES eget_billede(id), edbnr INTEGER NOT NULL, PRIMARY KEY (billede_id, edbnr));
 CREATE INDEX IF NOT EXISTS eget_billede_edb ON eget_billede_variant (edbnr);
+CREATE TABLE IF NOT EXISTS farvekode (  -- DK Companys farvekoder, som de er valgt til farvens navn i DDD (se billedbank.py)
+    farve TEXT NOT NULL, kode TEXT NOT NULL, tid TEXT NOT NULL, PRIMARY KEY (farve, kode));
 CREATE TABLE IF NOT EXISTS billedside (levnr INTEGER PRIMARY KEY, adresse TEXT NOT NULL);  -- se egne_billeder.py
 CREATE TABLE IF NOT EXISTS tom_vare (  -- katalogvarer uden varianter på varelisten: oprettet i DDD, men aldrig handlet
     id INTEGER PRIMARY KEY, levnr INTEGER NOT NULL, vgr INTEGER NOT NULL, varenr TEXT NOT NULL, dessin TEXT NOT NULL,
