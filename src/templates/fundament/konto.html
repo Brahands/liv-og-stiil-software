@@ -1,6 +1,7 @@
 {% extends "base.html" %}{% block titel %}Min konto · Liv & Stiil{% endblock %}
 {% block indhold %}<div class="kort"><h1>Min konto</h1>
 <p>{{ bruger.navn }} · brugernavn <b>{{ bruger.brugernavn }}</b></p></div>
+{% set hjemmeskaerm_titel = "Læg Liv & Stiil Portal på hjemmeskærmen" %}{% set hjemmeskaerm_altid = True %}{% set hjemmeskaerm_tekst = "Så åbner du portalen med ét tryk, med Liv & Stiil-ikonet. Første gang logger du ind i genvejen, gerne med Face ID." %}{% include "_hjemmeskaerm.html" %}
 <div class="kort"><h2>Log ind med Face ID</h2>
 <p>Slå Face ID til på den telefon, iPad eller computer, du sidder ved nu. Næste gang trykker du bare <b>Log ind med Face ID</b> på login-siden.
 På en pc bruges Windows Hello (ansigt, fingeraftryk eller pinkode), og på en Mac Touch ID.</p>
