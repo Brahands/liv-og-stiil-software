@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block titel %}Billedsteder · Webshop{% endblock %}
+{% macro tabel(liste) %}<div class="tabelboks"><table><tr><th>Leverandør</th><th class="tal">Mangler billede</th><th>Billedsted</th><th></th></tr>
+{% for l in liste %}<tr><td><b>{{ l.navn }}</b></td><td class="tal">{{ l.antal or '' }}</td><td>{{ l.steder|map(attribute='navn')|join(', ') }}</td>
+<td><a class="knap sekundaer lille-knap" href="/webshop/billedsteder/{{ l.nr }}" aria-label="{{ 'Ret' if l.steder else 'Sæt op' }} billedsteder for {{ l.navn }}">{{ 'Ret' if l.steder else 'Sæt op' }}</a></td></tr>{% endfor %}</table></div>{% endmacro %}
+{% block indhold %}
+<div class="kort"><h1>Billedsteder</h1><p>Vælg en leverandør, og skriv, hvor dens billeder ligger. Så får leverandørens varer en knap, der åbner stedet.</p></div>
+{% if sat %}<div class="kort"><h2>Sat op</h2>{{ tabel(sat) }}</div>{% endif %}
+{% if mangler %}<div class="kort"><h2>Mangler et billedsted</h2>{{ tabel(mangler) }}</div>{% endif %}
+{% if andre %}<details class="kort"><summary><b>Andre leverandører</b> ({{ andre|length }})</summary>{{ tabel(andre) }}</details>{% endif %}
+{% if not (sat or mangler or andre) %}<div class="kort"><p>Leverandørerne kommer frem, når varelisten er indlæst.</p></div>{% endif %}
+{% endblock %}

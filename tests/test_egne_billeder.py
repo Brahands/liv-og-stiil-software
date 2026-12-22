@@ -102,19 +102,43 @@ def test_hovedbillede_fjern_fortryd_og_filter(e):
         e.fjern(pid(e, "20"), a)
 
 
-def test_leverandoerens_billedside(e):
+def test_leverandoerens_billedsteder(e):
     p = e.produkter.hent(pid(e))
-    assert e.soeg_adresse(p, "SORT", "Bubetti") == "https://www.google.com/search?udm=2&q=Bubetti+17003+viada+bluse+SORT"
-    e.gem_billedsider({1: "https://billeder.dk/{farve}?q={varenr}&n={navn}"})
+    r = e.soeg(p, "SORT", "Bubetti", [])
+    assert r == {"steder": [], "nettet": "https://www.google.com/search?udm=2&q=Bubetti+17003+viada+bluse+SORT"}
+    assert e.tilfoej_sted(1, "Bubetti", "Billedbank", " billeder.dk/17003?q=17003-1&s=170031 ", "Anette har login")
+    assert not e.tilfoej_sted(1, "Bubetti", "", "https://www.bubetti.dk/")
+    assert e.tilfoej_sted(1, "Bubetti", "x", "https://b.dk/{farve}?q={varenr}&n={navn}")
+    a, b, c = e.billedsteder({1: "Bubetti"})[1]
+    assert a["adresse"] == "https://billeder.dk/{varenr}?q=17003-1&s=170031" and a["note"] == "Anette har login"
+    assert b["navn"] == "bubetti.dk"
     p["varenr"] = "20806528-26"
-    assert e.soeg_adresse(p, "OFF/HVID&Å", "x") == "https://billeder.dk/OFF%2FHVID%26%C3%85?q=20806528&n=viada%20bluse"
-    for a in ("javascript:alert(1)", "billeder.dk", "https://", "https://{navn}.dk/", "https://[x.dk"):
+    r = e.soeg(p, "OFF/HVID&Å", "x", [a, b, c])["steder"]
+    assert [x["direkte"] for x in r] == [True, False, True]
+    assert r[2]["adresse"] == "https://b.dk/OFF%2FHVID%26%C3%85?q=20806528&n=viada%20bluse"
+    for x in ("javascript:alert(1)", "", "https://", "https://{navn}.dk/", "https://[x.dk", "a b.dk"):
         with pytest.raises(BilledFejl):
-            e.gem_billedsider({1: a})
-    assert e.billedsider({})[1].startswith("https://billeder.dk")
-    e.gem_billedsider({1: ""})
-    assert e.billedsider({1: "Bubetti"}) == {}
-    assert e.soeg_adresse(p, "SORT", "b.young") == "https://assets.dkcompany.com/?styleCodes=20806528"
+            e.tilfoej_sted(1, "Bubetti", "x", x)
+    assert e.fjern_sted(1, "Bubetti", a["id"]) and not e.fjern_sted(2, "", b["id"]) and len(e.billedsteder({})[1]) == 2
+
+
+def test_dk_company_er_sat_op_paa_forhaand_og_kan_fjernes(e):
+    navne = {1: "b.young", 2: "Woden"}
+    assert [s["navn"] for s in e.billedsteder(navne)[1]] == ["DK Company"] and 2 not in e.billedsteder(navne)
+    e.tilfoej_sted(1, "b.young", "Andet", "https://b.dk/")
+    assert [s["navn"] for s in e.billedsteder(navne)[1]] == ["DK Company", "Andet"]
+    e.fjern_sted(1, "b.young", e.billedsteder(navne)[1][0]["id"])
+    assert [s["navn"] for s in e.billedsteder(navne)[1]] == ["Andet"]
+    assert e.fjern_sted(3, "Kaffe", 0) and 3 not in e.billedsteder({3: "Kaffe"})
+
+
+def test_gammel_billedside_foelger_med(e, tmp_path):
+    with e.db.forbindelse() as c:
+        c.execute("CREATE TABLE billedside (levnr INTEGER PRIMARY KEY, adresse TEXT NOT NULL)")
+        c.execute("INSERT INTO billedside VALUES (1, 'https://g.dk/{varenr}')")
+    from src.butiksdata.produkter import Produkter
+    Produkter(tmp_path)
+    assert e.billedsteder({1: "Kaffe"})[1][0]["adresse"] == "https://g.dk/{varenr}" and len(e.billedsteder({1: "Kaffe"})[1]) == 1
 
 
 SLIP = """([el, b64, navn]) => { const d = new DataTransfer();
@@ -152,7 +176,7 @@ def test_i_browseren(side, tmp_path):  # noqa: F811
     if skaerm := __import__("os").environ.get("SKAERM"):
         s.set_viewport_size({"width": 1200, "height": 1300})
         s.locator(".varelinje").screenshot(path=skaerm)
-    assert s.get_by_text("Søg billede på Google").count() == 2
+    assert s.get_by_text("Søg på nettet").count() == 2
     s.locator(".farvefelt").nth(1).get_by_text("Gør til hovedbillede").click()
     s.wait_for_function("!document.querySelector('[role=alert]')")
     s.get_by_text("Fjern", exact=True).first.click()
@@ -161,14 +185,16 @@ def test_i_browseren(side, tmp_path):  # noqa: F811
     s.goto(f"/butiksdata/produkter/{pid(app.state.egne_billeder)}")
     s.locator("figure").nth(3).wait_for()
     varen = s.url
-    s.goto("/butiksdata/produkter/billedsider")
-    s.fill("#adr_1", "https://billeder.dk/?q={varenr}")
+    s.get_by_text("Sæt det op").click()
+    s.fill("#adresse", "https://billeder.dk/?q=17003")
+    s.fill("#navn", "Billedbanken")
     if skaerm:
-        s.screenshot(path=skaerm.replace(".png", "-sider.png"))
-    s.get_by_role("button", name="Gem").click()
-    s.get_by_text("Billedsiderne er gemt").wait_for()
+        s.screenshot(path=skaerm.replace(".png", "-sted.png"), full_page=True)
+    s.get_by_role("button", name="Gem billedsted").click()
+    s.get_by_text("Appen fandt varenummeret").wait_for()
+    assert s.get_by_text("Prøv med").get_attribute("href").startswith("https://billeder.dk/?q=")
     s.goto(varen)
-    assert s.get_by_text("Find billede hos").first.get_attribute("href") == "https://billeder.dk/?q=17003"
+    assert s.get_by_text("Find hos Billedbanken").first.get_attribute("href") == "https://billeder.dk/?q=17003"
     src = s.locator("figure a").first.get_attribute("href")
     r = s.request.get(src)
     assert r.ok and "attachment" in r.headers["content-disposition"] and re.search(r"17003", r.headers["content-disposition"])

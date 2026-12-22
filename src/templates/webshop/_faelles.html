@@ -3,3 +3,5 @@
 <p>Appen læser alle varer i SUMOshop hver morgen efter kl. 5. Den ændrer ikke noget derovre.</p>
 <form method="post" action="/webshop/laes"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="side" value="{{ side }}"><button class="sekundaer" {{ 'disabled' if henter }}>{{ 'Læser ...' if henter else 'Læs varerne nu' }}</button></form>
 {% if hentebesked %}<p class="lille">{{ hentebesked }}</p>{% endif %}</div>{% endmacro %}
+{% macro billedfiltre(lager, vises) %}<div><label for="lager">Lager</label><select id="lager" name="lager"><option value="ja" {{ 'selected' if lager == 'ja' }}>Farven er på lager</option><option value="alle" {{ 'selected' if lager != 'ja' }}>Alle varer</option></select></div>
+<div><label for="vises">I webshoppen</label><select id="vises" name="vises"><option value="">Alle</option><option value="ja" {{ 'selected' if vises == 'ja' }}>Vises for kunderne</option><option value="nej" {{ 'selected' if vises == 'nej' }}>Skjult</option></select></div>{% endmacro %}
