@@ -7,6 +7,7 @@ leverandør. sidst_set og sidst_paa_lager viser, hvornår varen sidst var på en
 """
 from __future__ import annotations
 
+from collections import Counter
 from datetime import timedelta
 from pathlib import Path
 
@@ -30,6 +31,10 @@ CREATE TABLE IF NOT EXISTS sumo_vare (  -- varer i SUMOshop, typisk én pr. farv
     id INTEGER PRIMARY KEY, titel TEXT NOT NULL, aktiv INTEGER NOT NULL, billede INTEGER NOT NULL DEFAULT 0, tjekket TEXT);
 CREATE TABLE IF NOT EXISTS sumo_variant (edbnr INTEGER PRIMARY KEY, sumo_id INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS sumo_variant_vare ON sumo_variant (sumo_id);
+CREATE TABLE IF NOT EXISTS tom_vare (  -- katalogvarer uden varianter på varelisten: oprettet i DDD, men aldrig handlet
+    id INTEGER PRIMARY KEY, levnr INTEGER NOT NULL, vgr INTEGER NOT NULL, varenr TEXT NOT NULL, dessin TEXT NOT NULL,
+    webshop TEXT NOT NULL, antal INTEGER NOT NULL, foerst_set TEXT NOT NULL, sidst_set TEXT NOT NULL,
+    UNIQUE (levnr, vgr, varenr, dessin));
 CREATE TABLE IF NOT EXISTS nat_status (noegle TEXT PRIMARY KEY, vaerdi TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sumo_status (noegle TEXT PRIMARY KEY, vaerdi TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS indlaesning (
@@ -87,12 +92,57 @@ class Produkter:
                 c.executemany("INSERT OR REPLACE INTO variant VALUES (?,?,?,?,?,?,?)",
                               [(v.edbnr, pid, i, v.tekst, v.kost_oere, v.salg_oere, v.antal)
                                for i, v in enumerate(x.varianter)])
+            self._gem_tomme(c, liste, dato)
             varianter = sum(len(x.varianter) for x in varer)
             c.execute("DELETE FROM produkt WHERE id NOT IN (SELECT produkt_id FROM variant)")
             c.execute("INSERT INTO indlaesning (tid, listedato, varer, varianter, nye, leverandoerer) VALUES (?,?,?,?,?,?)",
                       (nu_iso(), dato, len(varer), varianter, nye, ",".join(map(str, liste.leverandoerer))))
         return {"varer": len(varer), "varianter": varianter, "nye": nye, "leverandoerer": liste.leverandoerer,
                 "sprunget_over": len(liste.sprunget)}
+
+    @staticmethod
+    def _gem_tomme(c, liste: Vareliste, dato: str) -> None:
+        """Varelisten viser kun farver og størrelser, der har været handlet. En vare uden dem har altså næppe transaktioner."""
+        antal = Counter((x.levnr, x.vgr, x.varenr, x.dessin, x.webshop) for x in liste.varer if not x.varianter)
+        ens: dict[tuple, list] = {}
+        for (*noegle, web), n in antal.items():
+            t = ens.setdefault(tuple(noegle), [web, 0])
+            t[1] += n
+        c.executemany("INSERT INTO tom_vare (levnr, vgr, varenr, dessin, webshop, antal, foerst_set, sidst_set) VALUES (?,?,?,?,?,?,?,?) "
+                      "ON CONFLICT (levnr, vgr, varenr, dessin) DO UPDATE SET webshop=excluded.webshop, antal=excluded.antal, "
+                      "sidst_set=excluded.sidst_set", [(*k, web, n, dato, dato) for k, (web, n) in ens.items()])
+        # Står varen ikke længere tom på leverandørens liste, har den fået varianter, eller den er slettet i DDD
+        for lev in liste.leverandoerer:
+            staar = {k for k in ens if k[0] == lev}
+            c.executemany("DELETE FROM tom_vare WHERE id=?", [(r["id"],) for r in c.execute(
+                "SELECT * FROM tom_vare WHERE levnr=?", (lev,)).fetchall()
+                if (r["levnr"], r["vgr"], r["varenr"], r["dessin"]) not in staar])
+
+    def uden_transaktioner(self) -> list[dict]:
+        """Varer, der ser ud til aldrig at være købt, solgt eller reguleret: dem uden varianter på varelisten, og dem hvor
+        opslaget i DDD viser 0 på lager og ingen datoer. DDD har altid det sidste ord, når varen slettes."""
+        felter = "levnr, vgr, varenr, dessin, webshop, foerst_set, sidst_set"
+        ens = "(SELECT COUNT(*) FROM produkt d WHERE d.levnr=p.levnr AND d.vgr=p.vgr AND d.varenr=p.varenr AND d.dessin=p.dessin)"
+        tom = "(SELECT COALESCE(SUM(antal),0) FROM tom_vare d WHERE d.levnr=p.levnr AND d.vgr=p.vgr AND d.varenr=p.varenr AND d.dessin=p.dessin)"
+        with self.db.forbindelse() as c:
+            foerste = c.execute("SELECT MIN(listedato) FROM indlaesning").fetchone()[0] or ""
+            varer = [dict(r) for r in c.execute(
+                f"SELECT 't' || id AS noegle, {felter}, {ens} + {tom} AS ens FROM tom_vare p UNION ALL "
+                f"SELECT 'p' || id, {felter}, {ens} + {tom} FROM produkt p WHERE opslag_lager=0 AND koeb_foerst IS NULL "
+                "AND koeb_sidst IS NULL AND salg_foerst IS NULL AND salg_sidst IS NULL "
+                "AND NOT EXISTS (SELECT 1 FROM variant v WHERE v.produkt_id=p.id AND v.antal<>0)")]
+        for v in varer:
+            v["ny"] = v["foerst_set"] > foerste  # kom til, efter at appen begyndte at læse varelisten
+        return sorted(varer, key=lambda v: (v["levnr"], v["varenr"].lower(), v["dessin"].lower()))
+
+    def fjern_slettet(self, noegle: str) -> None:
+        """Varen er slettet i DDD og skal derfor også ud af kataloget."""
+        with self.db.transaktion() as c:
+            if noegle[0] == "t":
+                c.execute("DELETE FROM tom_vare WHERE id=?", (int(noegle[1:]),))
+            else:
+                c.execute("DELETE FROM variant WHERE produkt_id=?", (int(noegle[1:]),))
+                c.execute("DELETE FROM produkt WHERE id=?", (int(noegle[1:]),))
 
     def saet_web(self, pid: int, status: str) -> None:
         """Webshop-fluebenene, som de sidst blev læst i DDD: 'ja', 'delvis', 'nej' eller 'fejl' (kunne ikke læses)."""

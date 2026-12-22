@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% from "butiksdata/_wo.html" import sletvarer %}{% block titel %}Sletning {{ j.id }} · Webshop-oprydning{% endblock %}
+{% block indhold %}
+{% set n = j.varer|length %}
+<div class="kort"><h1>Sletning {{ j.id }} i DDD</h1>
+{% if j.status == 'koerer' %}<div class="besked advarsel jobigang"><span class="snurre" aria-hidden="true"></span><p role="status"><b>Jobbet er påbegyndt. Du skal ikke trykke igen.</b><br>Robotten tjekker, kopierer og sletter én vare ad gangen: {{ j.gjort }} af {{ n }} er færdige. Siden opdaterer sig selv.</p></div>
+<script>setTimeout(() => location.reload(), 4000);</script><noscript><a class="knap sekundaer" href="">Opdatér siden</a></noscript>
+{% else %}<div class="besked {{ 'fejl' if j.status == 'stoppet' }}"><b>{{ job_tekst[j.status] }}.</b> {{ j.besked }}</div>{% endif %}
+<p class="lille">Godkendt {{ j.oprettet|tid }} af {{ j.oprettet_af }}.</p></div>
+<div class="kort"><h2>Varer i jobbet</h2>{{ sletvarer(j, navne, vare_tekst) }}
+<p><a class="knap sekundaer" href="/butiksdata/webshop-oprydning/slet-varer">Tilbage til listen</a></p></div>
+{% endblock %}

@@ -14,10 +14,11 @@ from .config import Indstillinger, hent_indstillinger
 from .db import Database
 from .butiksdata import web as butiksdata_web
 from .butiksdata.tjeneste import DddHentning
-from .butiksdata import produkter_web, varemodtagelse_web, webshop_web
+from .butiksdata import produkter_web, varemodtagelse_web, varesletning_web, webshop_web
 from .butiksdata.natkoersel import Natkoersel
 from .butiksdata.produktbilleder import Produktbilleder
 from .butiksdata.produkter import Produkter
+from .butiksdata.varesletning import VareSletning
 from .butiksdata.webshop_oprydning import WebshopOprydning
 from .butiksdata.webshop_robot import WebshopRobot
 from .integrationer.sumoshop import SumoShop
@@ -119,6 +120,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.state.webshop_oprydning = WebshopOprydning(ind.data_dir, WebshopRobot(
         ind.ddd_chrome_profil, ind.ddd_butik_id, bruger=ind.ddd_bruger, kode=ind.ddd_kode,
         tilladt=not ind.er_test or ind.ddd_i_test), app.state.produkter, app.state.produktbilleder.sumo)
+    app.state.varesletning = VareSletning(ind.data_dir, app.state.webshop_oprydning, app.state.varemodtagelse.vm.varer_paa_vej)
     app.state.natkoersel = Natkoersel(app.state.produkter, app.state.webshop_oprydning, app.state.ddd)
     billeder.registrer(app)
 
@@ -154,6 +156,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.include_router(kunde.router)
     app.include_router(finans_web.router)
     app.include_router(varemodtagelse_web.router)  # før /butiksdata, så stierne ikke blandes
+    app.include_router(varesletning_web.router)
     app.include_router(webshop_web.router)
     app.include_router(produkter_web.router)
     app.include_router(butiksdata_web.router)

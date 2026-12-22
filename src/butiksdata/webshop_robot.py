@@ -19,12 +19,15 @@ Sider i DDD (set 21-12-2026 sammen med Brian):
   Pil Var. under Katalogvarer       Left viser varen, Right en række pr. farve/størrelse med feltet EAN nummer (EANNO_<n>).
                                     Her læses kun: robotten går altid væk via menuen og aldrig med OK
 
-Robotten trykker aldrig på "Slet" og aldrig på OK i "Ret Katalogvare". Den bruger heller ikke "Alle":
+Robotten trykker aldrig på OK i "Ret Katalogvare". "Slet" trykker den kun på i slet_varer(), som ejeren har sagt ja til vare
+for vare. DDD spørger ikke først: den sletter straks ("Varen er nu slettet!") eller afviser ("Varen kan ikke slettes, da der
+findes transaktioner!!!"), hvis varen har haft et køb, et salg eller en lagerpostering. Robotten bruger heller ikke "Alle":
 hvert flueben sættes for sig, så varen kan føres præcis tilbage til det, den var.
 """
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
@@ -515,5 +518,102 @@ class WebshopRobot(VareRobot):
                     if self._laes(page, vare) != maal:
                         raise RobotFejl(f"{vare.navn}: DDD gemte ikke fluebenene som ventet. Robotten er stoppet.")
                 efter(vare)
+
+        self.session([arbejde], lambda: True, 0)
+
+    # ---------- slet varer uden transaktioner ----------
+    def _kopi(self, page, vare: KatalogVare) -> dict:
+        """Alt, hvad DDD viser om varen, så den kan oprettes igen i hånden. En slettet vare kan ikke hentes tilbage."""
+        self._aabn_katalog(page)
+        r, pil = self._aabn_ret(page, vare)
+        felter = r.evaluate("""() => Object.fromEntries([...document.querySelectorAll('input, select, textarea')]
+            .filter(e => e.name && !['button', 'submit', 'image', 'hidden'].includes(e.type))
+            .map(e => [e.name, e.type == 'checkbox' ? e.checked : e.value.trim()]))""")
+        varianter = []
+        if pil:
+            self._aabn_katalog(page)
+            self._aabn_vare(page, vare, kolonne=5)
+            try:
+                f = self._find_ramme_med(page, "input[name^='EANNO_']", 8)
+            except RobotFejl:  # varen har ingen farver eller størrelser
+                f = None
+            if f:
+                varianter = f.evaluate("""() => [...document.querySelectorAll("input[name^='EANNO_']")].map(i =>
+                    [...i.closest('tr').cells].map(c => { const x = c.querySelector('input');
+                        return !x ? c.textContent.trim() : x.type == 'checkbox' ? null : x.value.trim() }).filter(x => x !== null))""")
+        self._aabn_katalog(page)
+        if varianter:
+            flueben = self._laes(page, vare)
+        else:
+            r, _ = self._aabn_ret(page, vare)
+            kat, f = self._vindue(page, r, "Webshop", "Overfør til Webshop")
+            try:
+                tekst = f.query_selector("textarea")
+                flueben = Flueben(self._boks(f, "Overfør til Webshop").is_checked(), tekst.input_value() if tekst else "",
+                                  self._boks(f, "Overfør fritekst").is_checked())
+            finally:
+                self._luk(kat)
+        return {**asdict(vare), "felter": felter, "varianter": varianter, "webshop": flueben.som_dict()}
+
+    def _tryk_slet(self, page, vare: KatalogVare) -> tuple[bool, str]:
+        """Trykker på Slet én gang og returnerer (slettet, DDD's svar)."""
+        self._aabn_katalog(page)
+        r, _ = self._aabn_ret(page, vare)
+        uventet = []
+
+        def dialog(d):
+            if d.type == "confirm" and "slet" in d.message.lower():
+                d.accept()
+            else:
+                uventet.append(d.message)
+                d.dismiss()
+        page.on("dialog", dialog)
+        try:
+            self._knap(r, "Slet")
+            slut = time.time() + 25
+            while time.time() < slut and not uventet:
+                for f in page.frames:
+                    try:
+                        svar = _ord(f.evaluate("() => document.body ? document.body.innerText : ''") or "")
+                    except PlaywrightFejl:  # rammen skiftes ud lige nu
+                        continue
+                    if m := re.search(r"Varen (er nu slettet|kan ikke slettes)[^!]*!*", svar):
+                        return m.group(1) == "er nu slettet", m.group(0)
+                page.wait_for_timeout(250)
+        finally:
+            page.remove_listener("dialog", dialog)
+        raise RobotFejl(f"{vare.navn}: DDD svarede ikke som ventet på Slet{': ' + uventet[0] if uventet else ''}. "
+                        "Se efter i DDD, om varen er der endnu.")
+
+    def slet_varer(self, varer: list[KatalogVare], kopi: Callable[[KatalogVare, dict], None], foer: Callable[[KatalogVare], None],
+                   resultat: Callable[[KatalogVare, str, str], None]) -> None:
+        """Sletter varerne i DDD én ad gangen. Rækkefølgen er: opslag (lager 0 og ingen datoer), kopi(), foer(), Slet, og søg igen.
+        resultat() får 'slettet', 'spaerret' (DDD afviste) eller 'sprunget' (robotten rørte ikke varen).
+        Går noget galt, efter at der er trykket på Slet, stopper den helt. Det gør den også efter tre oversprungne fejl i træk."""
+        def arbejde(_robot, page):
+            i_traek = 0
+            for v in varer:
+                try:
+                    b = self._slaa_op(page, v)
+                    if b.lager or any((b.koeb_foerst, b.koeb_sidst, b.salg_foerst, b.salg_sidst)):
+                        resultat(v, "sprunget", f"DDD's opslag viser {b.lager} på lager og køb eller salg på varen.")
+                        i_traek = 0
+                        continue
+                    kopi(v, self._kopi(page, v))
+                except (RobotFejl, PlaywrightFejl) as e:
+                    resultat(v, "sprunget", _kort(e))
+                    i_traek += 1
+                    if i_traek >= 3:
+                        raise RobotFejl(f"Tre varer i træk kunne ikke læses. {_kort(e)}") from e
+                    continue
+                i_traek = 0
+                foer(v)
+                slettet, svar = self._tryk_slet(page, v)
+                self._aabn_katalog(page)
+                raekker, afkortet = self._katalogsoeg(page, v.levnr, v.vgr, v.varenr, v.dessin.split("/")[0])
+                findes = any((_ord(r["varenr"]), _ord(r["dessin"])) == (_ord(v.varenr), _ord(v.dessin)) for r in raekker)
+                if findes == slettet and not afkortet:
+                    raise RobotFejl(f"{v.navn}: DDD svarede '{svar}', men varen {'findes stadig' if findes else 'er væk'}. Robotten stopper.")
+                resultat(v, "slettet" if slettet else "spaerret", svar)
 
         self.session([arbejde], lambda: True, 0)

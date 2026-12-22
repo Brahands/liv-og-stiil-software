@@ -1,0 +1,66 @@
+"""Siderne, hvor ejeren sletter varer uden transaktioner i DDD."""
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse, RedirectResponse
+
+from ..liv_og_stiil.brugere import kraev_rolle
+from ..web import besked, tjek_csrf, vis
+from .varesletning import JOB_TEKST, VARE_TEKST, VareSletning
+from .webshop_oprydning import OprydningFejl
+from .webshop_web import levnavne
+
+STI = "/butiksdata/webshop-oprydning/slet-varer"
+router = APIRouter(prefix=STI, dependencies=[Depends(kraev_rolle("ejer")), Depends(tjek_csrf)])
+
+
+def vs(request: Request) -> VareSletning:
+    return request.app.state.varesletning
+
+
+def _job(request: Request, jid: int) -> dict:
+    j = vs(request).job(jid)
+    if not j:
+        raise HTTPException(404, "Jobbet findes ikke.")
+    return j
+
+
+@router.get("")
+def liste(request: Request, lev: str = ""):
+    s, navne = vs(request), levnavne(request)
+    alle = s.varer()
+    antal: dict[int, int] = {}
+    for v in alle:
+        v["levnavn"] = navne.get(v["levnr"], f"Leverandør {v['levnr']}")
+        antal[v["levnr"]] = antal.get(v["levnr"], 0) + 1
+    leverandoerer = sorted(((nr, navne.get(nr, f"Leverandør {nr}"), n) for nr, n in antal.items()), key=lambda x: x[1].lower())
+    varer = sorted((v for v in alle if not lev or str(v["levnr"]) == lev), key=lambda v: v["levnavn"].lower())
+    return vis(request, "butiksdata/wo_slet.html", varer=varer, ialt=len(alle), leverandoerer=leverandoerer, lev=lev, loft=s.loft(),
+               koerer=s.o.koerer, aktiv=s.o.aktiv(), sletter=s.aktiv(), jobs=s.jobs(), navne=navne, job_tekst=JOB_TEKST, vare_tekst=VARE_TEKST)
+
+
+@router.post("")
+async def slet(request: Request):
+    form = await request.form()
+    antal = str(form.get("antal", ""))
+    try:
+        jid = vs(request).slet([str(x) for x in form.getlist("vare")], int(antal) if antal.isdigit() else -1, request.state.bruger["navn"])
+    except OprydningFejl as e:
+        besked(request, str(e), "fejl")
+        return RedirectResponse(STI, 303)
+    return RedirectResponse(f"{STI}/{jid}", 303)
+
+
+@router.get("/{jid}")
+def job(request: Request, jid: int):
+    return vis(request, "butiksdata/wo_slet_job.html", j=_job(request, jid), navne=levnavne(request), job_tekst=JOB_TEKST,
+               vare_tekst=VARE_TEKST)
+
+
+@router.get("/{jid}/kopi/{vid}")
+def kopi(request: Request, jid: int, vid: int):
+    _job(request, jid)
+    fil = vs(request).kopifil(jid, vid)
+    if not fil.is_file():
+        raise HTTPException(404, "Der er ingen kopi af den vare.")
+    return FileResponse(fil, media_type="application/json", filename=fil.name)
