@@ -10,8 +10,32 @@ from .varesletning import JOB_TEKST, VARE_TEKST, VareSletning
 from .webshop_oprydning import OprydningFejl
 from .webshop_web import levnavne
 
-STI = "/butiksdata/webshop-oprydning/slet-varer"
+OPRYDNING = "/butiksdata/oprydning"
+STI = OPRYDNING + "/produkter"
 router = APIRouter(prefix=STI, dependencies=[Depends(kraev_rolle("ejer")), Depends(tjek_csrf)])
+
+
+forside = APIRouter(dependencies=[Depends(kraev_rolle("ejer"))])
+
+
+@forside.get(OPRYDNING)
+def valg(request: Request):
+    """De to slags oprydning: webshop-flueben, der kan sættes igen, og produkter, der slettes for altid."""
+    n = len(vs(request).varer())
+    return vis(request, "omraade_forside.html", omraade={"noegle": "butiksdata", "navn": "Oprydning i DDD", "undersider": [
+        {"navn": "Oprydning i webshop", "href": OPRYDNING + "/webshop",
+         "tekst": "Fjern webshop-fluebenene, så varen ikke længere sendes til webshoppen. Varen bliver i DDD, og du kan fortryde."},
+        {"navn": "Sletning af produkter i DDD", "href": STI,
+         "tekst": "Slet varer, der aldrig er købt, solgt eller lagerført. De forsvinder for altid. "
+                  + (f"{n} {'vare' if n == 1 else 'varer'} kan slettes." if n else "Der er ingen lige nu.")}]})
+
+
+@forside.get("/butiksdata/webshop-oprydning")
+@forside.get("/butiksdata/webshop-oprydning/{rest:path}")
+def gammel_adresse(rest: str = ""):
+    """Siden hed Webshop-oprydning indtil 22-12-2026. Gamle links virker stadig."""
+    ny = STI + rest.removeprefix("slet-varer") if rest.startswith("slet-varer") else f"{OPRYDNING}/webshop/{rest}".rstrip("/")
+    return RedirectResponse(ny, 307)
 
 
 def vs(request: Request) -> VareSletning:

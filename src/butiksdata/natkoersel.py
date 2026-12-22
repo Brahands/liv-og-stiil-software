@@ -6,7 +6,7 @@
        udsolgte varer, der stadig vises i webshoppen: købs- og salgsdatoer
        varer, der er klar til oprydning: webshop-flueben og EAN
        de øvrige udsolgte varer: datoer
-Fluebenene bliver aldrig ændret herfra. Det kræver altid en godkendt kørsel på siden Webshop-oprydning.
+Fluebenene bliver aldrig ændret herfra. Det kræver altid en godkendt kørsel på siden Oprydning i webshop.
 Kører kun, når DDD-robotten er slået til, og aldrig i testmiljøet eller mens et DDD-login mangler.
 """
 from __future__ import annotations

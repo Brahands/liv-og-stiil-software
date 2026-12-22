@@ -173,7 +173,7 @@ def test_siderne(tmp_path, monkeypatch):
     katalog(app.state.produkter)
     app.state.brugere.opret("ansat", "Ansat", "personale", "hemmeligt-kodeord")
     app.state.brugere.opret("brian", "Brian", "ejer", "hemmeligt-kodeord")
-    sti = "/butiksdata/webshop-oprydning"
+    sti = "/butiksdata/oprydning/webshop"
 
     def csrf(r):
         return re.search(r'name="csrf" value="([^"]+)"', r.text).group(1)

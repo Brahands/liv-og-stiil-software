@@ -156,6 +156,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.include_router(kunde.router)
     app.include_router(finans_web.router)
     app.include_router(varemodtagelse_web.router)  # før /butiksdata, så stierne ikke blandes
+    app.include_router(varesletning_web.forside)
     app.include_router(varesletning_web.router)
     app.include_router(webshop_web.router)
     app.include_router(produkter_web.router)

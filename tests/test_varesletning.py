@@ -125,7 +125,7 @@ def test_siderne(tmp_path, monkeypatch):
     app.state.produkter.indlaes(liste())
     for navn, rolle in (("ansat", "personale"), ("brian", "ejer")):
         app.state.brugere.opret(navn, navn, rolle, "hemmeligt-kodeord")
-    sti = "/butiksdata/webshop-oprydning/slet-varer"
+    sti = "/butiksdata/oprydning/produkter"
 
     def csrf(r):
         return re.search(r'name="csrf" value="([^"]+)"', r.text).group(1)
@@ -134,9 +134,13 @@ def test_siderne(tmp_path, monkeypatch):
             c.post("/login", data={"csrf": csrf(c.get("/login")), "brugernavn": navn, "kodeord": "hemmeligt-kodeord", "videre": "/"})
             r = c.get(sti)
             if navn == "ansat":
+                assert c.get("/butiksdata/oprydning").status_code == 403
                 assert r.status_code == 403 and c.post(sti).status_code in (400, 403)
                 continue
-            assert "8 varer er oprettet i DDD" in c.get("/butiksdata/webshop-oprydning").text
+            forside = c.get("/butiksdata/oprydning").text
+            assert "8 varer kan slettes" in forside and "Oprydning i webshop" in forside and "Oprydning i DDD" in c.get("/butiksdata").text
+            for gammel, ny in (("", "/webshop"), ("/leverandoer/4?lager=alle", "/webshop/leverandoer/4"), ("/slet-varer", "/produkter")):
+                assert c.get("/butiksdata/webshop-oprydning" + gammel).url.path == "/butiksdata/oprydning" + ny
             assert "tom 7" in r.text and "Bubetti (8)" in r.text and "kun vælge 1 vare" in r.text
             noegle = re.search(r'name="vare" value="(t\d+)"', r.text).group(1)
             assert c.post(sti, data={"vare": noegle, "antal": "1"}).status_code == 400  # uden csrf
@@ -178,3 +182,10 @@ def test_robot_stopper_sletning_hvis_varen_stadig_er_der(ddd):  # noqa: F811
     sider.varer[0]["datoer"] = sider.varer[1]["datoer"] = ["-"] * 4
     with pytest.raises(RobotFejl, match="findes stadig"):
         _koer(robot, [KatalogVare(4, 219, "1000", "sko 0"), KatalogVare(4, 219, "1001", "sko 1")])
+
+
+def test_tilbage_gaar_et_skridt_op():
+    from src.omraader import tilbage
+    o = "/butiksdata/oprydning"
+    assert [tilbage(o + s) for s in ("/webshop/koersel/3", "/webshop", "/produkter/2", "/produkter", "")] == [
+        o + "/webshop", o, o + "/produkter", o, "/butiksdata"]

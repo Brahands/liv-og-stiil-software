@@ -1,5 +1,5 @@
 {# Fælles for siderne i webshop-oprydning. #}
-{% macro igang(aktiv, koerer) %}{% if aktiv %}<div class="besked advarsel jobigang"><span class="snurre" aria-hidden="true"></span><p><b>Jobbet er i gang</b> på {{ aktiv.levnavn }}. Vent, til det er færdigt, før du starter et nyt.</p><a class="knap" href="/butiksdata/webshop-oprydning/koersel/{{ aktiv.id }}">Følg jobbet</a></div>
+{% macro igang(aktiv, koerer) %}{% if aktiv %}<div class="besked advarsel jobigang"><span class="snurre" aria-hidden="true"></span><p><b>Jobbet er i gang</b> på {{ aktiv.levnavn }}. Vent, til det er færdigt, før du starter et nyt.</p><a class="knap" href="/butiksdata/oprydning/webshop/koersel/{{ aktiv.id }}">Følg jobbet</a></div>
 {% elif koerer %}<div class="besked advarsel jobigang"><span class="snurre" aria-hidden="true"></span><p><b>Robotten arbejder i DDD lige nu.</b> Du kan starte et job, når den er færdig.</p><a class="knap sekundaer" href="">Opdatér siden</a></div>{% endif %}{% endmacro %}
 {# Knappen, der lægger ét produkt eller hele jobbet tilbage. Åbner tilbage_dialog. #}
 {% macro tilbage_knap(kid, navn, koerer, vare="", tekst="Læg tilbage") %}<button type="button" class="{{ 'lille-knap' if vare else '' }}" data-spoerg="tilbage" data-kid="{{ kid }}" data-vare="{{ vare }}" data-tekst="{{ navn }}" {{ 'disabled' if koerer }}>{{ tekst }}</button>{% endmacro %}
@@ -8,7 +8,7 @@
 <div class="knaprække"><button>Ja, læg tilbage</button><button type="button" class="sekundaer" data-luk autofocus>Nej, gå tilbage</button></div></form></dialog>
 <script>document.querySelectorAll('[data-spoerg=tilbage]').forEach(k => k.addEventListener('click', () => {
   const d = document.getElementById('tilbage');
-  d.querySelector('form').action = `/butiksdata/webshop-oprydning/koersel/${k.dataset.kid}/fortryd`;
+  d.querySelector('form').action = `/butiksdata/oprydning/webshop/koersel/${k.dataset.kid}/fortryd`;
   d.querySelector('[name=vare]').value = k.dataset.vare;
   document.getElementById('tilbage-navn').textContent = k.dataset.tekst;
 }));</script>{% endmacro %}
@@ -21,7 +21,7 @@
 {% if k.kan_tilbage and v.status in ('fjernet', 'i_gang') %}{{ tilbage_knap(k.id, v.varenr ~ ' ' ~ v.dessin, koerer, v.id) }}{% endif %}</div>{% endfor %}{% endmacro %}
 {# Varerne i et job, der sletter helt i DDD. #}
 {% macro sletvarer(j, navne, vare_tekst) %}{% for v in j.varer %}<div class="jobvare"><span class="varetekst"><b>{{ v.dessin or v.varenr }}</b><span class="lille">{{ v.varenr }} · {{ navne.get(v.levnr, 'Leverandør ' ~ v.levnr) }}</span>{% if v.svar %}<span class="lille">{{ v.svar }}</span>{% endif %}</span>
-<span class="maerke {{ 'afventer' if v.status == 'i_gang' }}">{{ vare_tekst[v.status] }}</span>{% if v.kopi %}<a class="knap sekundaer lille-knap" href="/butiksdata/webshop-oprydning/slet-varer/{{ j.id }}/kopi/{{ v.id }}">Hent kopi</a>{% endif %}</div>{% endfor %}{% endmacro %}
+<span class="maerke {{ 'afventer' if v.status == 'i_gang' }}">{{ vare_tekst[v.status] }}</span>{% if v.kopi %}<a class="knap sekundaer lille-knap" href="/butiksdata/oprydning/produkter/{{ j.id }}/kopi/{{ v.id }}">Hent kopi</a>{% endif %}</div>{% endfor %}{% endmacro %}
 {# Et sikkerhedsspørgsmål. Knappen, der åbner det, har data-spoerg="id". Ja-knappen kan kun trykkes én gang. #}
 {% macro spoerg_script() %}<script>(() => {
   document.querySelectorAll('[data-spoerg]').forEach(k => k.addEventListener('click', () => document.getElementById(k.dataset.spoerg).showModal()));

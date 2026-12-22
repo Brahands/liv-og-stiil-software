@@ -1,6 +1,6 @@
-{% extends "base.html" %}{% from "butiksdata/_wo.html" import spoerg_script, tilbage_knap, tilbage_dialog, jobvarer %}{% block titel %}Job {{ k.id }} · Webshop-oprydning{% endblock %}
+{% extends "base.html" %}{% from "butiksdata/_wo.html" import spoerg_script, tilbage_knap, tilbage_dialog, jobvarer %}{% block titel %}Job {{ k.id }} · Oprydning i webshop{% endblock %}
 {% block indhold %}
-{% set sti = '/butiksdata/webshop-oprydning/koersel/' ~ k.id %}{% set n = k.varer|length %}{% set ting = '1 vare' if n == 1 else n ~ ' varer' %}{% set i_gang = k.status in ('laeser', 'koerer', 'fortryder') %}
+{% set sti = '/butiksdata/oprydning/webshop/koersel/' ~ k.id %}{% set n = k.varer|length %}{% set ting = '1 vare' if n == 1 else n ~ ' varer' %}{% set i_gang = k.status in ('laeser', 'koerer', 'fortryder') %}
 <div class="kort"><h1>{{ k.levnavn }}, job {{ k.id }}</h1>
 {% if i_gang %}<div class="besked advarsel jobigang"><span class="snurre" aria-hidden="true"></span><p role="status"><b>Jobbet er påbegyndt. Du skal ikke trykke igen.</b><br>
 {% if k.status == 'laeser' %}Robotten læser {{ ting }} i DDD og gemmer en kopi.{{ ' Bagefter fjerner den fluebenene.' if k.godkendt else ' Den ændrer intet.' }}{% elif k.status == 'koerer' %}Kopien er gemt. Robotten fjerner webshop-fluebenene: {{ faerdige }} af {{ n }} er færdige.{% else %}Robotten sætter fluebenene tilbage: {{ faerdige }} færdige.{% endif %} Siden opdaterer sig selv.</p></div>
@@ -18,7 +18,7 @@
 </div>
 <div class="kort"><h2>Varer i jobbet</h2>
 {{ jobvarer(k, billeder, vare_tekst, koerer) }}
-<div class="knaprække">{% if k.status not in ('laeser', 'fejl') %}<a class="knap sekundaer" href="{{ sti }}/kopi">Hent kopien som fil</a>{% endif %}<a class="knap sekundaer" href="/butiksdata/webshop-oprydning/leverandoer/{{ k.levnr }}">Tilbage til {{ k.levnavn }}</a></div></div>
+<div class="knaprække">{% if k.status not in ('laeser', 'fejl') %}<a class="knap sekundaer" href="{{ sti }}/kopi">Hent kopien som fil</a>{% endif %}<a class="knap sekundaer" href="/butiksdata/oprydning/webshop/leverandoer/{{ k.levnr }}">Tilbage til {{ k.levnavn }}</a></div></div>
 {% if tjek or kan_tjekkes %}<div class="kort"><h2>Sådan står varen i SUMOshop</h2>
 <p>Her kan du se, om varen stadig ligger i SUMOshop med tekst og billede. Vi kigger kun og ændrer intet. SUMOshop henter ændringer fra DDD med forsinkelse, så tjek igen dagen efter.</p>
 {% if kan_tjekkes %}<form method="post" action="{{ sti }}/tjek"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Tjek i SUMOshop nu</button></form>{% endif %}
