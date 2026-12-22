@@ -9,7 +9,7 @@
 <div class="knaprække">{% for l in links %}<a class="knap sekundaer" href="{{ l.adresse }}" target="_blank" rel="noopener noreferrer" title="{% for m in l.varer %}{{ m.varenr }} {{ m.dessin }}{{ ', ' if not loop.last }}{% endfor %}">Åbn {{ loop.index }}. del ({{ l.varer|length }} {{ 'vare' if l.varer|length == 1 else 'varer' }})</a>{% endfor %}</div>{% endif %}
 {% if mangler %}<div class="billedfelt zipfelt" id="zip" tabindex="0" role="button"><b>Træk ZIP-filen hertil</b><span>eller klik for at vælge</span><span class="lille" id="zipstatus" aria-live="polite"></span></div>
 <input type="file" id="zipfil" accept=".zip,application/zip" hidden>{% endif %}
-<p><a class="knap sekundaer" href="/webshop/uden-billeder{% if lev %}?lev={{ lev }}{% endif %}">Tilbage til Produkter uden billeder</a></p></div>
+<p><a class="knap sekundaer" href="/webshop/uden-billeder{% if lev %}?lev={{ lev }}{% endif %}">Tilbage til Find billeder</a></p></div>
 {% if forslag %}<form method="post" action="/butiksdata/produkter/billedbank/gem" id="valgform"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="lev" value="{{ lev }}">
 {% for f in forslag %}<div class="kort"><h2>{{ f.dessin or f.varenr }}</h2><p class="lille">{{ f.levnavn }} · {{ f.varenr }}</p>
 {% for v in f.valg %}<fieldset class="farvevalg"><legend>Hvilket billede er <b>{{ v.farve or 'varen' }}</b>?{% if v.foreslaaet %} <span class="lille">Appen har foreslået et ud fra farvekoden. Se efter, om det passer.</span>{% endif %}</legend>

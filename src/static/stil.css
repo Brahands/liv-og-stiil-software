@@ -208,6 +208,17 @@ table.rapport td:nth-child(2){min-width:12rem}
 .valgbillede input:focus-visible+*{outline:3px solid var(--taupe);outline-offset:1px}
 .gemlinje{position:sticky;bottom:0;z-index:4}
 .billedadvarsel{color:#8A3B12}
+/* Det, der mangler på en vare. Mørkere end --brun-hover, så det kan læses i lille skrift */
+.varsel{display:block;font-size:.9rem;font-weight:600;color:#6B4A2F}
+.forloeb{display:flex;gap:.6rem;flex-wrap:wrap;margin:0 0 1.2rem;padding:0;list-style:none}
+.forloeb li{flex:1 1 12rem}
+.forloeb a{display:block;height:100%;padding:.8rem 1.1rem;border:1px solid var(--linje);border-radius:var(--runding);background:var(--flade);text-decoration:none;color:inherit}
+.forloeb a:hover,.forloeb a:focus-visible{border-color:var(--brun)}
+.forloeb a[aria-current]{background:var(--sandbeige);border-color:var(--brun)}
+.forloeb b,.forloeb span{display:block}
+.klarlinje{display:flex;gap:1.1rem;align-items:center;flex-wrap:wrap;padding:.9rem 0;border-bottom:1px solid var(--linje)}
+.klarlinje img{width:72px;height:90px;object-fit:contain;background:#fff;border-radius:6px}
+.klarlinje .varetekst{flex:1 1 14rem}
 .varetekst{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.4}
 .varemaerker{display:flex;flex-direction:column;gap:.3rem;align-items:flex-end}
 .varepris{min-width:6.5rem;display:flex;flex-direction:column;text-align:right}

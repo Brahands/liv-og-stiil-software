@@ -1,8 +1,9 @@
-{% extends "base.html" %}{% from "butiksdata/_varelinje.html" import varelinje, opslag_dialog, billedskript %}{% from "webshop/_faelles.html" import billedfiltre %}{% block titel %}Produkter uden billeder · Webshop{% endblock %}
+{% extends "base.html" %}{% from "butiksdata/_varelinje.html" import varelinje, opslag_dialog, billedskript %}{% from "webshop/_faelles.html" import billedfiltre, trin %}{% block titel %}Find billeder · Webshop{% endblock %}
 {% block indhold %}
+{{ trin(forloeb, '/webshop/uden-billeder') }}
 <div class="kort"><div class="knaprække"><a class="knap sekundaer lille-knap" href="/webshop/uden-billeder?lager={{ lager|urlencode }}&amp;vises={{ vises }}">Vælg en anden leverandør</a></div>
-<h1>{{ levnavn or 'Alle leverandører' }}</h1>
-<p><b>{{ varer|length }}</b> {{ 'vare' if varer|length == 1 else 'varer' }} mangler billede i SUMOshop.</p>
+<h1>Find billeder: {{ levnavn or 'alle leverandører' }}</h1>
+<p><b>{{ varer|length }}</b> {{ 'vare' if varer|length == 1 else 'varer' }} <b class="varsel" style="display:inline">mangler billede i SUMOshop</b>.</p>
 <form method="get" class="gitter"><input type="hidden" name="lev" value="{{ lev }}">{{ billedfiltre(lager, vises) }}<div style="align-self:end"><button>Vis</button></div></form></div>
 {% if levnavn %}<div class="kort"><h2>Her henter du billeder til {{ levnavn }}</h2>
 {% if steder %}<div class="knaprække">{% for s in steder %}<a class="knap" href="{{ s.forside }}" target="_blank" rel="noopener noreferrer">Åbn {{ s.navn }}</a>{% endfor %}

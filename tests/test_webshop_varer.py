@@ -58,12 +58,30 @@ def navne(varer):
 
 def test_uden_billeder(w):
     assert navne(w.uden_billeder()) == ["C", "A"]  # HVID er udsolgt, D har billede
-    assert w.uden_billeder()[1]["note"] == "Mangler billede i SUMOshop: SORT, HVID"
+    assert w.uden_billeder()[1]["varsler"] == ["Mangler billede i SUMOshop: SORT, HVID"] and not w.klar()
     assert navne(w.uden_billeder(lager="alle")) == ["C", "B", "A"]
     assert navne(w.uden_billeder(lager="alle", vises="nej")) == ["B"] and navne(w.uden_billeder(2)) == ["C"]
     a = w.uden_billeder(1)[0]
     w.egne.gem(a["id"], "SORT", billede())
-    assert w.uden_billeder(1)[0]["note"] == "Mangler billede i SUMOshop: SORT (klar i appen), HVID"
+    # SORT er fundet og venter på SUMOshop. Den udsolgte HVID mangler stadig
+    assert w.uden_billeder(1) == [] and navne(w.uden_billeder(1, lager="alle")) == ["B", "A"]
+    assert w.uden_billeder(1, lager="alle")[1]["varsler"] == ["Mangler billede i SUMOshop: HVID", "Billedet er fundet og skal lægges i SUMOshop: SORT"]
+    k, = w.klar()
+    assert (k["sumo_id"], k["farve"], k["antal"], k["vises"], len(k["billeder"])) == (100, "SORT", 1, True, 1)
+    assert not w.b.tjek(100) and w.klar()
+    assert 100 not in w.b.mangler(9)
+    w.b.sumo.billede = lambda sid: billede()
+    assert w.b.tjek(100) and not w.klar() and w.b.fil(100).is_file()
+
+
+def test_skjult_vare_med_fundet_billede_tjekkes_hver_dag(w, monkeypatch):
+    monkeypatch.setattr(UR, lambda: datetime(2026, 12, 23, 6, tzinfo=timezone.utc))
+    with w.db.forbindelse() as c:
+        c.execute("UPDATE sumo_vare SET tjekket='2026-12-21T06:00:00'")
+    assert 102 not in w.b.mangler(9)  # skjult: kun hver uge
+    b = next(v for v in w.uden_billeder(lager="alle") if v["varenr"] == "B")
+    w.egne.gem(b["id"], "SORT", billede())
+    assert 102 in w.b.mangler(9)
 
 
 def test_nye_efter_dato(w):
@@ -112,7 +130,7 @@ def test_siderne_i_browseren(side, monkeypatch):  # noqa: F811
     monkeypatch.setattr("src.webshop.web.nu", lambda: fast)
     s.goto("/")
     s.get_by_text("Webshop", exact=True).first.click()
-    s.get_by_text("Nye produkter").first.click()
+    s.get_by_role("link", name="Varer efter dato").first.click()
     s.get_by_text("Sidste 7 dage").click()
     assert s.locator(".varelinje").count() == 3 and "Oprettet 20-12-2026" in s.inner_text("main")
     if skaerm := os.environ.get("SKAERM"):
@@ -152,6 +170,22 @@ def test_siderne_i_browseren(side, monkeypatch):  # noqa: F811
     assert s.locator(".varelinje").count() == 2
     s.locator(".varelinje summary").first.click()
     s.locator(".billedfelt").first.wait_for()
+    # Et billede lagt på en vare flytter den videre til trin 3
+    app.state.egne_billeder.gem(app.state.produkter.liste(2)[0]["id"], "BRUN", billede())
+    s.goto("/webshop/klar")
+    assert "Mangler billede i SUMOshop" in s.inner_text(".klarlinje") and s.locator(".forloeb a[aria-current]").inner_text().endswith("1 venter på SUMOshop")
+    if skaerm:
+        s.screenshot(path=skaerm.replace(".png", "-klar.png"), full_page=True)
+        s.goto("/webshop")
+        s.screenshot(path=skaerm.replace(".png", "-forside.png"), full_page=True)
+        s.goto("/webshop/uden-billeder?lev=alle&lager=alle")
+        s.screenshot(path=skaerm.replace(".png", "-varsel.png"), full_page=True)
+        s.goto("/webshop/klar")
+    s.get_by_role("button", name="Tjek igen").click()
+    s.get_by_text("Billedet er ikke i webshoppen endnu").wait_for()
+    b.sumo.billede = lambda sid: billede()
+    s.get_by_role("button", name="Tjek igen").click()
+    s.get_by_text("Der er ingen billeder, der venter").wait_for()
     s.goto("/webshop/uden-billeder")
     s.get_by_role("button", name="Læs varerne nu").click()
     s.get_by_text("Varerne læses i SUMOshop").wait_for()
@@ -193,7 +227,7 @@ def test_vedligehold_i_browseren(side, monkeypatch, med_tekster):  # noqa: F811
     else:  # som om tekstmodulet ikke fandtes
         app.state.produkttekster = None
     s.goto("/webshop")
-    s.get_by_text("Vedligehold", exact=True).last.click()
+    s.get_by_role("link", name="1. Nye varer (3)").click()
     assert "Der er kommet 1 nyt produkt siden i går. 2 fra tidligere er ikke gjort færdige. 3 mangler billede" in " ".join(s.inner_text("main").split())
     s.locator(".varelinje summary").first.click()
     s.locator(".billedfelt").first.wait_for()

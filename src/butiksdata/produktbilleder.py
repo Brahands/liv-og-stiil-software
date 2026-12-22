@@ -115,7 +115,8 @@ class Produktbilleder:
         with self.db.forbindelse() as c:
             return [r[0] for r in c.execute(
                 "SELECT s.id FROM sumo_vare s JOIN sumo_variant k ON k.sumo_id=s.id JOIN variant v ON v.edbnr=k.edbnr "
-                "WHERE s.billede=0 AND (s.tjekket IS NULL OR s.tjekket < CASE WHEN s.aktiv THEN ? ELSE ? END) "
+                "WHERE s.billede=0 AND (s.tjekket IS NULL OR s.tjekket < CASE WHEN s.aktiv OR EXISTS (SELECT 1 FROM "
+                "eget_billede_variant b WHERE b.edbnr=v.edbnr) THEN ? ELSE ? END) "
                 "GROUP BY s.id ORDER BY MAX(v.antal)>0 DESC, s.aktiv DESC, s.id DESC LIMIT ?",
                 (iso(nu() - timedelta(hours=20)), iso(nu() - timedelta(days=7)), antal))]
 
@@ -124,11 +125,7 @@ class Produktbilleder:
         nye = uden = fejl = 0
         for sid in self.mangler(antal):
             try:
-                data = self.sumo.billede(sid)
-                if data:
-                    ud = io.BytesIO()
-                    Image.open(io.BytesIO(data)).convert("RGB").save(ud, "JPEG", quality=88)
-                    self.fil(sid).write_bytes(ud.getvalue())
+                data = self._hent_et(sid)
                 fejl = 0
             except (SumoFejl, UnidentifiedImageError, OSError) as e:
                 log.warning("Billede til SUMOshop-vare %s: %s", sid, e)
@@ -136,6 +133,27 @@ class Produktbilleder:
                 if fejl >= 5:
                     raise SumoFejl("Fem billeder i træk kunne ikke hentes.") from e
             nye, uden = nye + bool(data), uden + (not data)
-            with self.db.forbindelse() as c:
-                c.execute("UPDATE sumo_vare SET billede=?, tjekket=? WHERE id=?", (int(bool(data)), nu_iso(), sid))
+            self._tjekket(sid, data)
         return nye, uden
+
+    def _hent_et(self, sid: int) -> bool:
+        data = self.sumo.billede(sid)
+        if data:
+            ud = io.BytesIO()
+            Image.open(io.BytesIO(data)).convert("RGB").save(ud, "JPEG", quality=88)
+            self.mappe.mkdir(parents=True, exist_ok=True)
+            self.fil(sid).write_bytes(ud.getvalue())
+        return bool(data)
+
+    def _tjekket(self, sid: int, fundet: bool | None) -> None:
+        with self.db.forbindelse() as c:
+            c.execute("UPDATE sumo_vare SET billede=?, tjekket=? WHERE id=?", (int(bool(fundet)), nu_iso(), sid))
+
+    def tjek(self, sid: int) -> bool:
+        """Ser efter på varens side i webshoppen med det samme. True, hvis den har fået et billede."""
+        try:
+            fundet = self._hent_et(sid)
+        except (UnidentifiedImageError, OSError) as e:
+            raise SumoFejl("Billedet i webshoppen kunne ikke læses.") from e
+        self._tjekket(sid, fundet)
+        return fundet

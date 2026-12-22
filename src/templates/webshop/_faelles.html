@@ -1,4 +1,5 @@
 {% macro leverandoervalg(leverandoerer, lev) %}<div><label for="lev">Leverandør</label><select id="lev" name="lev"><option value="">Alle</option>{% for nr, navn in leverandoerer %}<option value="{{ nr }}" {{ 'selected' if lev == nr|string }}>{{ navn }}</option>{% endfor %}</select></div>{% endmacro %}
+{% macro trin(forloeb, her) %}<ol class="forloeb">{% for t in forloeb %}<li><a href="{{ t.href }}" {{ 'aria-current=step' if t.href == her }}><b>{{ t.navn }}</b><span class="lille">{{ t.antal }} {{ t.tekst }}</span></a></li>{% endfor %}</ol>{% endmacro %}
 {% macro laes_igen(csrf, side, henter, hentebesked) %}<div class="kort"><h2>Læs SUMOshop igen</h2>
 <p>Appen læser alle varer i SUMOshop hver morgen efter kl. 5. Den ændrer ikke noget derovre.</p>
 <form method="post" action="/webshop/laes"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="side" value="{{ side }}"><button class="sekundaer" {{ 'disabled' if henter }}>{{ 'Læser ...' if henter else 'Læs varerne nu' }}</button></form>

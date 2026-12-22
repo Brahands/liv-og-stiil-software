@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "butiksdata/_varelinje.html" import varelinje, opslag_dialog, billedskript %}{% from "webshop/_faelles.html" import laes_igen %}{% block titel %}Vedligehold · Webshop{% endblock %}
+{% extends "base.html" %}{% from "butiksdata/_varelinje.html" import varelinje, opslag_dialog, billedskript %}{% from "webshop/_faelles.html" import laes_igen, trin %}{% block titel %}Nye varer · Webshop{% endblock %}
 {% macro linjer(varer) %}{% for v in varer[:maks] %}
 {% call varelinje(v, navne.get(v.levnr, 'Leverandør ' ~ v.levnr), web_tekst, note='Ny ' ~ ('ca. ' if v.anslaaet) ~ (v.oprettet|dkdato) ~ ('. ' ~ v.note if v.note)) %}
 {% for i, farve in v.sumo_varer %}<section class="farvefelt"><p><b>{{ farve }}</b> <span class="lille">nr. {{ i }} i SUMOshop</span> <a class="knap sekundaer lille-knap" href="https://www.livogstiil.dk/backadmin/commodities/edit/{{ i }}" target="_blank" rel="noopener noreferrer">Åbn varekortet i SUMOshop</a></p>
@@ -7,12 +7,13 @@
 {% endcall %}{% endfor %}
 {% if varer|length > maks %}<p class="lille">Viser de første {{ maks }}. Resten kommer frem, når du gør varer færdige.</p>{% endif %}{% endmacro %}
 {% block indhold %}
-<div class="kort"><h1>Vedligehold webshop</h1>
+{{ trin(forloeb, '/webshop/vedligehold') }}
+<div class="kort"><h1>1. Nye varer</h1>
 <p>{% if nye %}Der er kommet <b>{{ nye|length }} {{ 'nyt produkt' if nye|length == 1 else 'nye produkter' }}</b> siden i går.{% else %}Der er ikke kommet nye produkter siden i går.{% endif %}
 {% if aeldre %} <b>{{ aeldre|length }}</b> fra tidligere er ikke gjort færdige.{% endif %}
 {% set uden = (nye + aeldre)|selectattr('uden_billede')|list|length %}{% if uden %} <b>{{ uden }}</b> mangler billede i SUMOshop.{% endif %}</p>
 <p class="lille">Fold en vare ud, læg det på, der mangler, og tryk "Varen er færdig". Varen bliver stående her, indtil du gør det. Knappen ændrer ikke noget i SUMOshop eller DDD.</p>
-{% if uden_flueben %}<p class="lille">{{ uden_flueben }} {{ 'ny vare har' if uden_flueben == 1 else 'nye varer har' }} ikke flueben i webshop i DDD og er ikke med her. Du finder {{ 'den' if uden_flueben == 1 else 'dem' }} under <a href="/webshop/nye">Nye produkter</a>.</p>{% endif %}</div>
+{% if uden_flueben %}<p class="lille">{{ uden_flueben }} {{ 'ny vare har' if uden_flueben == 1 else 'nye varer har' }} ikke flueben i webshop i DDD og er ikke med her. Du finder {{ 'den' if uden_flueben == 1 else 'dem' }} under <a href="/webshop/nye">Varer efter dato</a>.</p>{% endif %}</div>
 {% if nye %}<div class="kort vareliste"><h2>Nye siden i går</h2>{{ linjer(nye) }}</div>{% endif %}
 {% if aeldre %}<div class="kort vareliste"><h2>Fra tidligere</h2>{{ linjer(aeldre) }}</div>{% endif %}
 {% if faerdige %}<details class="kort"><summary><b>Færdige varer</b></summary><div class="tabelboks"><table><tr><th>Vare</th><th>Leverandør</th><th>Færdig</th><th></th></tr>
