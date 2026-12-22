@@ -17,3 +17,4 @@ h2==4.4.1
 playwright==1.66.1
 anthropic==2.23.0
 openpyxl==3.1.5
+webauthn==3.1.0
