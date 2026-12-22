@@ -28,6 +28,7 @@ log = logging.getLogger(__name__)
 
 INTERVAL = timedelta(minutes=5)
 AABNER, LUKKER = klokken(9, 0), klokken(18, 30)
+NAT_FRA, NAT_TIL = klokken(22, 0), klokken(8, 45)
 PAUSE = timedelta(minutes=30)    # efter et afvist login, eller når Transaktioner ikke kommer frem
 MAX_AFVIST = 3                   # i træk på en dag; derefter venter dashboardet til i morgen
 PDF_SEKUNDER = 60
@@ -159,6 +160,11 @@ class Livesalg:
         if self.gem() is None or not self.ddd.robot_til or not self.robot.profil.is_dir():  # ingen profil: ikke sat op endnu
             return False
         return self.hent(nu)
+
+    def ledig(self, nu: datetime | None = None) -> bool:
+        """Om maskinen kan hjælpe med andet: butikken er lukket fra kl. 22 til 9 (Brian 22-12-2026). Slutter lidt før, så dagens tal ikke venter."""
+        t = (nu or datetime.now(DK)).time()
+        return (t >= NAT_FRA or t < NAT_TIL) and not self.ddd.ind.er_test and self.ddd.robot_til and self.robot.profil.is_dir()
 
     def hent(self, nu: datetime | None = None) -> bool:
         nu = nu or datetime.now(DK)

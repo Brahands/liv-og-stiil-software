@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 
-from src.butiksdata.produkter import Produkter, bevaegelser
+from src.butiksdata.produkter import Produkter, bevaegelser, nylig_handel
 from src.butiksdata.robot import RobotFejl
 from src.butiksdata.vareliste import ListeVare, ListeVariant, Vareliste
 from src.butiksdata.webshop_oprydning import ALLE, OprydningFejl, WebshopOprydning
@@ -30,6 +30,9 @@ def uden_pause(monkeypatch):
 
 
 # ---------- appens regler, uden browser ----------
+INGEN_RETTELSER = {"bevaegelser": {"Korrektion manuel": {"År til dato": ["0", "0,00"]}}}
+
+
 class FalskRobot:
     def __init__(self):
         self.ddd = {KatalogVare(4, 219, str(n), f"sko {n}"): Flueben(True, "tekst", False, [["SORT", "36", True],
@@ -39,7 +42,7 @@ class FalskRobot:
 
     def slaa_op(self, varer, modtag, fejl):
         for v in varer:
-            b = self.opslag.get(v, Bevaegelser(0, date(2019, 1, 1), date(2019, 1, 1), date(2019, 2, 1), date(2020, 1, 1)))
+            b = self.opslag.get(v, Bevaegelser(0, date(2019, 1, 1), date(2019, 1, 1), date(2019, 2, 1), date(2020, 1, 1), INGEN_RETTELSER))
             modtag(v, b) if b else fejl(v, "kunne ikke læses")
 
     def laes_flueben(self, varer, modtag, fejl=None, modtag_ean=None):
@@ -152,7 +155,7 @@ def test_kun_varer_uden_lager_og_handel_i_13_maaneder(w):
     tal = lambda a: {"bevaegelser": {"Korrektion manuel": {"År til dato": [a, "0,00"]}}}  # noqa: E731
     opslag = [Bevaegelser(1, gammel, gammel, gammel, gammel), Bevaegelser(0, gammel, gammel, gammel, nylig), Bevaegelser(0, gammel, nylig, None, None),
               Bevaegelser(0, None, None, None, None), Bevaegelser(0, gammel, gammel, gammel, gammel, tal("-1")), None,
-              Bevaegelser(0, gammel, gammel, gammel, gammel, tal("0")), Bevaegelser(0, gammel, gammel, gammel, nu().date() - timedelta(days=400))]
+              Bevaegelser(0, gammel, gammel, gammel, gammel, tal("0")), Bevaegelser(0, gammel, gammel, gammel, nu().date() - timedelta(days=400), tal(""))]
     ids = [next(v["id"] for v in w.varer(4) if v["varenr"] == str(n)) for n in range(8)]
     w.robot.opslag = {KatalogVare(4, 219, str(n), f"sko {n}"): b for n, b in enumerate(opslag)}
     kid = w.ryd_op(4, "Bubetti", ids, 8, "Brian")
@@ -163,6 +166,17 @@ def test_kun_varer_uden_lager_og_handel_i_13_maaneder(w):
     assert "1 på lager" in k["varer"][0]["note"] and "solgt" in k["varer"][1]["note"] and "købt hjem" in k["varer"][2]["note"]
     tilbage = {v["id"] for v in w.produkter.til_oprydning([4])}
     assert not tilbage & set(ids[:3]) and set(ids[3:6]) <= tilbage  # kendt handel kommer ikke på listen igen
+
+
+def test_reglen_gaelder_ogsaa_ved_godkendelse_af_en_gammel_proeve(w):
+    vare = w.varer(4)[0]
+    kid = w.proev(4, "Bubetti", [vare["id"]], "Brian")
+    vent(w)
+    w.robot.opslag = {KatalogVare(4, 219, vare["varenr"], vare["dessin"]): Bevaegelser(5, *[date(2019, 1, 1)] * 4, INGEN_RETTELSER)}
+    w.godkend(kid, 1, "Brian")
+    vent(w)
+    assert w.koersel(kid)["status"] == "fejl" and "5 på lager" in w.koersel(kid)["besked"] and all(f.i_webshop for f in w.robot.ddd.values())
+    assert nylig_handel(Bevaegelser(0, *[date(2019, 1, 1)] * 4)) and nylig_handel(Bevaegelser(0, *[date(2019, 1, 1)] * 4, {"bevaegelser": {"Køb": {}}}))
 
 
 def test_job_kan_stoppes_og_vare_paa_lager_igen_roeres_ikke(w):
@@ -212,6 +226,69 @@ def test_afvist_login_proeves_igen_midt_i_et_job(w, monkeypatch):
     kid = w.ryd_op(4, "Bubetti", ids[15:20], 5, "Brian")
     vent(w)
     assert w.koersel(kid)["status"] == "fejl" and len(kald) == 1 and "Intet er ændret" in w.koersel(kid)["besked"]
+
+
+def _to_robotter(w, monkeypatch):
+    """Begge robotter ser det samme DDD og er lidt langsomme, så de når at dele arbejdet."""
+    monkeypatch.setattr("src.butiksdata.webshop_oprydning.HJAELP_KIG", 0.01)
+    hjaelper, brugt = FalskRobot(), {"her": [], "hjaelper": []}
+    hjaelper.ddd = w.robot.ddd
+    for navn, robot in (("her", w.robot), ("hjaelper", hjaelper)):
+        def laes(varer, modtag, fejl=None, modtag_ean=None, navn=navn, laes=robot.laes_flueben):
+            time.sleep(0.05)
+            brugt[navn] += varer
+            laes(varer, modtag, fejl, modtag_ean)
+        robot.laes_flueben = laes
+    w.natrobot, w.natrobot_klar = hjaelper, lambda: True
+    return hjaelper, brugt
+
+
+def test_to_robotter_deler_jobbet_om_natten(w, monkeypatch):
+    laas_op(w)
+    hjaelper, brugt = _to_robotter(w, monkeypatch)
+    meldt = []
+    w.efter_session = lambda robot, fejl: meldt.append(robot)
+    foer = {v: f.som_dict() for v, f in w.robot.ddd.items()}
+    kid = w.ryd_op(4, "Bubetti", [v["id"] for v in w.varer(4)], 60, "Brian")
+    vent(w)
+    assert w.koersel(kid)["status"] == "faerdig" and not any(f.i_webshop for f in w.robot.ddd.values())
+    assert len(brugt["her"]) >= 10 and len(brugt["hjaelper"]) >= 10 and len(set(brugt["her"] + brugt["hjaelper"])) == 60
+    assert len(brugt["her"] + brugt["hjaelper"]) == 60 and hjaelper not in meldt
+    assert len(json.loads(w.kopifil(kid).read_text(encoding="utf-8"))["varer"]) == 60
+    w.fortryd(kid, "Brian")
+    vent(w)
+    assert {v: f.som_dict() for v, f in w.robot.ddd.items()} == foer
+    # Nattens læsning deles også
+    brugt["her"].clear(), brugt["hjaelper"].clear()
+    w.laes_status(w.varer(4)[:20])
+    vent(w)
+    assert (len(brugt["her"]), len(brugt["hjaelper"])) == (10, 10) and "20 varer" in w.status_besked
+
+
+def test_hjaelperens_fejl(w, monkeypatch):
+    from src.butiksdata.robot import LoginKraevet
+    monkeypatch.setattr("src.butiksdata.webshop_oprydning.LOGIN_PAUSE", 0.01)
+    laas_op(w)
+    hjaelper, brugt = _to_robotter(w, monkeypatch)
+
+    def afvis(*a, **k):
+        raise LoginKraevet("DDD afviste brugerloginet.")
+    laes, hjaelper.laes_flueben = hjaelper.laes_flueben, afvis
+    ids = [v["id"] for v in w.varer(4)]
+    kid = w.ryd_op(4, "Bubetti", ids[:30], 30, "Brian")
+    vent(w)
+    assert w.koersel(kid)["status"] == "faerdig" and len(brugt["her"]) == 30  # et afvist login standser ikke jobbet
+    # Men en afvigelse hos hjælperen standser begge
+    hjaelper.laes_flueben = laes
+
+    def afvigelse(opgaver, foer, efter):
+        foer(opgaver[0][0])
+        raise RobotFejl("DDD gemte ikke")
+    hjaelper.saet_flueben = afvigelse
+    kid = w.ryd_op(4, "Bubetti", ids[30:], 30, "Brian")
+    vent(w)
+    k = w.koersel(kid)
+    assert k["status"] == "stoppet" and "DDD gemte ikke" in k["besked"] and "1 vare er usikker" in k["besked"] and k["kan_tilbage"]
 
 
 def test_gammel_database_faar_leverandoer_paa_varerne(tmp_path, w):
