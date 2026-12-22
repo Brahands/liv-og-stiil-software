@@ -46,7 +46,7 @@ OMRAADER = [
         "start": "/loyalitet", "roller": ("ejer", "personale"), "stier": ("/loyalitet",),
         "menu": [("Kunder", "/loyalitet"), ("Gavekort", "/loyalitet/gavekort"),
                  ("Kundeaftener", "/loyalitet/kundeaftener"), ("QR-kode", "/loyalitet/qr"),
-                 ("Udbakke", "/loyalitet/udbakke"), ("Wallet", "/loyalitet/wallet")],
+                 ("Opsætning", "/loyalitet/opsaetning")],
     },
     {
         "noegle": "sociale-medier", "navn": "Sociale medier",
