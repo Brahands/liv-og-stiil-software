@@ -25,9 +25,9 @@ VIS_SIDE = 1000
 WEBSHOP_SIDE = 1160  # webshoppens billeder er 1160 x 1160
 
 
-# Mærker, Brian har peget på som DK Company. Flere kan skrives ind på siden Leverandørernes billedsider
+# Mærker, Brian har peget på som DK Company. De er sat op fra start. Resten sættes op under Webshop, Billedsteder
 DK_COMPANY = {"b.young", "kaffe", "pulz"}
-DK_ADRESSE = "https://assets.dkcompany.com/?styleCodes={varenr}"
+DK_STED = {"id": 0, "navn": "DK Company", "adresse": "https://assets.dkcompany.com/?styleCodes={varenr}", "note": ""}
 
 
 def kort_varenr(varenr: str) -> str:
@@ -115,35 +115,67 @@ class EgneBilleder:
         with self.db.forbindelse() as c:
             c.execute("UPDATE eget_billede SET orden=(SELECT MIN(orden)-1 FROM eget_billede) WHERE id=?", (bid,))
 
-    # ---------- leverandørens billedside ----------
-    def billedsider(self, navne: dict[int, str]) -> dict[int, str]:
-        """navne: leverandørernes navne. DK Companys mærker har billedbanken som adresse, til der skrives en anden."""
+    # ---------- leverandørens billedsteder ----------
+    def billedsteder(self, navne: dict[int, str]) -> dict[int, list[dict]]:
+        """Leverandørnr. -> steder (id, navn, adresse, note). DK Companys mærker har billedbanken, til man selv retter det."""
         with self.db.forbindelse() as c:
-            return {n: DK_ADRESSE for n, navn in navne.items() if navn.strip().lower() in DK_COMPANY} | dict(c.execute("SELECT levnr, adresse FROM billedside").fetchall())
+            valgt = {r[0] for r in c.execute("SELECT levnr FROM billedsted_valgt")}
+            raekker = c.execute("SELECT * FROM billedsted ORDER BY id").fetchall()
+        ud = {n: [dict(DK_STED)] for n, navn in navne.items() if n not in valgt and navn.strip().lower() in DK_COMPANY}
+        for r in raekker:
+            ud.setdefault(r["levnr"], []).append({k: r[k] for k in ("id", "navn", "adresse", "note")})
+        return ud
 
-    def gem_billedsider(self, adresser: dict[int, str]) -> None:
-        """Gemmer adresserne. En tom adresse fjerner leverandørens billedside."""
-        for a in adresser.values():
-            try:
-                d = urlsplit(a)
-                ok = not a or d.scheme in ("https", "http") and "." in (d.hostname or "") and "{" not in d.netloc
-            except ValueError:
-                ok = False
-            if not ok:
-                raise BilledFejl(f"{a[:80]} er ikke en adresse. Den skal begynde med https://")
+    def _ret_steder(self, c, levnr: int, levnavn: str) -> None:
+        """Første gang stederne rettes, bliver det forudfyldte sted til et almindeligt."""
+        if c.execute("INSERT OR IGNORE INTO billedsted_valgt VALUES (?)", (levnr,)).rowcount and levnavn.strip().lower() in DK_COMPANY:
+            c.execute("INSERT INTO billedsted (levnr, navn, adresse) VALUES (?,?,?)", (levnr, DK_STED["navn"], DK_STED["adresse"]))
+
+    def tilfoej_sted(self, levnr: int, levnavn: str, navn: str, adresse: str, note: str = "") -> bool:
+        """Gemmer et sted. Står et af leverandørens varenumre i adressen, bliver det skiftet ud med varens eget hver gang.
+        Returnerer, om adressen fører direkte til varen."""
+        adresse = adresse.strip()
+        if adresse and "://" not in adresse:
+            adresse = "https://" + adresse
+        try:
+            d = urlsplit(adresse)
+            ok = d.scheme in ("https", "http") and "." in (d.hostname or "") and "{" not in d.netloc and not re.search(r"\s", adresse)
+        except ValueError:
+            ok = False
+        if not ok:
+            raise BilledFejl("Adressen er ikke gyldig. Kopiér den fra feltet øverst i browseren.")
         with self.db.transaktion() as c:
-            c.executemany("DELETE FROM billedside WHERE levnr=?", [(n,) for n in adresser])
-            c.executemany("INSERT INTO billedside VALUES (?,?)", [(n, a) for n, a in adresser.items() if a])
+            if "{" not in adresse:
+                start = adresse.index(d.netloc) + len(d.netloc)
+                numre = {n for r in c.execute("SELECT DISTINCT varenr FROM produkt WHERE levnr=?", (levnr,)) for n in (r[0], kort_varenr(r[0])) if len(n) >= 4}
+                for n in sorted(numre, key=len, reverse=True):
+                    m = re.search(rf"(?<![A-Za-z0-9]){re.escape(quote(n, safe=''))}(?![A-Za-z0-9])", adresse[start:], re.I)
+                    if m:
+                        adresse = adresse[:start + m.start()] + "{varenr}" + adresse[start + m.end():]
+                        break
+            self._ret_steder(c, levnr, levnavn)
+            c.execute("INSERT INTO billedsted (levnr, navn, adresse, note) VALUES (?,?,?,?)",
+                      (levnr, navn.strip()[:60] or d.hostname.removeprefix("www."), adresse, note.strip()[:200]))
+        return "{" in adresse
 
-    def soeg_adresse(self, p: dict, farve: str, levnavn: str) -> str:
-        """Leverandørens billedside på netop den vare. Uden en billedside bliver det en billedsøgning på Google."""
-        varenr = kort_varenr(p["varenr"])
-        adresse = self.billedsider({p["levnr"]: levnavn}).get(p["levnr"], "")
-        if not adresse:
-            return "https://www.google.com/search?udm=2&q=" + quote_plus(" ".join(f"{levnavn} {varenr} {p['dessin']} {farve}".split()))
-        for navn, v in (("{varenr}", varenr), ("{navn}", p["dessin"]), ("{farve}", farve)):
+    def fjern_sted(self, levnr: int, levnavn: str, sted: int) -> bool:
+        """sted 0 er det forudfyldte."""
+        with self.db.transaktion() as c:
+            self._ret_steder(c, levnr, levnavn)
+            if not sted:
+                return c.execute("DELETE FROM billedsted WHERE levnr=? AND adresse=?", (levnr, DK_STED["adresse"])).rowcount > 0
+            return c.execute("DELETE FROM billedsted WHERE levnr=? AND id=?", (levnr, sted)).rowcount > 0
+
+    @staticmethod
+    def sted_adresse(adresse: str, p: dict, farve: str = "") -> str:
+        for navn, v in (("{varenr}", kort_varenr(p["varenr"])), ("{navn}", p["dessin"]), ("{farve}", farve)):
             adresse = adresse.replace(navn, quote(v, safe=""))
         return adresse
+
+    def soeg(self, p: dict, farve: str, levnavn: str, steder: list[dict]) -> dict:
+        """Adresserne på netop den vare: leverandørens egne steder, og en billedsøgning på nettet."""
+        return {"steder": [{**s, "adresse": self.sted_adresse(s["adresse"], p, farve), "direkte": "{" in s["adresse"]} for s in steder],
+                "nettet": "https://www.google.com/search?udm=2&q=" + quote_plus(" ".join(f"{levnavn} {kort_varenr(p['varenr'])} {p['dessin']} {farve}".split()))}
 
     def pr_farve(self, p: dict) -> list[dict]:
         """Varens farver med egne billeder og webshoppens, og om farven findes i SUMOshop. Farver på lager først."""

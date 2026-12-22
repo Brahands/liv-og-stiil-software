@@ -25,6 +25,7 @@ class Punkt:
 
 
 PUNKTER = [
+    Punkt("dashboard.alt", "dashboard", "Dashboard", tekst="Dagens omsætning og avance."),
     Punkt("butiksdata.salg", "butiksdata", "Daglige salgstal", tekst="Omsætning og bruttoavance dag for dag."),
     Punkt("butiksdata.rapporter", "butiksdata", "DDD-rapporter", tekst="Se og uploade rapporter fra DDD."),
     Punkt("butiksdata.varemodtagelse", "butiksdata", "Varemodtagelse", tekst="Opret og modtag varer, fakturaindbakke."),
@@ -43,9 +44,13 @@ PUNKTER = [
     Punkt("loyalitet.wallet_besked", "loyalitet", "Wallet-beskeder", tekst="Send en nyhed til alle Wallet-kort."),
     Punkt("loyalitet.opsaetning", "loyalitet", "Opsætning: Wallet-kort, testkunder og udbakke", kun_admin=True),
     Punkt("sociale-medier.alt", "sociale-medier", "Sociale medier"),
-    Punkt("webshop.nye", "webshop", "Nye produkter"),
-    Punkt("webshop.uden_billeder", "webshop", "Produkter uden billeder"),
-    Punkt("webshop.vedligehold", "webshop", "Vedligehold", tekst="Morgenens liste over nye varer."),
+    Punkt("webshop.vedligehold", "webshop", "Nye varer", tekst="Morgenens liste over varer, der skal gøres klar."),
+    Punkt("webshop.uden_billeder", "webshop", "Find billeder"),
+    Punkt("webshop.klar", "webshop", "Læg i SUMOshop"),
+    Punkt("webshop.tekster", "webshop", "Tekstforslag", tekst="Varetekster til webshoppen."),
+    Punkt("webshop.nye", "webshop", "Varer efter dato"),
+    Punkt("webshop.billedsteder", "webshop", "Billedsteder", kun_admin=True,
+          tekst="Hvor billederne hentes hos hver leverandør."),
     Punkt("finans.el", "finans", "El-afregninger"),
     Punkt("finans.economic", "finans", "e-conomic"),
     Punkt("finans.opsaetning", "finans", "Konti og målere, sletning af afregninger", kun_admin=True),
@@ -83,6 +88,10 @@ REGLER = [(re.compile(m), p) for m, p in [
     (r"^/webshop/nye", "webshop.nye"),
     (r"^/webshop/uden-billeder", "webshop.uden_billeder"),
     (r"^/webshop/(vedligehold|laes)", "webshop.vedligehold"),
+    (r"^/webshop/klar", "webshop.klar"),
+    (r"^/webshop/tekster", "webshop.tekster"),
+    (r"^/webshop/billedsteder", "webshop.billedsteder"),
+    (r"^/dashboard(/|$)", "dashboard.alt"),
     (r"^/finans/el/[^/]+/slet", "finans.opsaetning"),
     (r"^/finans/el-indstillinger", "finans.opsaetning"),
     (r"^/finans/el(/|$)", "finans.el"),
@@ -99,7 +108,8 @@ STANDARDPROFILER = {
     "Butikspersonale": ["butiksdata.varemodtagelse", "loyalitet.kunder", "loyalitet.gavekort",
                         "loyalitet.kundeaftener", "loyalitet.qr"],
     "Sociale medier": ["sociale-medier.alt"],
-    "Webshop": ["webshop.nye", "webshop.uden_billeder", "webshop.vedligehold", "sociale-medier.alt"],
+    "Webshop": ["webshop.vedligehold", "webshop.uden_billeder", "webshop.klar", "webshop.tekster", "webshop.nye",
+                "sociale-medier.alt"],
     "Bogholder": ["finans.el", "finans.economic"],
 }
 

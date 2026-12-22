@@ -58,12 +58,30 @@ def navne(varer):
 
 def test_uden_billeder(w):
     assert navne(w.uden_billeder()) == ["C", "A"]  # HVID er udsolgt, D har billede
-    assert w.uden_billeder()[1]["note"] == "Mangler billede i SUMOshop: SORT, HVID"
+    assert w.uden_billeder()[1]["varsler"] == ["Mangler billede i SUMOshop: SORT, HVID"] and not w.klar()
     assert navne(w.uden_billeder(lager="alle")) == ["C", "B", "A"]
     assert navne(w.uden_billeder(lager="alle", vises="nej")) == ["B"] and navne(w.uden_billeder(2)) == ["C"]
     a = w.uden_billeder(1)[0]
     w.egne.gem(a["id"], "SORT", billede())
-    assert w.uden_billeder(1)[0]["note"] == "Mangler billede i SUMOshop: SORT (klar i appen), HVID"
+    # SORT er fundet og venter på SUMOshop. Den udsolgte HVID mangler stadig
+    assert w.uden_billeder(1) == [] and navne(w.uden_billeder(1, lager="alle")) == ["B", "A"]
+    assert w.uden_billeder(1, lager="alle")[1]["varsler"] == ["Mangler billede i SUMOshop: HVID", "Billedet er fundet og skal lægges i SUMOshop: SORT"]
+    k, = w.klar()
+    assert (k["sumo_id"], k["farve"], k["antal"], k["vises"], len(k["billeder"])) == (100, "SORT", 1, True, 1)
+    assert not w.b.tjek(100) and w.klar()
+    assert 100 not in w.b.mangler(9)
+    w.b.sumo.billede = lambda sid: billede()
+    assert w.b.tjek(100) and not w.klar() and w.b.fil(100).is_file()
+
+
+def test_skjult_vare_med_fundet_billede_tjekkes_hver_dag(w, monkeypatch):
+    monkeypatch.setattr(UR, lambda: datetime(2026, 12, 23, 6, tzinfo=timezone.utc))
+    with w.db.forbindelse() as c:
+        c.execute("UPDATE sumo_vare SET tjekket='2026-12-21T06:00:00'")
+    assert 102 not in w.b.mangler(9)  # skjult: kun hver uge
+    b = next(v for v in w.uden_billeder(lager="alle") if v["varenr"] == "B")
+    w.egne.gem(b["id"], "SORT", billede())
+    assert 102 in w.b.mangler(9)
 
 
 def test_nye_efter_dato(w):
@@ -112,7 +130,7 @@ def test_siderne_i_browseren(side, monkeypatch):  # noqa: F811
     monkeypatch.setattr("src.webshop.web.nu", lambda: fast)
     s.goto("/")
     s.get_by_text("Webshop", exact=True).first.click()
-    s.get_by_text("Nye produkter").first.click()
+    s.get_by_role("link", name="Varer efter dato").first.click()
     s.get_by_text("Sidste 7 dage").click()
     assert s.locator(".varelinje").count() == 3 and "Oprettet 20-12-2026" in s.inner_text("main")
     if skaerm := os.environ.get("SKAERM"):
@@ -123,10 +141,52 @@ def test_siderne_i_browseren(side, monkeypatch):  # noqa: F811
     s.get_by_role("button", name="Vis", exact=True).click()
     assert s.locator(".varelinje").count() == 1
     s.get_by_text("Hvor langt er oprettelserne").click()
+    app.state.varemodtagelse.vm.gem_leverandoerer([(1, "Kaffe"), (2, "Woden")])
     s.goto("/webshop/uden-billeder")
+    assert "2 varer mangler billede" in s.inner_text("main") and not s.locator(".varelinje").count()
+    assert [r.split("\t")[:3] for r in s.locator("tbody tr, table tr").all_inner_texts()[1:]] == [["Kaffe", "1", "DK Company"], ["Woden", "1", "Ikke sat op"]]
+    if skaerm:
+        s.screenshot(path=skaerm.replace(".png", "-lev.png"), full_page=True)
+    s.get_by_role("link", name="Vis varer fra Woden").click()
+    assert "DK Company" not in s.inner_text("main") and s.locator(".varelinje").count() == 1
+    s.get_by_role("link", name="Sæt billedsted op").click()
+    s.fill("#adresse", "https://images.woden.dk/")
+    s.fill("#navn", "Wodens imagebank")
+    s.fill("#note", "Anette har login")
+    s.get_by_role("button", name="Gem billedsted").click()
+    s.get_by_text("Der var ikke et varenummer i adressen").wait_for()
+    s.get_by_role("link", name="Varer uden billeder").click()
+    assert s.get_by_role("link", name="Åbn Wodens imagebank").get_attribute("href") == "https://images.woden.dk/"
+    if skaerm:
+        s.screenshot(path=skaerm.replace(".png", "-woden.png"), full_page=True)
+    s.goto("/webshop/billedsteder")
+    if skaerm:
+        s.screenshot(path=skaerm.replace(".png", "-steder.png"), full_page=True)
+    assert "Wodens imagebank" in s.inner_text("main")
+    s.goto("/webshop/uden-billeder?lev=1")
+    s.get_by_role("link", name="Hent til mange varer på én gang").click()
+    assert "Billeder til Kaffe fra DK Company" in s.inner_text("h1")
+    s.goto("/webshop/uden-billeder?lev=alle")
     assert s.locator(".varelinje").count() == 2
     s.locator(".varelinje summary").first.click()
     s.locator(".billedfelt").first.wait_for()
+    # Et billede lagt på en vare flytter den videre til trin 3
+    app.state.egne_billeder.gem(app.state.produkter.liste(2)[0]["id"], "BRUN", billede())
+    s.goto("/webshop/klar")
+    assert "Mangler billede i SUMOshop" in s.inner_text(".klarlinje") and s.locator(".forloeb a[aria-current]").inner_text().endswith("1 venter på SUMOshop")
+    if skaerm:
+        s.screenshot(path=skaerm.replace(".png", "-klar.png"), full_page=True)
+        s.goto("/webshop")
+        s.screenshot(path=skaerm.replace(".png", "-forside.png"), full_page=True)
+        s.goto("/webshop/uden-billeder?lev=alle&lager=alle")
+        s.screenshot(path=skaerm.replace(".png", "-varsel.png"), full_page=True)
+        s.goto("/webshop/klar")
+    s.get_by_role("button", name="Tjek igen").click()
+    s.get_by_text("Billedet er ikke i webshoppen endnu").wait_for()
+    b.sumo.billede = lambda sid: billede()
+    s.get_by_role("button", name="Tjek igen").click()
+    s.get_by_text("Der er ingen billeder, der venter").wait_for()
+    s.goto("/webshop/uden-billeder")
     s.get_by_role("button", name="Læs varerne nu").click()
     s.get_by_text("Varerne læses i SUMOshop").wait_for()
 
@@ -160,23 +220,24 @@ def test_vedligehold_i_browseren(side, monkeypatch, med_tekster):  # noqa: F811
     b.sumo = SumoShop("b", "n", httpx.Client(transport=httpx.MockTransport(Shop())), pause=0)
     b.hent_varer(), b.hent_billeder()
     monkeypatch.setattr("src.webshop.web.nu", lambda: datetime(2026, 12, 21, 9, tzinfo=timezone.utc))
-    if med_tekster:
-        @app.get("/webshop/tekster/{i}")
-        def vis_tekst(i: int):
-            return HTMLResponse(f'<form><button name="felt" value="alle">Acceptér {i}</button></form>')
-
-        @app.post("/webshop/tekster/{i}")
-        async def gem_tekst(i: int, request: Request):
-            return HTMLResponse(f"Godkendt {i} {(await request.form())['felt']}")
+    if med_tekster:  # det rigtige tekstmodul, mod en falsk SUMOshop og en falsk AI
+        from tests.test_produkttekster import Shop as TekstShop, lav
+        tekstshop = TekstShop(vid=103)
+        app.state.produkttekster = lav(app.state.ind.data_dir / "tekster", tekstshop)
+    else:  # som om tekstmodulet ikke fandtes
+        app.state.produkttekster = None
     s.goto("/webshop")
-    s.get_by_text("Vedligehold", exact=True).last.click()
+    s.get_by_role("link", name="1. Nye varer (3)").click()
     assert "Der er kommet 1 nyt produkt siden i går. 2 fra tidligere er ikke gjort færdige. 3 mangler billede" in " ".join(s.inner_text("main").split())
     s.locator(".varelinje summary").first.click()
     s.locator(".billedfelt").first.wait_for()
     assert s.get_by_role("link", name="Åbn varekortet i SUMOshop").first.get_attribute("href").endswith("/edit/103")
     if med_tekster:
-        s.get_by_role("button", name="Acceptér 103").click()
-        s.get_by_text("Godkendt 103 alle").wait_for()
+        s.get_by_role("button", name="Lav tekstforslag").click()
+        s.get_by_text("Der er et nyt tekstforslag").wait_for()
+        s.get_by_role("button", name="Acceptér og send til SUMOshop").click()
+        s.get_by_text("Sendt til SUMOshop: beskrivelse, meta-titel, meta-beskrivelse.").wait_for()
+        assert tekstshop.puts and tekstshop.vare["metatitle"].startswith("Carna")
     else:
         assert not s.locator("[data-tekster]").count()
         if skaerm := os.environ.get("SKAERM2"):

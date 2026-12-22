@@ -1,0 +1,60 @@
+{% extends "base.html" %}{% block titel %}Dashboard · Liv & Stiil{% endblock %}{% block kropklasse %}bred{% endblock %}
+{% block hoved %}<meta http-equiv="refresh" content="60">{% endblock %}
+{% block indhold %}
+{% macro kr(oere) %}{{ "{:,.0f}".format(oere / 100).replace(",", ".") }} kr{% endmacro %}
+<div class="dash-top">
+<div><h1>Dagens salg</h1><p class="lille">{{ dag_tekst|capitalize }}</p></div>
+<p class="lille dash-tid">{% if t %}Hentet fra DDD kl. {{ t.tid[11:16] }}{% if t.indlaest %} · kassen sendte sidst kl. {{ t.indlaest }}{% endif %}{% else %}Ingen tal fra DDD endnu i dag{% endif %} · siden opdaterer sig selv</p>
+</div>
+
+{% set netto = t.netto_oere if t else 0 %}
+{% set sa_netto = sa.netto1_oere if sa and not sa.lukket else 0 %}
+<div class="dash-gitter">
+<div class="dash-kort dash-stor">
+<h2>Nettoomsætning i dag</h2><p class="lille">mod {{ sa_tekst }}{% if sa and sa.lukket %} (lukket){% endif %}</p>
+{% set pct = (netto / sa_netto * 100) if sa_netto else none %}
+{% set r = 70 %}{% set omkreds = 2 * 3.14159 * r %}
+<svg viewBox="0 0 180 180" class="dash-ring" role="img" aria-label="{{ kr(netto) }} af {{ kr(sa_netto) }}">
+<circle cx="90" cy="90" r="{{ r }}" class="spor"/>
+<circle cx="90" cy="90" r="{{ r }}" class="fyld" stroke-dasharray="{{ omkreds * ([pct or 0, 100]|min) / 100 }} {{ omkreds }}" transform="rotate(-90 90 90)"/>
+<text x="90" y="88" class="ring-tal">{{ kr(netto) }}</text>
+<text x="90" y="110" class="ring-under">{% if sa_netto %}af {{ kr(sa_netto) }}{% else %}intet at sammenligne med{% endif %}</text>
+<text x="90" y="128" class="ring-pct">{% if pct is not none %}{{ ("%.0f"|format(pct)) }} %{% endif %}</text>
+</svg>
+<p class="lille">Sidste år tæller hele dagen, så procenten stiger dagen igennem.</p>
+</div>
+<div class="dash-smaa">
+{% for navn, under, vaerdi in [
+  ("Brutto salg", "i dag inkl. moms", kr(t.brutto_oere) if t else "–"),
+  ("Rabatter", "i dag inkl. moms", kr(t.rabat_oere) if t else "–"),
+  ("Returer", "i dag inkl. moms", kr(t.retur_oere) if t else "–"),
+  ("Nettoomsætning", "i dag inkl. moms", kr(netto) if t else "–"),
+  ("Bruttoavance", "ekskl. moms" ~ ((" · " ~ ("%.1f"|format(t.ba_pct)).replace(".", ",") ~ " %") if t and t.ba_pct is not none else ""), kr(t.ba_oere) if t else "–"),
+  ("Ekspeditioner", "i dag", t.eksp if t else "–"),
+  ("Kurv: beløb", "gns. pr. ekspedition", kr(netto / t.eksp) if t and t.eksp else "–"),
+  ("Kurv: antal", "varer pr. ekspedition", ("%.2f"|format(t.varer / t.eksp)).replace(".", ",") if t and t.eksp else "–"),
+] %}
+<div class="dash-kort"><h2>{{ navn }}</h2><p class="lille">{{ under }}</p><p class="dash-tal">{{ vaerdi }}</p></div>
+{% endfor %}
+</div>
+</div>
+
+<div class="dash-kort dash-topliste">
+<div class="dash-top">
+<div><h2>Top {{ antal }} varer i dag</h2><p class="lille">{% if linjer_tid %}Efter {{ 'beløb' if efter == 'beloeb' else 'antal solgt' }}, returer trukket fra · opdateret kl. {{ (linjer_tid|tid)[-5:] }}{% else %}Venter på dagens transaktioner fra DDD{% endif %}</p></div>
+<form method="get" class="linje">
+<select name="top" onchange="this.form.submit()"><option value="10" {{ 'selected' if antal == 10 }}>Top 10</option><option value="20" {{ 'selected' if antal == 20 }}>Top 20</option></select>
+<select name="efter" onchange="this.form.submit()"><option value="antal" {{ 'selected' if efter == 'antal' }}>Efter antal</option><option value="beloeb" {{ 'selected' if efter == 'beloeb' }}>Efter beløb</option></select>
+<noscript><button>Vis</button></noscript></form>
+</div>
+{% if top %}
+<ol class="dash-varer">
+{% for v in top %}<li>
+{% if v.billede %}<img src="{{ v.billede }}" alt="" loading="lazy" class="varebillede">{% else %}<span class="varebillede varebillede-tom"></span>{% endif %}
+<span class="dash-vare-navn"><b>{{ v.tekst }}</b><span class="lille">{{ v.varenr }}</span></span>
+<span class="tal">{{ v.antal }} stk.</span><span class="tal">{{ kr(v.beloeb) }}</span>
+</li>{% endfor %}
+</ol>
+{% else %}<p class="lille">Intet salg endnu i dag.</p>{% endif %}
+</div>
+{% endblock %}

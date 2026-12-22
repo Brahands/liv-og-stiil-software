@@ -15,6 +15,7 @@ from .db import Database
 from .butiksdata import web as butiksdata_web
 from .butiksdata.tjeneste import DddHentning
 from .butiksdata import produkter_web, varemodtagelse_web, varesletning_web, webshop_web
+from .butiksdata.livesalg import Livesalg
 from .butiksdata.natkoersel import Natkoersel
 from .butiksdata.billedbank import Billedbank
 from .butiksdata.egne_billeder import EgneBilleder
@@ -25,10 +26,14 @@ from .butiksdata.webshop_oprydning import WebshopOprydning
 from .butiksdata.robot import url_kilde
 from .butiksdata.webshop_robot import WebshopRobot
 from .integrationer.sumoshop import SumoShop
+from .rapporter import dashboard_web
 from .rapporter import web as rapporter_web
+from .rapporter.live import LiveSalg
 from .finans import web as finans_web
 from .finans.el import ElAfregninger
 from .webshop import web as webshop_omraade
+from .webshop import produkttekster_web
+from .webshop.produkttekster import Produkttekster, SumoSkriv, ddd_opslag
 from .liv_og_stiil import billeder, brugere
 from .loyalitet import kunde, personale
 from .loyalitet import kundeaften, wallet_web
@@ -97,6 +102,16 @@ async def natkoersel(app: FastAPI):
             log.exception("Natkørslen fejlede")
 
 
+async def livesalg(app: FastAPI):
+    """Hvert minut: er det tid til at hente dagens tal i DDD til dashboardet?"""
+    while True:
+        await asyncio.sleep(60)
+        try:
+            await asyncio.to_thread(app.state.livesalg.tik)
+        except Exception:  # noqa: BLE001
+            log.exception("Dagens tal fejlede")
+
+
 def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     ind = ind or hent_indstillinger()
 
@@ -104,7 +119,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     async def livsforloeb(app: FastAPI):
         opgaver = [asyncio.create_task(daglig_oprydning(app)), asyncio.create_task(ddd_hentning(app)),
                    asyncio.create_task(faktura_indbakke(app)), asyncio.create_task(produktbilleder(app)),
-                   asyncio.create_task(natkoersel(app))]
+                   asyncio.create_task(natkoersel(app)), asyncio.create_task(livesalg(app))]
         yield
         for o in opgaver:
             o.cancel()
@@ -117,6 +132,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.state.wallet = Wallet(app.state.klub)
     app.state.el = ElAfregninger(ind.data_dir)
     app.state.ddd = DddHentning(ind)
+    app.state.live = LiveSalg(ind.data_dir)
     app.state.varemodtagelse = varemodtagelse_web.VaremodtagelseTjeneste(ind)
     app.state.produkter = Produkter(ind.data_dir)
     app.state.varemodtagelse.saet_produkter(app.state.produkter)
@@ -124,12 +140,19 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.state.billedbank = Billedbank(ind.data_dir, app.state.egne_billeder)
     app.state.produktbilleder = Produktbilleder(ind.data_dir, app.state.produkter,
                                                 SumoShop(ind.sumoshop_bruger, ind.sumoshop_noegle))
+    # Teksterne på varerne. Testmiljøet ændrer aldrig noget i SUMOshop, medmindre SUMOSHOP_SKRIV_I_TEST=1
+    skriv = ind.sumoshop_bruger and ind.sumoshop_noegle and (not ind.er_test or ind.sumoshop_skriv_i_test)
+    app.state.produkttekster = Produkttekster(ind.data_dir, app.state.produktbilleder.sumo,
+                                              SumoSkriv(ind.sumoshop_bruger, ind.sumoshop_noegle) if skriv else None,
+                                              ind.anthropic_noegle, ddd=ddd_opslag(app.state.produkter, lambda: {
+                                                  l["nr"]: l["navn"] for l in app.state.varemodtagelse.vm.leverandoerer()}))
     app.state.webshop_oprydning = WebshopOprydning(ind.data_dir, WebshopRobot(
         ind.ddd_chrome_profil, ind.ddd_butik_id, bruger=ind.ddd_bruger, kode=ind.ddd_kode,
         tilladt=not ind.er_test or ind.ddd_i_test, url=url_kilde(ind)), app.state.produkter, app.state.produktbilleder.sumo)
     app.state.varemodtagelse.webshop = app.state.webshop_oprydning.robot
     app.state.varesletning = VareSletning(ind.data_dir, app.state.webshop_oprydning, app.state.varemodtagelse.vm.varer_paa_vej)
     app.state.natkoersel = Natkoersel(app.state.produkter, app.state.webshop_oprydning, app.state.ddd)
+    app.state.livesalg = Livesalg(app.state.ddd, app.state.produkter, lambda: getattr(app.state, "live", None))
     billeder.registrer(app)
 
     app.add_middleware(SessionMiddleware, secret_key=ind.secret_key, session_cookie="ls_session",
@@ -168,9 +191,11 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.include_router(varesletning_web.router)
     app.include_router(webshop_web.router)
     app.include_router(produkter_web.router)
+    app.include_router(produkttekster_web.router)  # før webshop-området, så /webshop/tekster ikke blandes
     app.include_router(webshop_omraade.router)
     app.include_router(butiksdata_web.router)
     app.include_router(rapporter_web.router)
+    app.include_router(dashboard_web.router)
     return app
 
 

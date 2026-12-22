@@ -7,6 +7,11 @@ Nye undersider tilføjes ved at udvide 'menu' her.
 
 OMRAADER = [
     {
+        "noegle": "dashboard", "navn": "Dashboard",
+        "tekst": "Dagens salg i realtid fra kassen: omsætning mod sidste år og dagens bedst sælgende varer.",
+        "start": "/dashboard", "roller": ("ejer",), "stier": ("/dashboard",), "menu": [],
+    },
+    {
         "noegle": "butiksdata", "navn": "DDD Retail",
         "tekst": "Kassesystemet: daglige salgstal, rapporter og varemodtagelse.",
         "start": "/butiksdata", "roller": ("ejer",), "stier": ("/butiksdata",),
@@ -57,13 +62,15 @@ OMRAADER = [
         "noegle": "webshop", "navn": "Webshop",
         "tekst": "Nye produkter, billeder og fokusgrupper på livogstiil.dk.",
         "start": "/webshop", "roller": ("ejer",), "stier": ("/webshop",),
-        "menu": [("Vedligehold", "/webshop/vedligehold"), ("Nye produkter", "/webshop/nye"), ("Produkter uden billeder", "/webshop/uden-billeder")],
+        "menu": [("Nye varer", "/webshop/vedligehold"), ("Find billeder", "/webshop/uden-billeder"), ("Læg i SUMOshop", "/webshop/klar"),
+                 ("Varer efter dato", "/webshop/nye"), ("Billedsteder", "/webshop/billedsteder")],
+        # De tre første er ét forløb. Antallet sættes på i webshop/web.py
         "undersider": [
-            {"navn": "Vedligehold", "tekst": "Nye varer, der skal gøres klar til webshoppen. Start her om morgenen.",
-             "href": "/webshop/vedligehold"},
-            {"navn": "Nye produkter", "tekst": "Varer oprettet i dag, de sidste 7 eller 14 dage, sidste måned eller mellem to datoer.",
-             "href": "/webshop/nye"},
-            {"navn": "Produkter uden billeder", "tekst": "Varer, der mangler billede i SUMOshop.", "href": "/webshop/uden-billeder"},
+            {"navn": "1. Nye varer", "tekst": "Varer, der skal gøres klar til webshoppen. Start her om morgenen.", "href": "/webshop/vedligehold"},
+            {"navn": "2. Find billeder", "tekst": "Varer uden billede. Find det hos leverandøren, og læg det på varen.", "href": "/webshop/uden-billeder"},
+            {"navn": "3. Læg i SUMOshop", "tekst": "Billedet er fundet, men er ikke i webshoppen endnu.", "href": "/webshop/klar"},
+            {"navn": "Varer efter dato", "tekst": "Slå op, hvad der er oprettet i dag, de sidste dage eller mellem to datoer.", "href": "/webshop/nye"},
+            {"navn": "Billedsteder", "tekst": "Hvor billederne hentes hos hver leverandør.", "href": "/webshop/billedsteder"},
             {"navn": "Fokusgrupper", "tekst": "Udvalgte varer på forsiden af webshoppen.", "href": None},
         ],
     },

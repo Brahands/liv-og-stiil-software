@@ -208,6 +208,17 @@ table.rapport td:nth-child(2){min-width:12rem}
 .valgbillede input:focus-visible+*{outline:3px solid var(--taupe);outline-offset:1px}
 .gemlinje{position:sticky;bottom:0;z-index:4}
 .billedadvarsel{color:#8A3B12}
+/* Det, der mangler på en vare. Mørkere end --brun-hover, så det kan læses i lille skrift */
+.varsel{display:block;font-size:.9rem;font-weight:600;color:#6B4A2F}
+.forloeb{display:flex;gap:.6rem;flex-wrap:wrap;margin:0 0 1.2rem;padding:0;list-style:none}
+.forloeb li{flex:1 1 12rem}
+.forloeb a{display:block;height:100%;padding:.8rem 1.1rem;border:1px solid var(--linje);border-radius:var(--runding);background:var(--flade);text-decoration:none;color:inherit}
+.forloeb a:hover,.forloeb a:focus-visible{border-color:var(--brun)}
+.forloeb a[aria-current]{background:var(--sandbeige);border-color:var(--brun)}
+.forloeb b,.forloeb span{display:block}
+.klarlinje{display:flex;gap:1.1rem;align-items:center;flex-wrap:wrap;padding:.9rem 0;border-bottom:1px solid var(--linje)}
+.klarlinje img{width:72px;height:90px;object-fit:contain;background:#fff;border-radius:6px}
+.klarlinje .varetekst{flex:1 1 14rem}
 .varetekst{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.4}
 .varemaerker{display:flex;flex-direction:column;gap:.3rem;align-items:flex-end}
 .varepris{min-width:6.5rem;display:flex;flex-direction:column;text-align:right}
@@ -331,3 +342,30 @@ dialog ul{max-height:12rem;overflow:auto;padding-left:1.2rem;margin:.6rem 0}
 .liste-mobil td:first-child{font-weight:400}
 .kun-mobil{display:inline}
 }
+/* Dashboard */
+.dash-top{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap;margin-bottom:1rem}
+.dash-top h1,.dash-top h2{margin:0}
+.dash-tid{text-align:right}
+.dash-gitter{display:grid;grid-template-columns:minmax(260px,1fr) 2.2fr;gap:1rem;margin-bottom:1rem}
+.dash-smaa{display:grid;grid-template-columns:repeat(4,1fr);gap:1rem}
+.dash-kort{background:#fff;border:1px solid var(--linje);border-top:3px solid var(--greige);border-radius:12px;padding:1rem 1.1rem}
+.dash-kort h2{font-size:1.05rem;margin:0}
+.dash-kort .lille{margin:.15rem 0 0}
+.dash-tal{font-family:"Cormorant Garamond",serif;font-size:1.9rem;margin:.8rem 0 0;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dash-stor{text-align:center}
+.dash-ring{width:100%;max-width:240px;margin:.6rem auto;display:block}
+.dash-ring circle{fill:none;stroke-width:12}
+.dash-ring .spor{stroke:var(--sandbeige)}
+.dash-ring .fyld{stroke:var(--sort);stroke-linecap:round}
+.dash-ring text{text-anchor:middle;fill:var(--tekst)}
+.dash-ring .ring-tal{font-family:"Cormorant Garamond",serif;font-size:22px}
+.dash-ring .ring-under{font-size:9.5px;fill:var(--daempet)}
+.dash-ring .ring-pct{font-size:12px}
+.dash-varer{list-style:none;padding:0;margin:.8rem 0 0;counter-reset:nr}
+.dash-varer li{display:grid;grid-template-columns:1.6rem 56px 1fr auto auto;gap:.9rem;align-items:center;padding:.45rem 0;border-bottom:1px solid var(--linje);counter-increment:nr}
+.dash-varer li::before{content:counter(nr);color:var(--daempet);text-align:right}
+.dash-varer .varebillede{width:56px;height:70px;object-fit:cover;border-radius:6px;background:var(--offwhite)}
+.dash-vare-navn{display:flex;flex-direction:column}
+.dash-varer .tal{min-width:5.5rem}
+@media (max-width:900px){.dash-gitter{grid-template-columns:1fr}.dash-smaa{grid-template-columns:repeat(2,1fr)}}
+.dash-top form.linje select{width:auto}

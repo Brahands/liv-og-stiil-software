@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block titel %}{{ levnavn }} · Billedsteder{% endblock %}
+{% block indhold %}
+<div class="kort"><div class="knaprække"><a class="knap sekundaer lille-knap" href="/webshop/billedsteder">Alle billedsteder</a><a class="knap sekundaer lille-knap" href="/webshop/uden-billeder?lev={{ nr }}">Varer uden billeder</a></div>
+<h1>{{ levnavn }}</h1>
+{% if steder %}<p>Her hentes billederne til {{ levnavn }}:</p>
+{% for s in steder %}<div class="linje"><p><b>{{ s.navn }}</b><br><span class="lille" style="overflow-wrap:anywhere">{{ s.adresse|replace('{varenr}', '(varenummer)')|replace('{navn}', '(navn)')|replace('{farve}', '(farve)') }}</span>{% if s.note %}<br><span class="lille">{{ s.note }}</span>{% endif %}</p>
+<form method="post" action="/webshop/billedsteder/{{ nr }}/fjern" class="knaprække"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="sted" value="{{ s.id }}">
+<a class="knap sekundaer lille-knap" href="{{ s.proev }}" target="_blank" rel="noopener noreferrer">Prøv{% if s.direkte %} med {{ p.varenr }} {{ p.dessin }}{% endif %}</a><button class="sekundaer lille-knap">Fjern</button></form></div>{% endfor %}
+{% else %}<p>Der er ikke sat et billedsted op endnu.</p>{% endif %}</div>
+<div class="kort"><h2>Tilføj et billedsted</h2>
+<ol class="trin"><li>Åbn leverandørens billedbank, og søg efter en af varerne, for eksempel <b>{{ p.varenr }}</b>.</li>
+<li>Kopiér adressen øverst i browseren, og sæt den ind her. Appen finder selv varenummeret i den.</li></ol>
+<form method="post" action="/webshop/billedsteder/{{ nr }}/tilfoej"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label for="adresse">Adresse</label><input id="adresse" name="adresse" maxlength="500" required placeholder="https://" autocomplete="off">
+<label for="navn">Navn på knappen</label><input id="navn" name="navn" maxlength="60" placeholder="For eksempel {{ levnavn }} billedbank">
+<label for="note">Note, hvis der er noget at huske</label><input id="note" name="note" maxlength="200" placeholder="For eksempel: Anette har login">
+<p class="lille">Skriv aldrig en adgangskode her. Kræver stedet login, logger du ind i din egen browser.</p>
+<p><button>Gem billedsted</button></p></form></div>
+{% endblock %}

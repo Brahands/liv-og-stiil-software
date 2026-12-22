@@ -102,6 +102,10 @@ def test_punkt_for():
     assert adgang.punkt_for("/brugere/profiler") == "liv-og-stiil.admin"
     assert adgang.punkt_for("/brugere/4") == "liv-og-stiil.brugere"
     assert adgang.punkt_for("/indstillinger/billeder") == "liv-og-stiil.admin"
+    assert adgang.punkt_for("/dashboard") == "dashboard.alt"
+    assert adgang.punkt_for("/webshop/klar/12/tjek") == "webshop.klar"
+    assert adgang.punkt_for("/webshop/tekster/12/side") == "webshop.tekster"
+    assert adgang.punkt_for("/webshop/billedsteder/3/fjern") == "webshop.billedsteder"
     assert adgang.punkt_for("/noget-helt-andet") is None
 
 
@@ -113,7 +117,8 @@ def test_butikspersonale(app):
     r = c.get("/butiksdata")
     assert r.status_code == 200 and 'href="/butiksdata/varemodtagelse"' in r.text and "/butiksdata/salg" not in r.text
     for sti in ("/butiksdata/salg", "/rapporter", "/rapporter/leverandoer", "/loyalitet/opsaetning",
-                "/loyalitet/opsaetning/udbakke", "/loyalitet/wallet-beskeder", "/brugere", "/finans/el", "/webshop"):
+                "/loyalitet/opsaetning/udbakke", "/loyalitet/wallet-beskeder", "/brugere", "/finans/el", "/webshop",
+                "/dashboard"):
         assert c.get(sti, follow_redirects=False).status_code == 403, sti
     forside = c.get("/").text
     assert "Loyalitet" in forside and "DDD Retail" in forside and "Finans" not in forside and "Webshop" not in forside
@@ -147,9 +152,9 @@ def test_ejerprofil_kan_alt_undtagen_opsaetning(app):
     brian = next(x["id"] for x in b.alle() if x["brugernavn"] == "brian")
     c, csrf = log_ind(app, "anette")
     for sti in ("/butiksdata/salg", "/butiksdata/varemodtagelse", "/loyalitet", "/loyalitet/wallet-beskeder",
-                "/finans/el", "/webshop/vedligehold", "/brugere", "/liv-og-stiil"):
+                "/finans/el", "/webshop/vedligehold", "/webshop/klar", "/dashboard", "/brugere", "/liv-og-stiil"):
         assert c.get(sti).status_code == 200, sti
-    for sti in ("/brugere/profiler", "/indstillinger/billeder", "/loyalitet/opsaetning",
+    for sti in ("/brugere/profiler", "/indstillinger/billeder", "/loyalitet/opsaetning", "/webshop/billedsteder",
                 "/loyalitet/opsaetning/wallet", "/butiksdata/oprydning", "/finans/el-indstillinger",
                 f"/brugere/{brian}", f"/brugere/{aid}"):
         assert c.get(sti, follow_redirects=False).status_code == 403, sti

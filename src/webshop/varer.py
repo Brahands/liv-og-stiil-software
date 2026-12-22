@@ -44,26 +44,43 @@ class WebshopVarer:
                 sumo.setdefault(i, []).append(farve or "varen")
         v["sumo_varer"] = [(i, ", ".join(f)) for i, f in sumo.items()]
         noter = []
-        if v["uden_billede"]:
-            noter.append("Mangler billede i SUMOshop: " + ", ".join((f["farve"] or "varen") + (" (klar i appen)" if f["egne"] else "") for f in v["uden_billede"]))
+        v["varsler"] = [f"{tekst}: " + ", ".join(farver_) for tekst, farver_ in (
+            ("Mangler billede i SUMOshop", [f["farve"] or "varen" for f in v["uden_billede"] if not f["egne"]]),
+            ("Billedet er fundet og skal lægges i SUMOshop", [f["farve"] or "varen" for f in v["uden_billede"] if f["egne"]])) if farver_]
         if ikke := [f["farve"] or "varen" for f in farver if not f["sumo"]]:
             noter.append("Findes ikke i SUMOshop: " + ", ".join(ikke))
         v["note"] = ". ".join(noter)
         return v
 
     def uden_billeder(self, levnr: int | None = None, lager: str = "ja", vises: str = "") -> list[dict]:
-        """Varer med mindst én farve, der er i SUMOshop uden billede. lager='ja': netop den farve er på lager. Nyeste først."""
+        """Varer med mindst én farve, der er i SUMOshop uden billede, og hvor der heller ikke ligger et i appen. lager='ja': netop den farve er på lager. Nyeste først."""
         hvor = ["s.billede=0", "s.tjekket IS NOT NULL"]
         if lager == "ja":
             hvor.append("v.antal>0")
         if vises:
             hvor.append("s.aktiv=" + ("1" if vises == "ja" else "0"))
+        hvor.append("NOT EXISTS (SELECT 1 FROM eget_billede_variant b JOIN eget_billede e ON e.id=b.billede_id "
+                    "WHERE b.edbnr=v.edbnr AND e.fjernet IS NULL)")
         with self.db.forbindelse() as c:
             nyeste = dict(c.execute("SELECT v.produkt_id, MAX(s.id) FROM variant v JOIN sumo_variant k ON k.edbnr=v.edbnr JOIN sumo_vare s "
                                     f"ON s.id=k.sumo_id WHERE {' AND '.join(hvor)} GROUP BY v.produkt_id").fetchall())
         datoer = self.oprettet()
         varer = [self._berig(v, datoer) for v in self.produkter.liste(levnr, ider=list(nyeste))]
         return sorted(varer, key=lambda v: nyeste[v["id"]], reverse=True)
+
+    def klar(self) -> list[dict]:
+        """Farver, hvor billedet er lagt i appen, men mangler i SUMOshop. Én linje pr. SUMOshop-vare, dem på lager først."""
+        with self.db.forbindelse() as c:
+            pids = [r[0] for r in c.execute(
+                "SELECT DISTINCT v.produkt_id FROM variant v JOIN sumo_variant k ON k.edbnr=v.edbnr JOIN sumo_vare s ON s.id=k.sumo_id "
+                "JOIN eget_billede_variant b ON b.edbnr=v.edbnr JOIN eget_billede e ON e.id=b.billede_id WHERE s.billede=0 AND e.fjernet IS NULL")]
+        ud = []
+        for p in self.produkter.liste(ider=pids):
+            sumo = {farve: list(dict.fromkeys(x["sumo_id"] for x in v if x["sumo_id"])) for farve, v in farver_paa(p).items()}
+            ud += [{"pid": p["id"], "varenr": p["varenr"], "navn": p["dessin"] or p["varenr"], "levnr": p["levnr"], "farve": f["farve"], "antal": f["antal"],
+                    "vises": f["sumo"] == "ja", "billeder": f["egne"], "sumo_id": i}
+                   for f in self.egne.pr_farve(p) if f["egne"] and not f["webshop"] for i in sumo[f["farve"]]]
+        return sorted(ud, key=lambda x: (x["antal"] <= 0, -x["sumo_id"]))
 
     def nye(self, fra: str, til: str, levnr: int | None = None) -> list[dict]:
         """Varer oprettet i SUMOshop mellem de to datoer, begge med. Er varen der ikke endnu, tæller den dag, den først

@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% from "webshop/_faelles.html" import trin %}{% block titel %}Læg i SUMOshop · Webshop{% endblock %}
+{% block indhold %}
+{{ trin(forloeb, '/webshop/klar') }}
+<div class="kort"><h1>3. Læg i SUMOshop</h1>
+{% if linjer %}<p>Billederne er fundet og ligger i appen. De mangler i SUMOshop, og appen kan ikke sende dem derover endnu.</p>
+<ol class="trin"><li>Tryk <b>Hent billede</b>. Det lægger sig i Overførsler i fuld kvalitet.</li>
+<li>Tryk <b>Åbn varekortet</b>, og læg billedet på varen i SUMOshop.</li>
+<li>Tryk <b>Tjek igen</b>. Er billedet kommet i webshoppen, forsvinder varen fra listen. Ellers ser appen selv efter hver dag.</li></ol>
+{% else %}<p>Der er ingen billeder, der venter. Når du lægger et billede på en vare under <a href="/webshop/uden-billeder">Find billeder</a>, kommer varen på listen her.</p>{% endif %}</div>
+{% if linjer %}<div class="kort">{% for l in linjer[:maks] %}<div class="klarlinje"><img src="/butiksdata/produkter/billede/e{{ l.billeder[0].id }}" alt="" loading="lazy">
+<div class="varetekst"><b>{{ l.navn }}{% if l.farve %}, {{ l.farve }}{% endif %}</b><span class="lille">{{ l.varenr }} · {{ navne.get(l.levnr, 'Leverandør ' ~ l.levnr) }} · {{ l.antal }} på lager · {{ 'Vises for kunderne' if l.vises else 'Skjult i SUMOshop' }}</span><span class="varsel">Mangler billede i SUMOshop</span></div>
+<form method="post" action="/webshop/klar/{{ l.sumo_id }}/tjek" class="knaprække"><input type="hidden" name="csrf" value="{{ csrf }}">
+{% for b in l.billeder %}<a class="knap sekundaer lille-knap" href="/butiksdata/produkter/original/{{ b.id }}">Hent billede{% if l.billeder|length > 1 %} {{ loop.index }}{% endif %}</a>{% endfor %}
+<a class="knap sekundaer lille-knap" href="https://www.livogstiil.dk/backadmin/commodities/edit/{{ l.sumo_id }}" target="_blank" rel="noopener noreferrer">Åbn varekortet</a>
+<button class="lille-knap">Tjek igen</button></form></div>{% endfor %}
+{% if linjer|length > maks %}<p class="lille">Viser de første {{ maks }} af {{ linjer|length }}.</p>{% endif %}</div>{% endif %}
+{% endblock %}

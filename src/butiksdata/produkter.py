@@ -52,7 +52,9 @@ CREATE TABLE IF NOT EXISTS eget_billede_variant (
 CREATE INDEX IF NOT EXISTS eget_billede_edb ON eget_billede_variant (edbnr);
 CREATE TABLE IF NOT EXISTS farvekode (  -- DK Companys farvekoder, som de er valgt til farvens navn i DDD (se billedbank.py)
     farve TEXT NOT NULL, kode TEXT NOT NULL, tid TEXT NOT NULL, PRIMARY KEY (farve, kode));
-CREATE TABLE IF NOT EXISTS billedside (levnr INTEGER PRIMARY KEY, adresse TEXT NOT NULL);  -- se egne_billeder.py
+CREATE TABLE IF NOT EXISTS billedsted (  -- hvor en leverandørs billeder hentes (se egne_billeder.py)
+    id INTEGER PRIMARY KEY, levnr INTEGER NOT NULL, navn TEXT NOT NULL, adresse TEXT NOT NULL, note TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS billedsted_valgt (levnr INTEGER PRIMARY KEY);  -- har selv rettet stederne, også hvis der ingen er
 CREATE TABLE IF NOT EXISTS tom_vare (  -- katalogvarer uden varianter på varelisten: oprettet i DDD, men aldrig handlet
     id INTEGER PRIMARY KEY, levnr INTEGER NOT NULL, vgr INTEGER NOT NULL, varenr TEXT NOT NULL, dessin TEXT NOT NULL,
     webshop TEXT NOT NULL, antal INTEGER NOT NULL, foerst_set TEXT NOT NULL, sidst_set TEXT NOT NULL,
@@ -160,6 +162,10 @@ class Produkter:
             for navn in ("oprettet", "set_foerst"):
                 if navn not in har:
                     c.execute(f"ALTER TABLE sumo_vare ADD COLUMN {navn} TEXT")
+            if c.execute("SELECT 1 FROM sqlite_master WHERE name='billedside'").fetchone():  # før kunne der kun være én adresse
+                c.execute("INSERT INTO billedsted (levnr, navn, adresse) SELECT levnr, 'Billedside', adresse FROM billedside")
+                c.execute("INSERT OR IGNORE INTO billedsted_valgt SELECT levnr FROM billedside")
+                c.execute("DROP TABLE billedside")
             # Loggen begynder ved den seneste vareliste, appen allerede har læst
             c.execute("INSERT INTO edb_log SELECT (SELECT MAX(listedato) FROM indlaesning), MAX(edbnr), 0, 0 FROM variant "
                       "WHERE NOT EXISTS (SELECT 1 FROM edb_log) HAVING MAX(edbnr) IS NOT NULL AND (SELECT MAX(listedato) FROM indlaesning) IS NOT NULL")
@@ -398,6 +404,26 @@ class Produkter:
             return dict(c.execute("SELECT v.produkt_id, MAX(s.id) FROM variant v JOIN sumo_variant k ON k.edbnr=v.edbnr "
                                   "JOIN sumo_vare s ON s.id=k.sumo_id WHERE s.billede=1 GROUP BY v.produkt_id").fetchall()) | {
                 p: f"e{b[0]['id']}" for p, b in self._egne(c).items()}
+
+    def billed_urler(self, edbnumre) -> dict[int, str]:
+        """edbnr -> adressen på et billede: farvens eget, ellers farvens i SUMOshop, ellers et af varens andre.
+        Numre uden billede er ikke med. Adresserne kræver ejerens login."""
+        numre = json.dumps([int(n) for n in edbnumre if n])
+        with self.db.forbindelse() as c:
+            egne = dict(c.execute("SELECT k.edbnr, 'e' || b.id FROM eget_billede b JOIN eget_billede_variant k ON k.billede_id=b.id WHERE "
+                                  "b.fjernet IS NULL AND k.edbnr IN (SELECT value FROM json_each(?)) ORDER BY b.orden DESC, b.id DESC", (numre,)).fetchall())
+            sumo = dict(c.execute("SELECT k.edbnr, s.id FROM sumo_variant k JOIN sumo_vare s ON s.id=k.sumo_id WHERE s.billede=1 "
+                                  "AND k.edbnr IN (SELECT value FROM json_each(?))", (numre,)).fetchall())
+            varer = dict(c.execute("SELECT edbnr, produkt_id FROM variant WHERE edbnr IN (SELECT value FROM json_each(?))", (numre,)).fetchall())
+        andre = self.foerste_billeder() if varer.keys() - egne.keys() - sumo.keys() else {}
+        ud = {n: andre[p] for n, p in varer.items() if p in andre} | sumo | egne
+        return {n: f"/butiksdata/produkter/billede/{b}" for n, b in ud.items()}
+
+    def varianter_hos(self, levnumre) -> list[dict]:
+        with self.db.forbindelse() as c:
+            return [dict(r) for r in c.execute(
+                "SELECT v.edbnr, v.produkt_id, v.tekst, v.salg_oere, p.levnr, p.vgr, p.varenr, p.dessin, p.webshop FROM variant v "
+                "JOIN produkt p ON p.id=v.produkt_id WHERE p.levnr IN (SELECT value FROM json_each(?))", (json.dumps(list(levnumre)),))]
 
     def leverandoerer(self) -> list[dict]:
         with self.db.forbindelse() as c:

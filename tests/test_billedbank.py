@@ -104,8 +104,7 @@ def test_i_browseren(side, tmp_path):  # noqa: F811
     zf = tmp_path / "billedbank.zip"
     zf.write_bytes(pakke("20808332_191530_100.jpg", "20808332_80001_100.jpg", "10511212_80001_100.jpg", "10511212_7_100.jpg",
                          fyld__bin=os.urandom(9 * 1024 * 1024)))  # over et stykke
-    s.goto("/butiksdata/produkter")
-    s.get_by_text("Hent billeder fra DK Company").click()
+    s.goto("/butiksdata/produkter/billedbank")
     assert "3 varer på lager mangler" in s.inner_text("main")
     s.set_input_files("#zipfil", str(zf))
     s.locator(".farvevalg").nth(2).wait_for()

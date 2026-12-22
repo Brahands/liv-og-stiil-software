@@ -1,0 +1,31 @@
+{# Tekstforslag til én SUMOshop-vare. Hentes ind under varen på Vedligehold webshop, uden base.html.
+   Alle formularer poster til /webshop/tekster/{id} med knappen "handling". Script-tags kører ikke her. #}
+{% macro skjult() %}<input type="hidden" name="csrf" value="{{ csrf }}">{% if paa_side %}<input type="hidden" name="side" value="1">{% endif %}{% endmacro %}
+<div class="tekster" id="tekster-{{ sumo_id }}">
+<h3>Tekster i SUMOshop</h3>
+{% if meddelelse %}<p class="besked {{ 'fejl' if meddelelse[1] == 'fejl' else 'ok' }}" role="{{ 'alert' if meddelelse[1] == 'fejl' else 'status' }}">{{ meddelelse[0] }}</p>{% endif %}
+{% if fejl %}<p class="besked fejl">{{ fejl }}</p>{% endif %}
+{% if forslag %}
+<form method="post" action="/webshop/tekster/{{ sumo_id }}">{{ skjult() }}
+{% if forslag.status == 'godkendt' %}<p class="lille"><span class="maerke aktiv">Godkendt</span> {{ forslag.godkendt|default('', true)|replace('T', ' ')|truncate(16, true, '') }} af {{ forslag.godkendt_af }}</p>
+{% else %}<p class="lille"><span class="maerke ny">Forslag</span> Læs teksterne igennem og ret dem, før du accepterer. Intet sendes til SUMOshop, før du trykker på knappen.</p>{% endif %}
+{% for a in forslag.noter %}<p class="besked advarsel">AI'en er usikker: {{ a }}</p>{% endfor %}
+{% for a in advarsler %}<p class="besked advarsel">{{ a }}</p>{% endfor %}
+{% for f in felter %}
+<div class="sektion"><label for="t{{ sumo_id }}-{{ f }}">{{ navne[f] }}</label>
+{% if nu %}<p class="lille">Nu: {{ (nu[f] | striptags | truncate(300)) or '(tomt)' }}</p>{% endif %}
+<textarea id="t{{ sumo_id }}-{{ f }}" name="{{ f }}" rows="{{ 7 if f == 'description' else 2 }}" {% if f != 'description' %}oninput="this.nextElementSibling.textContent=this.value.length+' tegn'"{% endif %}>{{ forslag[f] }}</textarea>
+{% if f != 'description' %}<p class="lille">{{ forslag[f]|length }} tegn</p>{% else %}<details><summary class="lille">Sådan ser beskrivelsen ud</summary><div class="varetekst">{{ forslag[f]|safe }}</div></details>{% endif %}
+</div>{% endfor %}
+<div class="knaprække">{% if kan_skrive %}<button type="submit" name="handling" value="accepter">{{ 'Send rettelser til SUMOshop' if forslag.status == 'godkendt' else 'Acceptér og send til SUMOshop' }}</button>
+{% else %}<p class="besked advarsel">Denne kopi af appen må ikke ændre noget i SUMOshop.</p>{% endif %}
+<button type="submit" name="handling" value="forslag" class="sekundaer">Lav nyt forslag</button></div>
+</form>
+{% else %}<p class="lille">Der er ikke lavet et tekstforslag til varen endnu. AI'en læser kun varens tekster i SUMOshop, aldrig billederne. Det tager omkring 20 sekunder.</p>
+<form method="post" action="/webshop/tekster/{{ sumo_id }}" class="knaprække">{{ skjult() }}<button type="submit" name="handling" value="forslag" class="sekundaer">Lav tekstforslag</button></form>{% endif %}
+{% if aendringer %}<details><summary class="lille">Ændringer sendt til SUMOshop ({{ aendringer|length }})</summary>
+{% for a in aendringer %}<div class="linje"><p class="lille">{{ a.tid|replace('T', ' ')|truncate(16, true, '') }} af {{ a.bruger }}: {% for f in a.efter %}{{ navne[f]|lower }}{{ ', ' if not loop.last }}{% endfor %}{% if a.fortrudt %} · fortrudt{% endif %}</p>
+{% if not a.fortrudt and kan_skrive and loop.first %}<form method="post" action="/webshop/tekster/{{ sumo_id }}">{{ skjult() }}
+<button type="submit" name="handling" value="fortryd-{{ a.id }}" class="sekundaer lille-knap">Fortryd: læg de gamle tekster tilbage</button></form>{% endif %}</div>
+{% endfor %}</details>{% endif %}
+</div>

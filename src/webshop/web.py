@@ -1,16 +1,20 @@
 """Området Webshop. Kun for ejere, fordi kostpriserne vises."""
 from __future__ import annotations
 
+from collections import Counter
 from datetime import date, timedelta
 from typing import Literal
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
 from .. import omraader
-from ..butiksdata.produkter import WEB_TEKST
+from ..butiksdata.egne_billeder import BilledFejl
+from ..butiksdata.produkter import WEB_TEKST, farver
 from ..butiksdata.webshop_web import levnavne
 from ..db import DK, nu, plus_maaneder
+from ..integrationer.sumoshop import SumoFejl
 from ..liv_og_stiil.brugere import kraev_rolle
 from ..web import besked, tjek_csrf, vis
 from .varer import STATUS, WebshopVarer
@@ -32,6 +36,21 @@ def _faelles(request: Request, lev: str) -> dict:
                                     key=lambda x: x[1].lower())}
 
 
+def _til_webshoppen(varer: list[dict]) -> list[dict]:
+    """Uden flueben i DDD skal en ny vare ikke i webshoppen."""
+    return [x for x in varer if x["sumo"] or x["web"] != "nej"]
+
+
+def _forloeb(request: Request, **kendt: int) -> list[dict]:
+    """De tre trin med antal. kendt: antal, siden allerede har regnet ud."""
+    v = _varer(request)
+    tael = {"nye": lambda: len(_til_webshoppen(v.aabne(nu().astimezone(DK).date()))), "uden": lambda: len(v.uden_billeder()), "klar": lambda: len(v.klar())}
+    antal = {k: kendt[k] if k in kendt else f() for k, f in tael.items()}
+    return [{"navn": "1. Nye varer", "href": "/webshop/vedligehold", "antal": antal["nye"], "tekst": "skal gøres klar"},
+            {"navn": "2. Find billeder", "href": "/webshop/uden-billeder", "antal": antal["uden"], "tekst": "varer mangler billede"},
+            {"navn": "3. Læg i SUMOshop", "href": "/webshop/klar", "antal": antal["klar"], "tekst": "venter på SUMOshop"}]
+
+
 def _dato(t: str) -> date | None:
     try:
         return date.fromisoformat(t)
@@ -41,13 +60,96 @@ def _dato(t: str) -> date | None:
 
 @router.get("")
 def forside(request: Request):
-    return vis(request, "omraade_forside.html", omraade=omraader.aktuelt("/webshop"))
+    o, antal = omraader.aktuelt("/webshop"), {t["href"]: t["antal"] for t in _forloeb(request)}
+    return vis(request, "omraade_forside.html", omraade={**o, "undersider": [
+        {**u, "navn": f"{u['navn']} ({antal[u['href']]})"} if u["href"] in antal else u for u in o["undersider"]]})
+
+
+def _navn(navne: dict, nr: int) -> str:
+    return navne.get(nr, f"Leverandør {nr}")
 
 
 @router.get("/uden-billeder")
 def uden_billeder(request: Request, lev: str = "", lager: str = "ja", vises: str = ""):
-    varer = _varer(request).uden_billeder(int(lev) if lev.isdigit() else None, lager, vises if vises in ("ja", "nej") else "")
-    return vis(request, "webshop/uden_billeder.html", varer=varer, lager=lager, vises=vises, **_faelles(request, lev))
+    """Begynder med leverandørerne. Er en valgt, vises dens varer og kun dens egne billedsteder. lev=alle: alle samlet."""
+    nr, vises = int(lev) if lev.isdigit() else None, vises if vises in ("ja", "nej") else ""
+    f = _faelles(request, lev)
+    e = request.app.state.egne_billeder
+    varer = _varer(request).uden_billeder(nr, lager, vises)
+    steder = e.billedsteder(f["navne"])
+    if nr is None and lev != "alle":
+        antal = Counter(v["levnr"] for v in varer)
+        oversigt = [{"nr": n, "navn": _navn(f["navne"], n), "antal": a, "steder": steder.get(n, [])} for n, a in antal.items()]
+        return vis(request, "webshop/uden_billeder_oversigt.html", oversigt=sorted(oversigt, key=lambda x: (-x["antal"], x["navn"].lower())),
+                   ialt=len(varer), lager=lager, vises=vises, forloeb=_forloeb(request), **f)
+    return vis(request, "webshop/uden_billeder.html", varer=varer, lager=lager, vises=vises, forloeb=_forloeb(request), nr=nr, levnavn=_navn(f["navne"], nr) if nr is not None else "",
+               steder=[{**s, "forside": _forside(s["adresse"])} for s in steder.get(nr, [])], zip=nr in request.app.state.billedbank.leverandoerer(f["navne"]), **f)
+
+
+@router.get("/klar")
+def klar(request: Request):
+    """Billeder, der er lagt i appen, og som en person skal lægge på varekortet i SUMOshop."""
+    linjer = _varer(request).klar()
+    return vis(request, "webshop/klar.html", linjer=linjer, forloeb=_forloeb(request, klar=len(linjer)), **_faelles(request, ""))
+
+
+@router.post("/klar/{sumo_id}/tjek")
+def klar_tjek(request: Request, sumo_id: int):
+    b = request.app.state.produktbilleder
+    try:
+        if b.tjek(sumo_id):
+            besked(request, "Billedet er kommet i webshoppen, og varen er væk fra listen.")
+        else:
+            besked(request, "Billedet er ikke i webshoppen endnu.", "advarsel")
+    except SumoFejl as e:
+        besked(request, str(e), "fejl")
+    return RedirectResponse("/webshop/klar", 303)
+
+
+def _forside(adresse: str) -> str:
+    """Stedet uden en bestemt vare."""
+    d = urlsplit(adresse)
+    return f"{d.scheme}://{d.netloc}/" if "{" in adresse else adresse
+
+
+# ---------- billedsteder ----------
+@router.get("/billedsteder")
+def billedsteder(request: Request):
+    f = _faelles(request, "")
+    steder = request.app.state.egne_billeder.billedsteder(f["navne"])
+    antal = Counter(v["levnr"] for v in _varer(request).uden_billeder())
+    alle = [{"nr": nr, "navn": navn, "antal": antal[nr], "steder": steder.get(nr, [])} for nr, navn in f["leverandoerer"]]
+    return vis(request, "webshop/billedsteder.html", sat=[x for x in alle if x["steder"]], mangler=sorted((x for x in alle if not x["steder"] and x["antal"]), key=lambda x: -x["antal"]),
+               andre=[x for x in alle if not x["steder"] and not x["antal"]])
+
+
+@router.get("/billedsteder/{nr}")
+def billedsted(request: Request, nr: int):
+    navne, e = levnavne(request), request.app.state.egne_billeder
+    varer = e.produkter.liste(nr, lager="ja", maks=1) or e.produkter.liste(nr, maks=1)
+    if not varer:
+        raise HTTPException(404, "Leverandøren har ingen varer.")
+    p = varer[0]
+    steder = [{**s, "proev": e.sted_adresse(s["adresse"], p, next(iter(farver(p)), "")), "direkte": "{" in s["adresse"]}
+              for s in e.billedsteder({nr: navne.get(nr, "")}).get(nr, [])]
+    return vis(request, "webshop/billedsted.html", nr=nr, levnavn=_navn(navne, nr), steder=steder, p=p)
+
+
+@router.post("/billedsteder/{nr}/{handling}")
+async def billedsted_gem(request: Request, nr: int, handling: Literal["tilfoej", "fjern"]):
+    form, e = await request.form(), request.app.state.egne_billeder
+    navn, felt = levnavne(request).get(nr, ""), lambda n: str(form.get(n) or "")
+    if handling == "fjern":
+        ok = felt("sted").isdigit() and e.fjern_sted(nr, navn, int(felt("sted")))
+        besked(request, "Billedstedet er fjernet." if ok else "Billedstedet findes ikke længere.", "ok" if ok else "fejl")
+    else:
+        try:
+            direkte = e.tilfoej_sted(nr, navn, felt("navn"), felt("adresse")[:500], felt("note"))
+            besked(request, "Billedstedet er gemt. Appen fandt varenummeret i adressen, så knappen åbner den rigtige vare hver gang. Tryk Prøv for at se det."
+                   if direkte else "Billedstedet er gemt. Der var ikke et varenummer i adressen, så knappen åbner den samme side hver gang, og du søger selv videre.")
+        except BilledFejl as x:
+            besked(request, str(x), "fejl")
+    return RedirectResponse(f"/webshop/billedsteder/{nr}", 303)
 
 
 @router.get("/nye")
@@ -70,11 +172,12 @@ def vedligehold(request: Request):
     """Morgenens liste: hvad er nyt, og hvad mangler, før varen er klar i webshoppen."""
     v, idag = _varer(request), nu().astimezone(DK).date()
     alle = v.aabne(idag)
-    varer = [x for x in alle if x["sumo"] or x["web"] != "nej"]  # uden flueben i DDD skal varen ikke i webshoppen
+    varer = _til_webshoppen(alle)
     igaar = (idag - timedelta(days=1)).isoformat()
-    tekster = any(getattr(r, "path", "").startswith("/webshop/tekster/") for r in request.app.routes)
+    # Tekstforslagene (produkttekster_web) findes, når appen har sat dem op. app.routes viser ikke de inkluderede ruter
+    tekster = getattr(request.app.state, "produkttekster", None) is not None
     return vis(request, "webshop/vedligehold.html", nye=[x for x in varer if x["oprettet"] >= igaar], aeldre=[x for x in varer if x["oprettet"] < igaar],
-               uden_flueben=len(alle) - len(varer), faerdige=v.faerdige(), tekster=tekster, **_faelles(request, ""))
+               uden_flueben=len(alle) - len(varer), faerdige=v.faerdige(), tekster=tekster, forloeb=_forloeb(request, nye=len(varer)), **_faelles(request, ""))
 
 
 @router.post("/vedligehold/{pid}/{handling}")

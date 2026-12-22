@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% from "webshop/_faelles.html" import laes_igen, billedfiltre, trin %}{% block titel %}Find billeder · Webshop{% endblock %}
+{% block indhold %}
+{{ trin(forloeb, '/webshop/uden-billeder') }}
+<div class="kort"><h1>2. Find billeder</h1>
+<p>{{ ialt }} {{ 'vare' if ialt == 1 else 'varer' }} <b class="varsel" style="display:inline">mangler billede i SUMOshop</b>. Vælg en leverandør for at komme i gang.</p>
+<form method="get" class="gitter">{{ billedfiltre(lager, vises) }}<div style="align-self:end"><button>Vis</button></div></form></div>
+{% if oversigt %}<div class="kort"><div class="tabelboks"><table><tr><th>Leverandør</th><th class="tal">Mangler billede</th><th>Billedsted</th><th></th></tr>
+{% for l in oversigt %}<tr><td><b>{{ l.navn }}</b></td><td class="tal">{{ l.antal }}</td><td>{% if l.steder %}{{ l.steder|map(attribute='navn')|join(', ') }}{% else %}<span class="lille">Ikke sat op</span>{% endif %}</td>
+<td><a class="knap lille-knap" href="/webshop/uden-billeder?lev={{ l.nr }}&amp;lager={{ lager|urlencode }}&amp;vises={{ vises }}" aria-label="Vis varer fra {{ l.navn }}">Vis varer</a></td></tr>{% endfor %}</table></div>
+<div class="knaprække"><a class="knap sekundaer" href="/webshop/uden-billeder?lev=alle&amp;lager={{ lager|urlencode }}&amp;vises={{ vises }}">Vis alle leverandører samlet</a></div></div>
+{% else %}<div class="kort"><p>Ingen varer mangler billede med det valg.</p></div>{% endif %}
+{{ laes_igen(csrf, 'billeder', henter, hentebesked) }}
+{% endblock %}

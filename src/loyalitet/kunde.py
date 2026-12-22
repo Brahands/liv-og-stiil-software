@@ -7,14 +7,18 @@
 /g/<token>        gavekortet (side og PDF)
 Linkene indeholder lange tilfældige tokens, så de ikke kan gættes.
 """
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
+from markupsafe import Markup
 
 from ..web import besked, tjek_csrf, vis
 from .gavekort_pdf import lav_pdf
 from .kundeaften import dansk_dato_tid
 from .klub import KLIP_TIL_GAVEKORT, SAMTYKKE_TYPER, KlubFejl, navne, navne_fra_form, normaliser_mobil, vis_mobil
 
+log = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(tjek_csrf)])
 
 
@@ -233,7 +237,24 @@ def min_side(request: Request, token: str):
                typer=SAMTYKKE_TYPER, klip_til_gavekort=KLIP_TIL_GAVEKORT, mobil=vis_mobil(m["mobil"]),
                gavekort=k.gavekort_for(m["id"]), apple_klar=request.app.state.wallet.ops.apple_klar,
                google_klar=request.app.state.wallet.ops.google_klar, mine_aftener=mine,
-               medlemsaftener=medlemsaftener, dato=dansk_dato_tid, koeb=k.koebsliste(m["id"])[:20])
+               medlemsaftener=medlemsaftener, dato=dansk_dato_tid, koeb=k.koebsliste(m["id"])[:20],
+               sociale_feed=sociale_feed(request))
+
+
+def sociale_feed(request: Request):
+    """Pladsen nederst på Min side til de seneste Instagram- og Facebook-opslag.
+    Sociale medier leverer src/sociale_medier.feed_blok(app) -> færdig HTML (kun læsning, cache, ingen kundedata).
+    Findes den ikke endnu, eller fejler den, vises sektionen bare ikke."""
+    try:
+        from ..sociale_medier import feed_blok
+    except ImportError:
+        return None
+    try:
+        html = feed_blok(request.app)
+    except Exception:  # feedet må aldrig vælte kundens side
+        log.exception("Sociale medier-feedet fejlede på Min side")
+        return None
+    return Markup(html) if html else None
 
 
 def _aktivt_medlem(request: Request, token: str):
