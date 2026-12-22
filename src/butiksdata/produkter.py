@@ -141,7 +141,9 @@ PERIODER = ("Måned", "År til dato", "Varens levetid")
 
 def nylig_handel(b) -> str:
     """Brians regel (22-12-2026): fluebenene må kun fjernes, når DDD viser 0 på lager, og varen slet ikke har været på lager eller
-    handlet i 13 måneder. b er DDD's opslag (webshop_robot.Bevaegelser). Returnerer grunden til at lade varen være, eller ''."""
+    handlet i 13 måneder. Er lageret 0, og er sidste køb og salg ældre end det, har varen ikke ligget på lager siden (Brian 23-12-2026).
+    Viser DDD en lagerrettelse i år, lades varen være, for så kan den have været der alligevel.
+    b er DDD's opslag (webshop_robot.Bevaegelser). Returnerer grunden til at lade varen være, eller ''."""
     if b.lager != 0:
         return f"DDD viser {b.lager} på lager."
     graense = stille_graense()
@@ -151,8 +153,6 @@ def nylig_handel(b) -> str:
     if not (b.salg_sidst or b.koeb_sidst):
         return "Varen har ingen køb eller salg i DDD og kan være nyoprettet."
     rettelser = [x for navn, x in ((b.tal or {}).get("bevaegelser") or {}).items() if navn.startswith("Korrektion")]
-    if not rettelser:
-        return "Varens lagerrettelser kunne ikke læses i DDD."
     for r in rettelser:
         if any(x.strip("0,.- ") for x in r.get("År til dato") or []):
             return "Varens lager er rettet i DDD i år."
