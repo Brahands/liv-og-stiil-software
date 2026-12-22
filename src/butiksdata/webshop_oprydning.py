@@ -295,9 +295,11 @@ class WebshopOprydning:
         return noter[0] if len(noter) == 1 else f"{len(noter)} varer blev sprunget over."
 
     def _stoppet(self, kid: int, e: Exception) -> None:
-        n = sum(v["status"] in ("fjernet", "i_gang") for v in self.koersel(kid)["varer"])
-        self._status(kid, "stoppet" if n else "fejl", f"{self._fejltekst(e)} " + (
-            f"{_varer(n)} nåede at blive fjernet. Resten er ikke ændret." if n else "Intet er ændret i DDD."))
+        antal = Counter(v["status"] for v in self.koersel(kid)["varer"])
+        n, usikre = antal["fjernet"], antal["i_gang"]
+        self._status(kid, "stoppet" if n or usikre else "fejl", f"{self._fejltekst(e)} " + (
+            f"{_varer(n)} nåede at blive fjernet. " + (f"{_varer(usikre)} er usikker og skal tjekkes i DDD. " if usikre else "")
+            + "Resten er ikke ændret." if n or usikre else "Intet er ændret i DDD."))
 
     def _laes_hold(self, kid: int, hold: list[int]) -> None:
         k = self.koersel(kid)
