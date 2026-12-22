@@ -23,6 +23,68 @@
   d.addEventListener('close', () => { nr++; clearTimeout(ur); });
   d.addEventListener('click', e => { if (e.target == d) d.close(); });
 })();</script>{% endmacro %}
+{# Billederne på en vare. Skal stå én gang nederst på siden og fylder alle felter med data-billeder. #}
+{% macro billedskript(csrf) %}<script>(() => {
+  const sti = pid => `/butiksdata/produkter/${pid}/billeder`;
+  const kald = async (boks, adr, data) => {
+    try {
+      const r = await fetch(adr, data ? {method: 'POST', body: data} : {});
+      if (!r.ok || r.redirected) throw 0;
+      boks.innerHTML = await r.text();
+      const foerste = boks.querySelector('figure img'), plads = boks.closest('details')?.querySelector('summary > img, summary > .varebillede-tom');
+      if (plads && data) {
+        const ny = document.createElement(foerste ? 'img' : 'span');
+        if (foerste) { ny.src = foerste.src; ny.alt = ''; } else ny.className = 'varebillede-tom';
+        plads.replaceWith(ny);
+      }
+      return true;
+    } catch {
+      const p = document.createElement('p'); p.className = 'besked fejl'; p.setAttribute('role', 'alert');
+      p.textContent = data ? 'Det lykkedes ikke. Billedet er måske for stort, eller forbindelsen røg. Opdatér siden, og prøv igen.' : 'Billederne kunne ikke hentes. Opdatér siden, og prøv igen.';
+      boks.querySelectorAll('[role=alert]').forEach(x => x.remove()); boks.prepend(p); boks.classList.remove('arbejder');
+      return false;
+    }
+  };
+  const formular = felter => { const d = new FormData(); d.append('csrf', {{ csrf|tojson }}); for (const [k, v] of felter) d.append(k, v); return d; };
+  const laegOp = async (boks, farve, filer) => {
+    filer = [...filer];
+    const fejl = [];
+    if (!filer.length) fejl.push('Der var ikke et billede i det, du satte ind. Højreklik på billedet, vælg Kopiér billede, og prøv igen.');
+    boks.classList.add('arbejder');
+    for (const [i, fil] of filer.entries()) {
+      const b = [...boks.querySelectorAll('.farvefelt')].find(x => x.dataset.farve === farve)?.querySelector('.billedfelt b');
+      if (b) b.textContent = `Gemmer ${i + 1} af ${filer.length} ...`;
+      if (!await kald(boks, sti(boks.dataset.billeder), formular([['farve', farve], ['billede', fil]]))) return;
+      const f = boks.querySelector('[role=alert]'); if (f) fejl.push(f.textContent);
+    }
+    boks.classList.remove('arbejder');
+    boks.querySelectorAll('[role=alert]').forEach(x => x.remove());
+    for (const t of fejl.reverse()) { const p = document.createElement('p'); p.className = 'besked fejl'; p.setAttribute('role', 'alert'); p.textContent = t; boks.prepend(p); }
+  };
+  document.querySelectorAll('[data-billeder]').forEach(boks => {
+    const farve = e => e.target.closest('.farvefelt')?.dataset.farve, felt = e => e.target.closest?.('.billedfelt');
+    const d = boks.closest('details'), hent = () => { if (!boks.innerHTML) kald(boks, sti(boks.dataset.billeder)); };
+    if (d) d.addEventListener('toggle', () => { if (d.open) hent(); }); else hent();
+    if (d?.open) hent();
+    const vaelg = e => felt(e).parentElement.querySelector('input[type=file]').click();
+    boks.addEventListener('click', async e => {
+      const k = e.target.closest('[data-handling]');
+      if (k) { k.disabled = true; await kald(boks, `${sti(boks.dataset.billeder)}/${k.dataset.handling}`, formular([])); }
+      else if (felt(e) && !e.target.closest('.indsaet')) vaelg(e);
+    });
+    boks.addEventListener('keydown', e => {
+      if (e.target.matches('.billedfelt') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); vaelg(e); }
+    });
+    boks.addEventListener('beforeinput', e => { if (e.target.closest('.indsaet')) e.preventDefault(); });
+    boks.addEventListener('change', e => { if (e.target.type === 'file' && e.target.files.length) laegOp(boks, farve(e), e.target.files); });
+    boks.addEventListener('paste', e => { if (felt(e)) { e.preventDefault(); laegOp(boks, farve(e), e.clipboardData.files); } });
+    boks.addEventListener('dragover', e => { if (felt(e)) felt(e).classList.add('over'); });
+    boks.addEventListener('dragleave', e => { felt(e)?.classList.remove('over'); });
+    boks.addEventListener('drop', e => { if (felt(e)) { e.preventDefault(); felt(e).classList.remove('over'); laegOp(boks, farve(e), e.dataTransfer.files); } });
+  });
+  // Rammer man ved siden af feltet, må browseren ikke forlade siden for at vise billedet
+  for (const n of ['dragover', 'drop']) window.addEventListener(n, e => e.preventDefault());
+})();</script>{% endmacro %}
 {# Én vare med hele familien. Linjen foldes ud til farver og størrelser. valg=True giver et flueben for hele varen. #}
 {% macro varelinje(v, levnavn, web_tekst, valg=False, note="") %}
 <div class="varelinje">
@@ -38,9 +100,10 @@
 <span class="varemaerker"><span class="maerke {{ 'aktiv' if v.paa_lager }}">{{ v.antal }} på lager</span><span class="maerke {{ 'aktiv' if v.web == 'ja' else 'afventer' if v.web not in ('', 'nej') }}">DDD-flueben: {{ web_tekst[v.web]|lower }}</span>{% if v.sumo %}<span class="maerke {{ 'aktiv' if v.sumo == 'ja' }}">SUMOshop: {{ 'vises' if v.sumo == 'ja' else 'skjult' }}</span>{% endif %}</span>
 <span class="varepris"><b>{{ v.salg_oere|kr2 }} kr</b><span class="lille">kost {{ v.kost_oere|kr2 }}</span></span>
 </summary>
-<div class="varefamilie">{% if v.billeder|length > 1 %}<div class="farvebilleder">{% for b in v.billeder %}<img src="/butiksdata/produkter/billede/{{ b }}" alt="" loading="lazy">{% endfor %}</div>{% endif %}<div class="tabelboks"><table><tr><th>Farve og størrelse</th><th>EDB-nr.</th><th>EAN</th><th class="tal">Lager</th><th class="tal">Kost</th><th class="tal">Salg</th></tr>
+<div class="varefamilie">{% if valg and v.billeder|length > 1 %}<div class="farvebilleder">{% for b in v.billeder %}<img src="/butiksdata/produkter/billede/{{ b }}" alt="" loading="lazy">{% endfor %}</div>{% endif %}<div class="tabelboks"><table><tr><th>Farve og størrelse</th><th>EDB-nr.</th><th>EAN</th><th class="tal">Lager</th><th class="tal">Kost</th><th class="tal">Salg</th></tr>
 {% for x in v.variantliste %}<tr><td>{{ x.tekst }}</td><td>{{ x.edbnr }}</td><td>{{ x.ean }}{% if not x.laest_ean %} *{% endif %}</td><td class="tal">{{ x.antal }}</td><td class="tal">{{ x.kost_oere|kr2 }}</td><td class="tal">{{ x.salg_oere|kr2 }}</td></tr>{% endfor %}</table></div>
 {% if v.variantliste|selectattr('laest_ean', 'none')|list %}<p class="lille">* Beregnet ud fra EDB-nummeret og ikke læst i DDD endnu. Har varen leverandørens eget EAN, kan nummeret være et andet.</p>{% endif %}
+{% if not valg %}<div data-billeder="{{ v.id }}"></div>{% endif %}
 <p><a class="knap sekundaer lille-knap" href="/butiksdata/produkter/{{ v.id }}">Åbn varen</a></p></div>
 </details></div>
 {% endmacro %}

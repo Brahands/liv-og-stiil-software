@@ -182,6 +182,17 @@ table.rapport td:nth-child(2){min-width:12rem}
 .varelinje img,.varebillede-tom{width:64px;height:80px;flex:none;object-fit:cover;border-radius:8px;background:var(--offwhite)}
 .varebillede-tom{border:1px dashed var(--sandbeige)}
 .farvebilleder{display:flex;gap:.5rem;flex-wrap:wrap;padding:.5rem 0}
+.farvefelt{border-top:1px solid #DDDBD7;padding:.5rem 0 .8rem}
+.billedrk{display:flex;gap:1rem;flex-wrap:wrap;align-items:flex-start}
+.billedfelt{width:15rem;padding:1rem .8rem;border:2px dashed #A9A399;border-radius:12px;background:var(--flade);display:flex;flex-direction:column;align-items:center;gap:.45rem;text-align:center;cursor:pointer}
+.billedfelt b{font-weight:600}
+.billedfelt:hover,.billedfelt.over{border-color:var(--sort);background:var(--offwhite)}
+.billedfelt .indsaet{border:1px solid #A9A399;border-radius:8px;padding:.35rem .6rem;font-size:.85rem;cursor:text;caret-color:transparent;width:100%}
+.arbejder{pointer-events:none;opacity:.7}
+.farvefelt figure{margin:0;width:9.5rem}
+.farvefelt figure img{width:100%;height:12rem;object-fit:contain;background:var(--flade);border-radius:8px;display:block}
+.farvefelt figcaption{display:flex;flex-direction:column;gap:.3rem;align-items:flex-start;margin-top:.4rem;font-size:.85rem}
+.billedadvarsel{color:#8A3B12}
 .varetekst{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.4}
 .varemaerker{display:flex;flex-direction:column;gap:.3rem;align-items:flex-end}
 .varepris{min-width:6.5rem;display:flex;flex-direction:column;text-align:right}

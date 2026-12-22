@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "butiksdata/_varelinje.html" import opslag_dialog %}{% block titel %}{{ p.dessin }} · Produkter{% endblock %}
+{% extends "base.html" %}{% from "butiksdata/_varelinje.html" import opslag_dialog, billedskript %}{% block titel %}{{ p.dessin }} · Produkter{% endblock %}
 {% block indhold %}
 <div class="kort">{% if p.billeder %}<img class="varebillede-stort" src="/butiksdata/produkter/billede/{{ p.billeder[0] }}" alt="{{ p.dessin }}">{% endif %}<h1>{{ p.dessin or p.varenr }}</h1>
 <p>{{ navne.get(p.levnr, 'Leverandør ' ~ p.levnr) }}, varenr. {{ p.varenr }}, varegruppe {{ p.vgr }}. {{ p.antal }} på lager.</p>
@@ -15,5 +15,6 @@
 <div class="tabelboks"><table><tr><th>EDB-nr.</th><th>EAN</th><th>Farve og størrelse</th><th class="tal">Lager</th><th class="tal">Kost</th><th class="tal">Salg</th></tr>
 {% for v in p.variantliste %}<tr><td>{{ v.edbnr }}</td><td>{{ v.ean }}{% if not v.laest_ean %} *{% endif %}</td><td>{{ v.tekst }}</td><td class="tal">{{ v.antal }}</td><td class="tal">{{ v.kost_oere|kr2 }}</td><td class="tal">{{ v.salg_oere|kr2 }}</td></tr>{% endfor %}</table></div>
 {% if p.variantliste|selectattr('laest_ean', 'none')|list %}<p class="lille">* Beregnet ud fra EDB-nummeret og ikke læst i DDD endnu. Har varen leverandørens eget EAN, kan nummeret være et andet.</p>{% endif %}</div>
-{{ opslag_dialog() }}
+<div class="kort"><h2>Billeder</h2><div data-billeder="{{ p.id }}"></div></div>
+{{ opslag_dialog() }}{{ billedskript(csrf) }}
 {% endblock %}

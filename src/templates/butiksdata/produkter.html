@@ -1,10 +1,11 @@
-{% extends "base.html" %}{% from "butiksdata/_varelinje.html" import varelinje, opslag_dialog %}{% block titel %}Produkter · DDD Retail{% endblock %}
+{% extends "base.html" %}{% from "butiksdata/_varelinje.html" import varelinje, opslag_dialog, billedskript %}{% block titel %}Produkter · DDD Retail{% endblock %}
 {% block indhold %}
 <div class="kort"><h1>Produkter</h1>
 <form method="get" class="gitter"><div><label for="soeg">Varenr., navn, EDB-nr. eller EAN</label><input id="soeg" name="soeg" value="{{ soeg }}"></div>
 <div><label for="lev">Leverandør</label><select id="lev" name="lev"><option value="">Alle</option>{% for l in leverandoerer %}<option value="{{ l.levnr }}" {{ 'selected' if lev == l.levnr|string }}>{{ navne.get(l.levnr, 'Leverandør ' ~ l.levnr) }}</option>{% endfor %}</select></div>
 <div><label for="lager">Lager</label><select id="lager" name="lager"><option value="">Alle varer</option><option value="ja" {{ 'selected' if lager == 'ja' }}>På lager</option><option value="nej" {{ 'selected' if lager == 'nej' }}>Helt udsolgt</option></select></div>
 <div><label for="web">Webshop-flueben i DDD</label><select id="web" name="web"><option value="">Alle</option>{% for k, t in web_tekst.items() %}<option value="{{ k or 'ulaest' }}" {{ 'selected' if web == (k or 'ulaest') }}>{{ t }}</option>{% endfor %}<option value="skjult" {{ 'selected' if web == 'skjult' }}>Ja, men skjult i SUMOshop</option></select></div>
+<div><label for="billede">Billede</label><select id="billede" name="billede"><option value="">Alle</option><option value="mangler" {{ 'selected' if billede == 'mangler' }}>Mangler billede</option></select></div>
 <div><label for="sorter">Fold ud sorteret efter</label><select id="sorter" name="sorter" onchange="this.form.submit()"><option value="">Størrelse</option><option value="farve" {{ 'selected' if sorter == 'farve' }}>Farve</option></select></div>
 <div style="align-self:end"><button>Vis</button></div></form>
 </div>
@@ -22,5 +23,5 @@
 <form method="post" action="/butiksdata/produkter/indlaes" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}">
 <label for="pdf">Vareliste (PDF)</label><input type="file" id="pdf" name="pdf" accept="application/pdf" required><p><button>Indlæs</button></p></form>
 {% for s in seneste %}<p class="lille">{{ s.tid|tid }}: liste fra {{ s.listedato|dkdato }}, {{ s.varer }} varer, {{ s.nye }} nye.</p>{% endfor %}</div>
-{{ opslag_dialog(sorter) }}
+{{ opslag_dialog(sorter) }}{{ billedskript(csrf) }}
 {% endblock %}

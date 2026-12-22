@@ -1,0 +1,19 @@
+{# Varens billeder pr. farve. Hentes af billedskript i _varelinje.html, når varen foldes ud. #}
+{% if fejl %}<p class="besked fejl" role="alert">{{ fejl }}</p>{% endif %}
+{% if fjernet %}<p class="besked ok">Billedet er fjernet. <button type="button" class="sekundaer lille-knap" data-handling="{{ fjernet }}/fortryd">Fortryd</button></p>{% endif %}
+{% for f in farver %}<section class="farvefelt" data-farve="{{ f.farve }}">
+<p><b>{{ f.farve or 'Varen' }}</b> <span class="lille">{{ f.antal }} på lager · {{ {'ja': 'Vises i SUMOshop', 'nej': 'Skjult i SUMOshop', '': 'Findes ikke i SUMOshop'}[f.sumo] }}</span></p>
+<div class="billedrk">
+<div class="billedfelt" tabindex="0" role="button" aria-label="Læg billeder på {{ f.farve or 'varen' }}: klik for at vælge filer">
+<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.6"/></svg>
+<b>Træk billeder hertil</b><span>eller klik for at vælge</span>
+<span class="indsaet" contenteditable="true" role="textbox" aria-label="Sæt et kopieret billede ind">Højreklik her → Sæt ind (Ctrl+V)</span>
+<span class="lille">JPG og PNG gemmes uændret. Andre formater laves om til PNG i fuld opløsning.</span></div>
+<input type="file" accept="image/*,.heic,.heif" multiple hidden>
+{% for b in f.egne %}<figure><a href="/butiksdata/produkter/original/{{ b.id }}" title="Hent originalen"><img src="/butiksdata/produkter/billede/e{{ b.id }}" alt="Billede {{ loop.index }} af {{ f.farve or p.dessin }}"></a>
+<figcaption>{% if loop.first %}<b>Hovedbillede</b>{% else %}<button type="button" class="sekundaer lille-knap" data-handling="{{ b.id }}/hovedbillede">Gør til hovedbillede</button>{% endif %}
+<span class="lille">{{ b.bredde }} x {{ b.hoejde }}</span>{% if b.lille %}<span class="billedadvarsel">Kan blive grynet i webshoppen, som bruger {{ webshop_side }} x {{ webshop_side }}. Find gerne et større.</span>{% endif %}
+<button type="button" class="sekundaer lille-knap" data-handling="{{ b.id }}/fjern">Fjern</button></figcaption></figure>{% endfor %}
+{% for s in f.webshop %}<figure><img src="/butiksdata/produkter/billede/{{ s }}" alt="Webshoppens billede af {{ f.farve or p.dessin }}"><figcaption><span class="lille">Fra webshoppen</span></figcaption></figure>{% endfor %}
+</div></section>{% endfor %}
+<p class="lille">Billederne gemmes her i appen. De sendes ikke til SUMOshop endnu, og en skjult vare bliver ved med at være skjult.</p>
