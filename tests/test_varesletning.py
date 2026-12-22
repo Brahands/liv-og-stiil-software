@@ -9,7 +9,7 @@ from src.butiksdata.produkter import Produkter
 from src.butiksdata.robot import RobotFejl
 from src.butiksdata.vareliste import ListeVare, ListeVariant, Vareliste
 from src.butiksdata.varesletning import VareSletning
-from src.butiksdata.webshop_oprydning import OprydningFejl, WebshopOprydning
+from src.butiksdata.webshop_oprydning import ALLE, OprydningFejl, WebshopOprydning
 from src.butiksdata.webshop_robot import Bevaegelser, KatalogVare
 from src.config import hent_indstillinger
 from tests.test_webshop_oprydning import ddd, vent  # noqa: F401  ddd er en fixture
@@ -99,6 +99,17 @@ def test_loft_antal_og_kopi(s):
     j = slet(s, "T1", "T2", "T3")
     assert [v["status"] for v in j["varer"]] == ["spaerret", "sprunget", "slettet"] and "2 blev ikke slettet" in j["besked"]
     assert "T1" not in numre(s) and "T2" in numre(s)  # DDD's nej er endeligt, en læsefejl er ikke
+
+
+def test_loftet_foelger_det_stoerste_job(s):
+    s.o.produkter.indlaes(liste(tomme=range(30)))
+    slet(s, "T0")
+    with pytest.raises(OprydningFejl):
+        slet(s, *(f"T{n}" for n in range(1, 7)))
+    slet(s, *(f"T{n}" for n in range(1, 6)))
+    assert s.loft() == 100
+    slet(s, *(f"T{n}" for n in range(6, 26)))
+    assert s.loft() == ALLE
 
 
 def test_uden_kopi_slettes_intet_og_fejl_stopper(s, monkeypatch):

@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from ..liv_og_stiil.brugere import kraev_rolle
 from ..web import besked, tjek_csrf, vis
 from .varesletning import JOB_TEKST, VARE_TEKST, VareSletning
-from .webshop_oprydning import OprydningFejl
+from .webshop_oprydning import OprydningFejl, loft_visning
 from .webshop_web import levnavne
 
 OPRYDNING = "/butiksdata/oprydning"
@@ -59,7 +59,7 @@ def liste(request: Request, lev: str = ""):
         antal[v["levnr"]] = antal.get(v["levnr"], 0) + 1
     leverandoerer = sorted(((nr, navne.get(nr, f"Leverandør {nr}"), n) for nr, n in antal.items()), key=lambda x: x[1].lower())
     varer = sorted((v for v in alle if not lev or str(v["levnr"]) == lev), key=lambda v: v["levnavn"].lower())
-    return vis(request, "butiksdata/wo_slet.html", varer=varer, ialt=len(alle), leverandoerer=leverandoerer, lev=lev, loft=s.loft(),
+    return vis(request, "butiksdata/wo_slet.html", varer=varer, ialt=len(alle), leverandoerer=leverandoerer, lev=lev, **loft_visning(s.loft()),
                koerer=s.o.koerer, aktiv=s.o.aktiv(), sletter=s.aktiv(), jobs=s.jobs(), navne=navne, job_tekst=JOB_TEKST, vare_tekst=VARE_TEKST)
 
 

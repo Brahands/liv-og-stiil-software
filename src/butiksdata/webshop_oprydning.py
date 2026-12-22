@@ -9,7 +9,8 @@ Reglerne (Brian 21-12-2026): Der køres aldrig bare en stor kørsel. Webshoppen 
   4. Efter hver vare læses DDD igen. Ved den første afvigelse stopper robotten.
   5. "Fortryd kørsel" sætter hvert flueben tilbage, som det stod i kopien.
 Loftet over antal varer pr. kørsel er 1, indtil én vare er fjernet og ført tilbage igen, og ejeren har set på
-hjemmesiden, at varen kom tilbage med tekst og billeder. Derefter er det 5, og når en kørsel med mindst 5 varer er gået godt, 50.
+hjemmesiden, at varen kom tilbage med tekst og billeder. Derefter er det 5. Når en kørsel med mindst 5 varer er gået godt, er det
+100, og efter en med mindst 20 er der intet loft. Varer uden flueben tæller ikke med, for dér har robotten intet ændret.
 """
 from __future__ import annotations
 
@@ -42,11 +43,13 @@ CREATE TABLE IF NOT EXISTS webshop_tjek (  -- varerne, som de stod i SUMOshop f�
 """
 
 STATUS_TEKST = {"laeser": "Prøvekørsel i gang", "klar": "Prøven er færdig, intet er slettet", "koerer": "Robotten fjerner",
-                "faerdig": "Fjernet fra webshoppen", "stoppet": "Stoppet", "fortryder": "Robotten lægger tilbage",
+                "faerdig": "Fjernet fra webshoppen", "tom": "Der var intet at fjerne", "stoppet": "Stoppet", "fortryder": "Robotten lægger tilbage",
                 "fortrudt": "Lagt tilbage i webshoppen", "fejl": "Stoppet, intet er slettet"}
 VARE_TEKST = {"valgt": "Ikke læst", "kopieret": "Kopi gemt, ikke slettet", "i_gang": "Usikker: tjek varen i DDD",
-              "fjernet": "Fjernet fra webshoppen", "fortrudt": "Lagt tilbage"}
-LOFT_TRIN = (1, 5, 50)
+              "fjernet": "Fjernet fra webshoppen", "fortrudt": "Lagt tilbage", "uden": "Havde intet flueben i forvejen"}
+ALLE = 1_000_000  # intet loft
+LOFT_TRIN = ((0, 5), (5, 100), (20, ALLE))  # (så mange varer i ét job er gået godt, så mange må der tages)
+ANTAL_VALG = (1, 5, 20, 50, 100, ALLE)
 FASE_TEKST = {"foer": "Før sletning", "slettet": "Efter sletning", "tilbage": "Efter tilbagelægning"}
 TJEK_FELTER = {"title": "navn", "description": "tekst", "metatitle": "søgetitel", "metadescription": "søgetekst",
                "sections_id": "sektion", "categories_id": "kategori", "brand_id": "mærke", "price": "pris"}
@@ -55,6 +58,18 @@ MAKS_TJEK = 25  # varer i SUMOshop pr. tryk på "Tjek i SUMOshop"
 
 class OprydningFejl(ValueError):
     pass
+
+
+def loft_efter(stoerste: int) -> int:
+    """Loftet, når det største job, der er gået godt, havde så mange varer."""
+    return next(loft for krav, loft in reversed(LOFT_TRIN) if stoerste >= krav)
+
+
+def loft_visning(loft: int) -> dict:
+    """Det, siderne skal bruge til at vise valget af antal, og hvad der åbner for det næste trin."""
+    trin = next((k for k, l in LOFT_TRIN if l > loft), None) if loft > 1 else None
+    return {"loft": loft, "naeste_trin_antal": trin, "naeste_loft": next((l for _, l in LOFT_TRIN if l > loft), None),
+            "antal_valg": [(n, "Alle" if n == ALLE else str(n), n <= loft) for n in ANTAL_VALG], "ALLE": ALLE}
 
 
 class WebshopOprydning:
@@ -73,6 +88,17 @@ class WebshopOprydning:
                       "WHERE status IN ('koerer', 'fortryder')")
             c.execute("UPDATE koersel SET status='fejl', besked='Appen blev genstartet under prøvekørslen.' "
                       "WHERE status='laeser'")
+            self._ret_uden_flueben(c)
+
+    @staticmethod
+    def _ret_uden_flueben(c) -> None:
+        """Indtil 22-12-2026 stod varer uden flueben som fjernet, selv om robotten ikke havde ændret noget."""
+        ramt = [(r["id"], r["koersel_id"]) for r in c.execute("SELECT id, koersel_id, kopi FROM koersel_vare WHERE status='fjernet' "
+                                                             "AND kopi IS NOT NULL") if not Flueben.fra_dict(json.loads(r["kopi"])).i_webshop]
+        c.executemany("UPDATE koersel_vare SET status='uden' WHERE id=?", [(i,) for i, _ in ramt])
+        c.executemany("UPDATE koersel SET status='tom', besked=? WHERE id=? AND status='faerdig' AND NOT EXISTS "
+                      "(SELECT 1 FROM koersel_vare v WHERE v.koersel_id=koersel.id AND v.status<>'uden')",
+                      [("Varerne havde intet webshop-flueben i forvejen. Intet er ændret i DDD.", k) for k in {k for _, k in ramt}])
 
     @property
     def koerer(self) -> bool:
@@ -167,14 +193,11 @@ class WebshopOprydning:
     # ---------- loft ----------
     def loft(self) -> int:
         with self.db.forbindelse() as c:
-            stor = c.execute("SELECT 1 FROM koersel k WHERE status IN ('faerdig','fortrudt') AND (SELECT COUNT(*) FROM "
-                             "koersel_vare v WHERE v.koersel_id=k.id AND v.status IN ('fjernet','fortrudt')) >= ?",
-                             (LOFT_TRIN[1],)).fetchone()
+            stoerste = c.execute("SELECT MAX(n) FROM (SELECT COUNT(*) AS n FROM koersel k JOIN koersel_vare v ON v.koersel_id=k.id WHERE "
+                                 "k.status IN ('faerdig','fortrudt') AND v.status IN ('fjernet','fortrudt') GROUP BY k.id)").fetchone()[0]
             proevet = c.execute("SELECT 1 FROM koersel_vare v JOIN koersel k ON k.id=v.koersel_id "
                                 "WHERE k.status='fortrudt' AND v.status='fortrudt' AND k.hjemmeside_ok IS NOT NULL").fetchone()
-        if not proevet:
-            return LOFT_TRIN[0]
-        return LOFT_TRIN[2] if stor else LOFT_TRIN[1]
+        return loft_efter(stoerste or 0) if proevet else 1
 
     def bekraeft_hjemmeside(self, kid: int) -> None:
         """Ejeren har set, at varen er tilbage på livogstiil.dk med tekst, billeder og kategori."""
@@ -331,9 +354,17 @@ class WebshopOprydning:
             if v["status"] not in vaelg or kun not in (None, v["id"]):
                 continue
             vare, kopi = self._som_vare(k, v), Flueben.fra_dict(v["kopi"])
+            if not tilbage and not kopi.i_webshop:
+                self._varestatus(v["id"], "uden")
+                continue
             ids[vare] = v
             maal[vare] = kopi if tilbage else kopi.uden_webshop()
             opgaver.append((vare, kopi.uden_webshop(), kopi) if tilbage else (vare, kopi, kopi.uden_webshop()))
+
+        uden = sum(v["status"] == "uden" for v in self.koersel(kid)["varer"])
+        if not opgaver:
+            self._status(kid, "tom", f"{'Varen' if uden == 1 else 'Varerne'} havde intet webshop-flueben i forvejen. Intet er ændret i DDD.")
+            return
 
         def foer(vare):
             self._varestatus(ids[vare]["id"], "i_gang")
@@ -361,7 +392,8 @@ class WebshopOprydning:
         rest = any(v["status"] in ("fjernet", "i_gang") for v in self.koersel(kid)["varer"])
         self._status(kid, "fortrudt" if tilbage and not rest else "faerdig",
                      f"{len(opgaver)} {'vare' if len(opgaver) == 1 else 'varer'} er "
-                     f"{'lagt tilbage, som de stod i kopien,' if tilbage else 'fjernet fra webshoppen'} og kontrolleret i DDD.")
+                     f"{'lagt tilbage, som de stod i kopien,' if tilbage else 'fjernet fra webshoppen'} og kontrolleret i DDD."
+                     + (f" {uden} {'vare' if uden == 1 else 'varer'} havde intet flueben i forvejen." if uden and not tilbage else ""))
 
     def _varestatus(self, vid: int, status: str) -> None:
         with self.db.forbindelse() as c:

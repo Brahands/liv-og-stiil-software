@@ -1,7 +1,7 @@
 {# Én vare med hele familien. Linjen foldes ud til farver og størrelser. valg=True giver et flueben for hele varen. #}
 {% macro varelinje(v, levnavn, web_tekst, valg=False, note="") %}
 <div class="varelinje">
-{% if valg %}<input type="checkbox" name="vare" value="{{ v.id }}" aria-label="Vælg {{ v.varenr }} {{ v.dessin }} med alle farver og størrelser" data-navn="{{ v.varenr }} {{ v.dessin }}" {{ 'data-lager' if v.paa_lager }} {{ 'disabled' if v.ens > 1 }} {{ 'data-rest' if v.sidst != 'fjernet' and v.web != 'nej' and v.ens == 1 }}>{% endif %}
+{% if valg %}<input type="checkbox" name="vare" value="{{ v.id }}" aria-label="Vælg {{ v.varenr }} {{ v.dessin }} med alle farver og størrelser" data-navn="{{ v.varenr }} {{ v.dessin }}" {{ 'data-lager' if v.paa_lager }} {{ 'disabled' if v.ens > 1 or v.web == 'nej' }} {{ 'data-rest' if v.sidst != 'fjernet' and v.web != 'nej' and v.ens == 1 and not v.paa_lager }}>{% endif %}
 <details><summary>
 {% if v.billeder %}<img src="/butiksdata/produkter/billede/{{ v.billeder[0] }}" alt="" loading="lazy">{% else %}<span class="varebillede-tom" aria-hidden="true"></span>{% endif %}
 <span class="varetekst"><b>{{ v.dessin or v.varenr }}</b>

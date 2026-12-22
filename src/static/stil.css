@@ -194,6 +194,10 @@ table.rapport td:nth-child(2){min-width:12rem}
 .valglinje{position:sticky;top:0;z-index:5;background:var(--flade);border-bottom:1px solid var(--linje);padding:.8rem 0;margin-bottom:.4rem}
 .testbaand~main .valglinje{top:1.8rem}
 .valglinje .knaprække{margin:0}
+.valglinje .knaprække+.knaprække{margin-top:.7rem}
+.valglinje .knaprække:first-child{align-items:flex-end}
+.antalvalg{margin:0}
+.antalvalg select{margin-bottom:0}
 dialog{border:1px solid var(--linje);border-radius:var(--runding);padding:1.6rem 1.8rem;max-width:34rem;width:calc(100% - 2rem);background:var(--flade);color:var(--tekst)}
 dialog::backdrop{background:rgba(30,29,28,.55)}
 dialog h2{margin-top:0}
