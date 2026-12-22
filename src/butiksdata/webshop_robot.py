@@ -114,8 +114,8 @@ BEVAEGELSER_JS = """() => {
     if (hoved.some(h => !h)) return null;
     const ud = {};
     for (const r of celler) {
-        if (r.h > hoved[0].v + 2 || r.o < hoved[0].o || !/^(Køb|Salg|Korrektion status|Korrektion manuel|Vareforbrug|Bruttoavance)$/.test(r.t)) continue;
-        ud[r.t] = Object.fromEntries(hoved.map(h => [h.t, celler.filter(c => (c.o + c.n) / 2 > r.o && (c.o + c.n) / 2 < r.n
+        if (r.h > hoved[0].v + 2 || r.o < hoved[0].o || !/^(Køb|Salg|Korrektion ?status|Korrektion ?manuel|Vareforbrug|Bruttoavance)$/.test(r.t)) continue;
+        ud[r.t.replace(/^Korrektion ?/, 'Korrektion ')] = Object.fromEntries(hoved.map(h => [h.t, celler.filter(c => (c.o + c.n) / 2 > r.o && (c.o + c.n) / 2 < r.n
             && (c.v + c.h) / 2 > h.v && (c.v + c.h) / 2 < h.h).sort((a, b) => a.v - b.v).map(c => c.t)]));
     }
     return ud;

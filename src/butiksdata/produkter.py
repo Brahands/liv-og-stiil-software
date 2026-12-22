@@ -11,6 +11,7 @@ import json
 import re
 from collections import Counter
 from datetime import timedelta
+from decimal import Decimal
 from pathlib import Path
 
 from ..db import DK, Database, iso, nu, nu_iso, plus_maaneder
@@ -96,6 +97,26 @@ def sorter(p: dict, efter: str = "stoerrelse") -> dict:
     if rk:
         p["tal"]["varianter"] = sorted(rk, key=lambda r: plads(_n(r["Farve"]), _n(r["Størrelse"])))
     return p
+
+
+PERIODER = ("Måned", "År til dato", "Varens levetid")
+
+
+def bevaegelser(tal: dict) -> list[tuple[str, list[tuple[str, str]]]]:
+    """Linjerne i tabellen Varebevægelser som [(navn, [(antal eller procent, beløb) pr. periode])]. DDD's to slags
+    korrektioner er lagt sammen til én linje (Brian 22-12-2026)."""
+    def talvaerdi(t):
+        return Decimal(t.replace(".", "").replace(",", ".")) if t not in ("", "-") else Decimal(0)
+    b = dict(tal["bevaegelser"])
+    korr = [b.pop(n) for n in ("Korrektion status", "Korrektion manuel") if n in b]
+    ud = {n: [tuple((b[n].get(q) or []) + ["", ""])[:2] for q in PERIODER] for n in b}
+    if korr:
+        def sum_af(q, i):
+            s = sum(talvaerdi(k[q][i]) for k in korr if len(k.get(q) or []) == 2)
+            return f"{s:.2f}".replace(".", ",") if i else f"{s:f}"
+        ud["Korrektioner i status"] = [(sum_af(q, 0), sum_af(q, 1)) for q in PERIODER]
+    foerst = ("Køb", "Salg", "Korrektioner i status", "Vareforbrug", "Bruttoavance")
+    return [(n, ud[n]) for n in foerst if n in ud]
 
 
 class Produkter:

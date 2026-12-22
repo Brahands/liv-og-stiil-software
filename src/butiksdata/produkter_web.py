@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 
 from ..liv_og_stiil.brugere import kraev_rolle
 from ..web import besked, tjek_csrf, vis
-from .produkter import WEB_TEKST, sorter as sorter_varianter
+from .produkter import WEB_TEKST, bevaegelser, sorter as sorter_varianter
 from .vareliste import IkkeVareliste
 from .webshop_oprydning import OprydningFejl
 from .webshop_web import levnavne
@@ -64,7 +64,7 @@ def _opslag(request: Request, pid: int, sorter: str, fejl: str = ""):
     if not p:
         raise HTTPException(404, "Varen findes ikke.")
     grupper = {g["nr"]: g["navn"] for g in request.app.state.varemodtagelse.vm.varegrupper()}
-    return vis(request, "butiksdata/_opslag.html", v=sorter_varianter(p, sorter), sorter=sorter, koerer=w.koerer, fejl=fejl, status=w.status_besked,
+    return vis(request, "butiksdata/_opslag.html", v=sorter_varianter(p, sorter), bev=bevaegelser(p["tal"]) if p["tal"] else [], sorter=sorter, koerer=w.koerer, fejl=fejl, status=w.status_besked,
                levnavn=levnavne(request).get(p["levnr"], f"Leverandør {p['levnr']}"), vgr=grupper.get(p["vgr"], p["vgr"]), web_tekst=WEB_TEKST)
 
 

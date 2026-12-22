@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from src.butiksdata.produkter import Produkter
+from src.butiksdata.produkter import Produkter, bevaegelser
 from src.butiksdata.robot import RobotFejl
 from src.butiksdata.vareliste import ListeVare, ListeVariant, Vareliste
 from src.butiksdata.webshop_oprydning import ALLE, OprydningFejl, WebshopOprydning
@@ -262,8 +262,8 @@ class FalskDdd:
     def bevaegelser():
         """Som i DDD: perioderne er skilt af tomme, smalle celler, så en celles nummer ikke siger, hvad den er."""
         tal = {"Køb": ("0", "0,00", "27", "4.995,00", "50", "9250,00"), "Salg": ("2", "799,00", "28", "13364,42", "39", "18467,48"),
-               "Korrektion status": ("0", "0,00") * 3, "Vareforbrug": ("-", "370,00") * 3, "Bruttoavance": ("42,12%", "269,20") * 3}
-        mellem = "<td rowspan=7 width=4></td>"
+               "Korrektion<br>status": ("0", "0,00") * 3, "Korrektion manuel": ("-1", "-185,00") * 3, "Vareforbrug": ("-", "370,00") * 3, "Bruttoavance": ("42,12%", "269,20") * 3}
+        mellem = "<td rowspan=8 width=4></td>"
         return ("<table><tr><td rowspan=2></td>" + mellem + mellem.join(f"<td colspan=2>{p}</td>" for p in ("Måned", "År til dato", "Varens levetid"))
                 + "</tr><tr>" + "<td>Antal</td><td>Beløb (DKK)</td>" * 3 + "</tr>"
                 + "".join(f"<tr><td>{n}</td>" + "".join(f"<td>{x}</td>" for x in r) + "</tr>" for n, r in tal.items()) + "</table>")
@@ -464,6 +464,8 @@ def test_robot_slaar_datoer_op(ddd):
     t = ud[varer[0]].tal
     assert t["bevaegelser"]["Køb"] == {"Måned": ["0", "0,00"], "År til dato": ["27", "4.995,00"], "Varens levetid": ["50", "9250,00"]}
     assert t["bevaegelser"]["Bruttoavance"]["Måned"] == ["42,12%", "269,20"] and t["felter"]["Lagerantal"] == "0"
+    assert dict(bevaegelser(t))["Korrektioner i status"] == [("-1", "-185,00")] * 3
+    assert [n for n, _ in bevaegelser(t)] == ["Køb", "Salg", "Korrektioner i status", "Vareforbrug", "Bruttoavance"]
     r = t["varianter"]
     assert [(x["Farve"], x["Størrelse"], x["Antal"], x["Måned Salg"], x["Levetid Salg"]) for x in r] == [
         ("COGNAC", "36", "1", "", "2"), ("COGNAC", "37", "", "", "")]
