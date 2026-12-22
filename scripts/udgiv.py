@@ -69,11 +69,17 @@ def stop(mappe: Path, port: int) -> None:
     raise SystemExit(f"Appen på port {port} ville ikke stoppe. Luk dens vindue og prøv igen.")
 
 
+def autostart_koerer(mappe: Path) -> bool:
+    """autostart.bat skriver data\\autostart.aktiv hvert 15. sekund, mens løkken kører."""
+    fil = Path(env(mappe).get("DATA_DIR") or mappe / "data") / "autostart.aktiv"
+    return fil.exists() and time.time() - fil.stat().st_mtime < 60
+
+
 def start(mappe: Path, port: int) -> None:
-    """Starter appen igen. I produktionen holder autostart.bat appen kørende og starter den selv igen
-    ca. 15 sekunder efter, at den er stoppet, så vi venter først på den. Kun hvis intet sker, startes appen
-    med Windows-opgaven i APP_OPGAVE (.env) eller med start.bat i et nyt vindue (testmiljøet)."""
-    for _ in range(45 if (mappe / "autostart.bat").exists() and env(mappe).get("MILJOE", "") != "test" else 3):
+    """Starter appen igen. Kører autostart.bat-løkken, starter den selv appen igen ca. 15 sekunder efter,
+    at den er stoppet, så vi venter først på den. Kun hvis intet sker, startes appen med Windows-opgaven
+    i APP_OPGAVE (.env) eller med start.bat i et nyt vindue."""
+    for _ in range(45 if autostart_koerer(mappe) else 3):
         if port_svarer(port):
             return
         time.sleep(1)
