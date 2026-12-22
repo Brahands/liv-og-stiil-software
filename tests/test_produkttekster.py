@@ -173,3 +173,25 @@ def test_kun_nyeste_aendring_kan_fortrydes(tmp_path):
     t.fortryd(ny, "Brian")
     t.fortryd(gammel, "Brian")
     assert shop.vare["metatitle"] == "Carna t-shirt fra Kaffe"
+
+
+@pytest.mark.parametrize("svar, kopier", [("timeout", 1), (httpx.Response(502, text="x"), 1), (httpx.Response(200, text="x"), 1),
+                                          (httpx.Response(200, json={"status": "0", "message": "Nej"}), 0), (httpx.Response(403, text="x"), 0)])
+def test_kopien_slettes_kun_naar_sumoshop_afviser(tmp_path, svar, kopier):
+    shop = Shop()
+
+    def ustabil(r):
+        if r.method == "GET":
+            return shop(r)
+        if kopier:
+            shop(r)  # ændringen nåede frem, selvom svaret gik galt
+        if svar == "timeout":
+            raise httpx.ReadTimeout("x")
+        return svar
+    t = lav(tmp_path, ustabil)
+    with pytest.raises(TeksterFejl):
+        t.accepter(332849, {"metatitle": "Ny titel"}, "Brian")
+    assert len(t.aendringer(332849)) == kopier
+    if kopier:
+        lav(tmp_path, shop).fortryd(t.aendringer(332849)[0]["id"], "Brian")
+    assert shop.vare["metatitle"] == "Carna t-shirt fra Kaffe"

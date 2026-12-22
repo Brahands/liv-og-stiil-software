@@ -86,6 +86,10 @@ class TeksterFejl(Exception):
     pass
 
 
+class Afvist(TeksterFejl):
+    """SUMOshop sagde klart nej, så intet er ændret."""
+
+
 def ren(v) -> str:
     """SUMOshop sender beskrivelsen pakket ind i <![CDATA[...]]>."""
     t = str(v or "").strip()
@@ -190,13 +194,20 @@ class SumoSkriv:
             r = self._klient.put(f"{SHOP}/restapi/commodity/{int(vare_id)}", auth=self._login, json=felter,
                                  headers={"Accept": "application/json"})
         except httpx.HTTPError as e:
-            raise TeksterFejl(f"Webshoppen svarer ikke ({type(e).__name__}).") from e
+            raise TeksterFejl(f"Webshoppen svarer ikke ({type(e).__name__}). Teksterne kan være ændret alligevel. "
+                              "Tjek varen, og brug Fortryd om nødvendigt.") from e
         try:
             svar = r.json()
         except ValueError:
-            svar = {}
-        if r.status_code != 200 or str(svar.get("status")) != "1":
-            raise TeksterFejl(f"SUMOshop ændrede ikke varen (svar {r.status_code}: {str(svar.get('message') or r.text)[:200]}).")
+            svar = None
+        svar = svar if isinstance(svar, dict) else {}
+        if r.status_code == 200 and str(svar.get("status")) == "1":
+            return
+        grund = f"(svar {r.status_code}: {str(svar.get('message') or r.text)[:200]})"
+        if 400 <= r.status_code < 500 or (r.status_code == 200 and "status" in svar):
+            raise Afvist(f"SUMOshop ændrede ikke varen {grund}.")
+        raise TeksterFejl(f"SUMOshop svarede med en fejl {grund}. Teksterne kan være ændret alligevel. "
+                          "Tjek varen, og brug Fortryd om nødvendigt.")
 
 
 class Produkttekster:
@@ -277,7 +288,7 @@ class Produkttekster:
                                  json.dumps(send, ensure_ascii=False))).lastrowid
             try:
                 self.skriv.ret(sumo_id, send)
-            except Exception:
+            except Afvist:  # ved alle andre fejl kan varen være ændret, og så skal kopien blive liggende
                 with self.db.forbindelse() as c:
                     c.execute("DELETE FROM aendring WHERE id=?", (aid,))
                 raise

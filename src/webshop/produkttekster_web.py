@@ -9,6 +9,7 @@ GET  /webshop/tekster/{sumo_id}/side  viser stykket som en hel side. Dens formul
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from ..integrationer.sumoshop import SumoFejl
@@ -68,11 +69,12 @@ def stykke(request: Request, sumo_id: int):
 @router.post("/{sumo_id}")
 async def handling(request: Request, sumo_id: int):
     form = await request.form()
-    m = udfoer(request, sumo_id, str(form.get("handling") or ""), {f: str(form.get(f) or "") for f in FELTER})
+    # AI og SUMOshop svarer langsomt. I en tråd, så resten af appen ikke venter imens
+    m = await run_in_threadpool(udfoer, request, sumo_id, str(form.get("handling") or ""), {f: str(form.get(f) or "") for f in FELTER})
     if form.get("side") == "1":
         besked(request, m[0], m[1])
         return RedirectResponse(f"/webshop/tekster/{sumo_id}/side", 303)
-    return _stykke(request, sumo_id, m)
+    return await run_in_threadpool(_stykke, request, sumo_id, m)
 
 
 @router.get("/{sumo_id}/side")
