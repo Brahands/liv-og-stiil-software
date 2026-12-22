@@ -178,8 +178,6 @@ def indloest(request: Request, gid: int):
 
 @router.post("/gavekort/{gid}/annuller")
 async def annuller(request: Request, gid: int):
-    if request.state.bruger["rolle"] != "ejer":
-        raise HTTPException(403, "Kun ejere kan annullere gavekort.")
     f = await request.form()
     g = klub(request).gavekort_via_id(gid)
     try:
@@ -226,10 +224,10 @@ def opsaetning(request: Request):
     """Opsætning af Loyalitet. Flere punkter kommer til senere."""
     undersider = [{"navn": "Udbakke", "href": "/loyalitet/opsaetning/udbakke",
                    "tekst": "Alle sms'er og mails, appen har sendt til kunderne, og om de er kommet frem."}]
-    if request.state.bruger["rolle"] == "ejer":
+    if request.state.admin:
         undersider.append({"navn": "Wallet", "href": "/loyalitet/opsaetning/wallet",
                            "tekst": "Klippekortet i Apple Wallet og Google Wallet, og beskeder til kortene."})
-    if request.state.bruger["rolle"] == "ejer" and request.app.state.ind.er_test:
+    if request.state.admin and request.app.state.ind.er_test:
         undersider.append({"navn": "Opret testkunder", "href": "/loyalitet/opsaetning/testkunder",
                            "tekst": "Kun på testsiden: 60 opdigtede kunder med forskellige klip, så søgningen kan prøves."})
     return vis(request, "omraade_forside.html", omraade={"noegle": "loyalitet", "navn": "Opsætning", "undersider": undersider})

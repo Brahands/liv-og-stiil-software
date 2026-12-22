@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block titel %}Wallet-beskeder · Loyalitet{% endblock %}
+{% block indhold %}{% if not (apple_klar or google_klar) %}<div class="kort"><h1>Wallet-beskeder</h1>
+<p>Wallet-kortet er ikke sat op endnu, så der kan ikke sendes beskeder. Det gør en administrator under Loyalitet, Opsætning.</p></div>{% endif %}
+{% include "loyalitet/_wallet_besked.html" %}{% endblock %}

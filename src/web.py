@@ -5,6 +5,7 @@ from pathlib import Path
 
 from fastapi import HTTPException, Request
 from fastapi.templating import Jinja2Templates
+from jinja2 import pass_context
 
 from . import omraader
 from .db import dansk_tid
@@ -15,6 +16,20 @@ skabeloner.env.filters["fromjson"] = lambda t: json.loads(t) if t else {}
 skabeloner.env.globals["aktuelt_omraade"] = omraader.aktuelt
 skabeloner.env.globals["menupunkt_valgt"] = omraader.menupunkt_valgt
 skabeloner.env.globals["tilbage"] = omraader.tilbage
+
+
+@pass_context
+def _kan(ctx, href: str) -> bool:
+    """Må den indloggede bruger åbne adressen? Bruges til at skjule menupunkter og knapper."""
+    from .liv_og_stiil import adgang
+    request = ctx.get("request")
+    st = getattr(request, "state", None)
+    if not href or st is None or not hasattr(st, "punkter"):
+        return True
+    return adgang.har(st.punkter, href.split("?")[0].split("#")[0], getattr(st, "admin", False), ubeskyttet=True)
+
+
+skabeloner.env.globals["kan"] = _kan
 skabeloner.env.filters["dato"] = lambda v: dansk_tid(v, kun_dato=True)
 skabeloner.env.globals["version"] = lambda: version()
 skabeloner.env.filters["kr"] = lambda oere: f"{oere / 100:,.0f} kr".replace(",", ".")

@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% from "fundament/_punkter.html" import flueben %}{% block titel %}{{ profil.navn }} · Profiler{% endblock %}
+{% block indhold %}<div class="kort"><h1>Profil: {{ profil.navn }}</h1>
+<p class="lille">{{ profil.antal }} aktive brugere har profilen. Ændringer gælder dem alle fra deres næste klik.</p>
+<form method="post" action="/brugere/profiler/{{ profil.id }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Navn</label><input name="navn" value="{{ profil.navn }}" required>
+{{ flueben(grupper, profil.punkter) }}
+<p><button>Gem profil</button> <a class="knap sekundaer" href="/brugere/profiler">Tilbage til profiler</a></p></form>
+{% if not profil.antal %}<form method="post" action="/brugere/profiler/{{ profil.id }}/slet" onsubmit="return confirm('Slet profilen {{ profil.navn }}?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer lille-knap">Slet profilen</button></form>{% endif %}
+</div>{% endblock %}

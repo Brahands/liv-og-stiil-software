@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% from "fundament/_punkter.html" import flueben %}{% block titel %}Profiler · Brugere{% endblock %}
+{% block indhold %}<div class="kort"><h1>Profiler</h1>
+<p>En profil er en samling flueben, du kan give en bruger. Retter du en profil, gælder det alle brugere med den profil.
+Administrator er ikke en profil her: en administrator kan altid alt.</p>
+<table class="liste-mobil"><tr><th>Profil</th><th>Punkter</th><th>Brugere</th><th></th></tr>
+{% for p in profiler %}<tr><td>{{ p.navn }}</td>
+<td class="lille">{% for n in p.punkter %}{{ alle_punkter[n].navn }}{% if not loop.last %}, {% endif %}{% else %}Ingen{% endfor %}</td>
+<td>{{ p.antal }}<span class="kun-mobil"> brugere</span></td><td><a class="knap sekundaer lille-knap" href="/brugere/profiler/{{ p.id }}">Ret</a></td></tr>{% endfor %}
+</table>
+<p><a class="knap sekundaer" href="/brugere">Tilbage til brugere</a></p></div>
+<div class="kort"><h2>Ny profil</h2><form method="post" action="/brugere/profiler"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Navn</label><input name="navn" required placeholder="Fx Butikspersonale plus">
+{{ flueben(grupper, []) }}
+<p><button>Opret profil</button></p></form></div>{% endblock %}

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="da"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>{% block titel %}Liv & Stiil{% endblock %}</title>
-<link rel="stylesheet" href="/static/stil.css?v=16"><script src="/static/soegvalg.js?v=1" defer></script><link rel="icon" href="/static/logo.png"></head>
+<link rel="stylesheet" href="/static/stil.css?v=18"><script src="/static/soegvalg.js?v=1" defer></script><link rel="icon" href="/static/logo.png"></head>
 <body class="{% block kropklasse %}{% endblock %}">
 {% if request is defined and request.app.state.ind.er_test %}<div class="testbaand">TESTMILJØ · intet sendes til kunder{% if version() %} · version {{ version() }}{% endif %}</div>{% endif %}
 {% block header %}{% set sti = request.url.path %}{% set omr = aktuelt_omraade(sti) %}
@@ -9,7 +9,7 @@
 <a class="top-logo" href="/" title="Til velkomstsiden"><img src="/static/logo-champagne.svg" alt="Liv & Stiil"></a>
 {% if bruger %}
 {% if omr %}<a class="top-omraade" href="/" title="Skift område">{{ omr.navn }}</a>
-<nav class="top-menu">{% for navn, href in omr.menu %}<a href="{{ href }}" class="{{ 'valgt' if menupunkt_valgt(sti, href, omr.menu) }}">{{ navn }}</a>{% endfor %}</nav>
+<nav class="top-menu">{% for navn, href in omr.menu if kan(href) %}<a href="{{ href }}" class="{{ 'valgt' if menupunkt_valgt(sti, href, omr.menu) }}">{{ navn }}</a>{% endfor %}</nav>
 {% else %}<span class="top-fyld"></span>{% endif %}
 <div class="top-bruger"><a href="/" class="skift">Alle områder</a>
 <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer lille-knap">Log ud</button></form></div>
