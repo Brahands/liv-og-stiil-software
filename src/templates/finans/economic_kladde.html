@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% block titel %}{{ k.navn }} · e-conomic{% endblock %}
+{% block indhold %}
+<p><a href="/finans/economic">‹ Alle kladder</a></p>
+<div class="kort"><h1>{{ k.navn }}</h1>
+<p class="lille">Kladde nr. {{ k.nummer }} i e-conomic · {{ linjer|length }} linjer, der ikke er bogført endnu. Hentet direkte fra e-conomic lige nu.</p>
+{% if advarsler %}<div class="besked advarsel">{{ advarsler }} linje{{ 'r' if advarsler != 1 }} står på en fejlkonto. Ret dem i e-conomic, før kladden bogføres.</div>{% endif %}
+{% if linjer %}
+<div class="tabelboks"><table>
+<tr><th>Bilag</th><th>Dato</th><th>Leverandør / tekst</th><th>Nr.</th><th>Forfald</th><th class="tal">Beløb</th><th>Konto</th><th>Modkonto</th><th>Moms</th><th>PDF</th></tr>
+{% for l in linjer %}<tr{% if l.advarsel %} style="background:#fff7dc"{% endif %}>
+<td>{{ l.bilag }}</td><td>{{ l.dato|dkdato }}</td>
+<td>{% if l.leverandoer %}{{ l.leverandoer }} {{ l.leverandoer_navn }}<br>{% endif %}<span class="lille">{{ l.tekst }}</span></td>
+<td>{{ l.fakturanr }}</td><td>{{ l.forfald|dkdato }}</td>
+<td class="tal">{{ "{:,.2f}".format(l.beloeb or 0)|replace(",", "X")|replace(".", ",")|replace("X", ".") }} {{ l.valuta if l.valuta and l.valuta != 'DKK' }}</td>
+<td>{% if l.konto %}{{ l.konto }} {{ l.konto_navn }}{% endif %}</td>
+<td>{% if l.modkonto %}{{ l.modkonto }} {{ l.modkonto_navn }}{% endif %}</td>
+<td>{{ l.moms or "ingen" }}</td>
+<td>{% if l.bilag %}<a href="/finans/economic/kladde/{{ k.nummer }}/bilag/{{ l.bilag }}.pdf" target="_blank" rel="noopener">Vis</a> · <a href="/finans/economic/kladde/{{ k.nummer }}/bilag/{{ l.bilag }}.pdf?hent=1">Hent</a>{% endif %}</td>
+</tr>{% endfor %}
+</table></div>
+<p>Fakturaer {{ "{:,.2f}".format(fakturaer)|replace(",", "X")|replace(".", ",")|replace("X", ".") }} kr ·
+Kreditnotaer {{ "{:,.2f}".format(kreditnotaer)|replace(",", "X")|replace(".", ",")|replace("X", ".") }} kr ·
+<strong>Netto {{ "{:,.2f}".format(-i_alt)|replace(",", "X")|replace(".", ",")|replace("X", ".") }} kr</strong></p>
+{% if bilag %}<p><a class="knap" href="/finans/economic/kladde/{{ k.nummer }}/bilag.zip">Hent alle {{ bilag|length }} bilag som ZIP</a></p>{% endif %}
+{% else %}<p>Kladden er tom.</p>{% endif %}
+</div>
+{% endblock %}
