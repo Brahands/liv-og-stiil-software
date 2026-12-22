@@ -263,7 +263,8 @@ class Produkter:
         with self.db.forbindelse() as c:
             return [dict(r) for r in c.execute(
                 "SELECT levnr, COUNT(*) AS varer, SUM(EXISTS (SELECT 1 FROM variant v WHERE v.produkt_id=p.id AND v.antal>0)) "
-                "AS paa_lager, MAX(sidst_set) AS sidst_set FROM produkt p GROUP BY levnr ORDER BY levnr")]
+                "AS paa_lager, SUM(web IN ('ja','delvis') AND NOT EXISTS (SELECT 1 FROM variant v WHERE v.produkt_id=p.id AND v.antal>0)) AS med_flueben, "
+                "SUM(web IN ('','fejl') AND NOT EXISTS (SELECT 1 FROM variant v WHERE v.produkt_id=p.id AND v.antal>0)) AS ulaest, MAX(sidst_set) AS sidst_set FROM produkt p GROUP BY levnr ORDER BY levnr")]
 
     def liste(self, levnr: int | None = None, soeg: str = "", lager: str = "", web: str = "", maks: int | None = None) -> list[dict]:
         """lager: 'ja' = mindst én farve/størrelse på lager, 'nej' = hele familien er udsolgt."""

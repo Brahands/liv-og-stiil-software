@@ -16,7 +16,7 @@ import pytest
 from src.butiksdata.produkter import Produkter
 from src.butiksdata.robot import RobotFejl
 from src.butiksdata.vareliste import ListeVare, ListeVariant, Vareliste
-from src.butiksdata.webshop_oprydning import OprydningFejl, WebshopOprydning
+from src.butiksdata.webshop_oprydning import ALLE, OprydningFejl, WebshopOprydning
 from src.butiksdata.webshop_robot import Bevaegelser, Flueben, KatalogVare, WebshopRobot
 from src.config import hent_indstillinger
 
@@ -65,7 +65,7 @@ def w(tmp_path):
 
 
 def koer(w, antal):
-    kid = w.proev(4, "Bubetti", [v["id"] for v in w.varer(4) if v["sidst"] != "fjernet"][:antal], "Brian")
+    kid = w.proev(4, "Bubetti", [v["id"] for v in w.varer(4) if v["sidst"] != "fjernet" and v["web"] != "nej"][:antal], "Brian")
     vent(w)
     assert w.koersel(kid)["status"] == "klar"
     w.godkend(kid, antal, "Brian")
@@ -110,10 +110,34 @@ def test_loftet_haeves_kun_efter_bevis(w):
     assert w.loft() == 1  # først når Brian har set varen på hjemmesiden
     w.bekraeft_hjemmeside(kid)
     assert w.loft() == 5
-    koer(w, 5)
-    assert w.loft() == 50
     with pytest.raises(OprydningFejl):
-        w.proev(4, "Bubetti", ids, "Brian")  # alle 60 på én gang kan ikke lade sig gøre
+        w.proev(4, "Bubetti", ids[:6], "Brian")
+    koer(w, 5)
+    assert w.loft() == 100
+    koer(w, 20)
+    assert w.loft() == ALLE
+
+
+def test_vare_uden_flueben_beviser_intet(w, tmp_path):
+    vare = w.varer(4)[0]
+    kv = KatalogVare(4, 219, vare["varenr"], vare["dessin"])
+    w.robot.ddd[kv] = Flueben(False, "tekst", False, [])
+    kid = w.ryd_op(4, "Bubetti", [vare["id"]], 1, "Brian")
+    vent(w)
+    k = w.koersel(kid)
+    assert k["status"] == "tom" and k["varer"][0]["status"] == "uden" and not k["kan_tilbage"] and "intet webshop-flueben" in k["besked"]
+    # Et gammelt job, der står som fjernet, bliver rettet, når appen starter
+    with w.db.forbindelse() as c:
+        c.execute("UPDATE koersel_vare SET status='fjernet'")
+        c.execute("UPDATE koersel SET status='faerdig'")
+    igen = WebshopOprydning(tmp_path, w.robot, w.produkter)
+    assert igen.koersel(kid)["status"] == "tom" and igen.loft() == 1
+    # Blandet job: kun den med flueben bliver ændret
+    laas_op(w)
+    kid = w.ryd_op(4, "Bubetti", [v["id"] for v in w.varer(4)[:2]], 2, "Brian")
+    vent(w)
+    k = w.koersel(kid)
+    assert [v["status"] for v in k["varer"]] == ["uden", "fjernet"] and "1 vare havde intet flueben" in k["besked"]
 
 
 def test_ingen_kopi_ingen_koersel(w):

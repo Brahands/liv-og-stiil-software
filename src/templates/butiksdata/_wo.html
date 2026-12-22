@@ -33,3 +33,27 @@
   }));
   addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 })();</script>{% endmacro %}
+{# Hvor mange varer ad gangen, og hvad der åbner for flere. #}
+{% macro antalvalg(antal_valg) %}<label class="antalvalg" for="antalvalg">Højst ad gangen <select id="antalvalg">{% for n, t, aaben in antal_valg %}<option value="{{ n }}" {{ 'disabled' if not aaben }}>{{ t }}{{ ' (låst endnu)' if not aaben }}</option>{% endfor %}</select></label>{% endmacro %}
+{% macro naeste_trin(trin, loft, ALLE) %}{% if trin %}<p class="lille">Når et job med mindst {{ trin }} varer er gået godt, kan du {{ 'tage alle på én gang' if loft == ALLE else 'tage op til ' ~ loft ~ ' ad gangen' }}.</p>{% endif %}{% endmacro %}
+{# Markér alle, fjern alle og tællingen. Siden selv laver knappens og spørgsmålets tekst i tekster(n). Kun input med data-rest markeres. #}
+{% macro valg_script(koerer) %}<script>function valgliste(tekster) {
+  const id = x => document.getElementById(x), f = id('valg'), b = [...f.querySelectorAll('input[name=vare]')], rest = b.filter(x => 'rest' in x.dataset && !x.disabled);
+  const antal = id('antalvalg'), optaget = {{ koerer|tojson }}, varer = n => n + (n == 1 ? ' vare' : ' varer');
+  const tael = () => {
+    const v = b.filter(x => x.checked), n = v.length, maks = +antal.value, tag = Math.min(maks, rest.length);
+    id('antal-felt').value = n;
+    id('valgt').textContent = !n ? 'Ingen varer valgt' : n > maks ? `${varer(n)} valgt, men du har valgt højst ${maks} ad gangen` : `${varer(n)} valgt`;
+    id('alle').textContent = tag < rest.length ? tag == 1 ? `Markér den første af ${rest.length}` : `Markér de første ${tag} af ${rest.length}` : `Markér alle ${rest.length}`;
+    id('alle').disabled = !rest.length; id('ingen').disabled = !n;
+    f.querySelectorAll('[data-handling]').forEach(k => k.disabled = optaget || !n || n > maks);
+    id('sikker-tid').hidden = n <= 20;
+    id('sikker-liste').replaceChildren(...v.map(x => Object.assign(document.createElement('li'), {textContent: x.dataset.navn})));
+    tekster(n, v, varer);
+  };
+  antal.value = Math.max(...[...antal.options].filter(o => !o.disabled).map(o => +o.value));
+  f.addEventListener('change', tael);
+  id('alle').addEventListener('click', () => { b.forEach(x => x.checked = false); rest.slice(0, +antal.value).forEach(x => x.checked = true); tael(); });
+  id('ingen').addEventListener('click', () => { b.forEach(x => x.checked = false); tael(); });
+  tael();
+}</script>{% endmacro %}

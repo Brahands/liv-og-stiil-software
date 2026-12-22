@@ -64,7 +64,8 @@ def csrf_token(request: Request) -> str:
 async def tjek_csrf(request: Request) -> None:
     if request.method != "POST":
         return
-    form = await request.form()
+    # Under Oprydning i DDD kan der være sat flueben ud for tusindvis af varer. Ellers gælder den normale grænse
+    form = await request.form(max_fields=50_000 if request.url.path.startswith("/butiksdata/oprydning") else 1000)
     if not secrets.compare_digest(str(form.get("csrf", "")), request.session.get("csrf", "") or "x"):
         raise HTTPException(400, "Formularen er udløbet. Gå tilbage og prøv igen.")
 

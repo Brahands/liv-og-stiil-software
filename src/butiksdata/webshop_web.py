@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from ..liv_og_stiil.brugere import kraev_rolle
 from ..web import besked, tjek_csrf, vis
 from .produkter import STILLE_MAANEDER, WEB_TEKST
-from .webshop_oprydning import STATUS_TEKST, VARE_TEKST, OprydningFejl, WebshopOprydning
+from .webshop_oprydning import STATUS_TEKST, VARE_TEKST, OprydningFejl, WebshopOprydning, loft_visning
 
 STI = "/butiksdata/oprydning/webshop"
 LAES_ANTAL = 50  # varer pr. tryk på "Læs webshop-status"
@@ -47,7 +47,7 @@ def forside(request: Request):
     w = wo(request)
     return vis(request, "butiksdata/wo_oversigt.html", koerer=w.koerer, koersler=w.koersler(), navne=levnavne(request),
                leverandoerer=sorted(w.produkter.leverandoerer(), key=lambda x: levnavne(request).get(x["levnr"], "Leverandør").lower()),
-               aktiv=w.aktiv(), loft=w.loft(), status_tekst=STATUS_TEKST, vare_tekst=VARE_TEKST,
+               aktiv=w.aktiv(), **loft_visning(w.loft()), status_tekst=STATUS_TEKST, vare_tekst=VARE_TEKST,
                billeder=w.produkter.foerste_billeder(),
                nat=request.app.state.natkoersel.status())
 
@@ -67,7 +67,7 @@ def leverandoer(request: Request, levnr: int, lager: str = "nej"):
     alle = w.varer(levnr, "" if lager == "alle" else "nej")
     return vis(request, "butiksdata/wo_leverandoer.html", levnr=levnr, levnavn=levnavne(request).get(levnr, f"Leverandør {levnr}"),
                varer=[v for v in alle if lager != "stille" or v["stille"]], lager=lager, maaneder=STILLE_MAANEDER,
-               mangler_datoer=len(w.produkter.naeste_uden_opslag(levnr, 100_000)), loft=w.loft(), koerer=w.koerer, aktiv=w.aktiv(),
+               mangler_datoer=len(w.produkter.naeste_uden_opslag(levnr, 100_000)), **loft_visning(w.loft()), koerer=w.koerer, aktiv=w.aktiv(),
                vare_tekst=VARE_TEKST, web_tekst=WEB_TEKST, laes_antal=LAES_ANTAL, status_besked=w.status_besked)
 
 

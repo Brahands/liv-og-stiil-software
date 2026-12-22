@@ -4,7 +4,8 @@ DDD spærrer selv for varer med transaktioner, men alt andet slettes straks og k
   1. Listen kommer fra kataloget (Produkter.uden_transaktioner). Kun varer på listen kan slettes.
   2. Ejeren vælger varerne og siger ja til antallet og navnene.
   3. For hver vare slår robotten op i DDD, gemmer en kopi i databasen og som fil, sletter og søger efter varen igen.
-Kopien kan bruges til at oprette varen igen i hånden. Loftet pr. job er 1, indtil robotten har slettet én vare, så 5 og derefter 50.
+Kopien kan bruges til at oprette varen igen i hånden. Loftet pr. job er 1, indtil robotten har slettet én vare,
+så 5, så 100 og til sidst alle (se LOFT_TRIN i webshop_oprydning).
 """
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from pathlib import Path
 from typing import Callable
 
 from ..db import Database, nu_iso
-from .webshop_oprydning import LOFT_TRIN, OprydningFejl, WebshopOprydning
+from .webshop_oprydning import OprydningFejl, WebshopOprydning, loft_efter
 from .webshop_robot import KatalogVare
 
 SKEMA = """
@@ -59,11 +60,9 @@ class VareSletning:
 
     def loft(self) -> int:
         with self.db.forbindelse() as c:
-            if not c.execute("SELECT 1 FROM job_vare WHERE status='slettet'").fetchone():
-                return LOFT_TRIN[0]
-            stor = c.execute("SELECT 1 FROM job j WHERE status='faerdig' AND (SELECT COUNT(*) FROM job_vare v WHERE v.job_id=j.id "
-                             "AND v.status='slettet') >= ?", (LOFT_TRIN[1],)).fetchone()
-        return LOFT_TRIN[2] if stor else LOFT_TRIN[1]
+            n, stoerste = c.execute("SELECT SUM(n), MAX(CASE WHEN status='faerdig' THEN n END) FROM (SELECT j.status, COUNT(*) AS n FROM job j "
+                                    "JOIN job_vare v ON v.job_id=j.id WHERE v.status='slettet' GROUP BY j.id)").fetchone()
+        return loft_efter(stoerste or 0) if n else 1
 
     # ---------- sletning ----------
     def slet(self, noegler: list[str], antal: int, af: str) -> int:
