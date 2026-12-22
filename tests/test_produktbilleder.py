@@ -31,6 +31,8 @@ class Shop:
         assert r.method == "GET"
         if r.url.path == "/restapi/commodities":
             assert r.headers["authorization"].startswith("Basic ")
+            if r.headers["accept"] != "application/json":
+                return httpx.Response(200, text="<results><result></result></results>", headers={"content-type": "text/xml"})
             o, l = int(r.url.params["offset"]), int(r.url.params["limit"])
             return httpx.Response(200, json=self.varer[o:o + l])
         assert "authorization" not in r.headers  # nøglen sendes kun til API'et
@@ -84,3 +86,20 @@ def test_halv_liste_afvises(b):
     with pytest.raises(SumoFejl, match="Den gamle liste er beholdt"):
         b.hent_varer()
     assert b.produkter.hent(1)["sumo"] == "ja"
+
+
+def test_fejl_proeves_igen_efter_en_time(b, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    tid = [datetime(2026, 12, 22, 3, 0, tzinfo=timezone.utc)]
+    monkeypatch.setattr("src.butiksdata.produktbilleder.nu", lambda: tid[0])
+
+    def tik():
+        b.tik()
+        with b.arbejder:  # vent på baggrundstråden
+            return b.besked
+    varer, b.shop.varer = b.shop.varer, []
+    assert "tom vareliste" in tik()
+    b.shop.varer = varer
+    assert "tom vareliste" in tik()  # samme time: intet nyt forsøg
+    tid[0] += timedelta(minutes=61)
+    assert tik().startswith("1 nye billeder")

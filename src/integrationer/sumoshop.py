@@ -45,11 +45,14 @@ class SumoShop:
         while True:
             try:
                 side = self._hent(f"{SHOP}/restapi/commodities", auth=self._login,
+                                  headers={"Accept": "application/json"},  # ellers svarer SUMOshop med XML
                                   params={"limit": SIDE, "offset": offset}).json()
             except ValueError as e:
                 raise SumoFejl("SUMOshop svarede ikke med en vareliste.") from e
             if not isinstance(side, list):
                 raise SumoFejl("SUMOshop svarede ikke med en vareliste.")
+            if not side and not offset:
+                raise SumoFejl("SUMOshop sendte en tom vareliste.")
             nye = [v for v in side if v["id"] not in set_]
             if side and not nye:
                 raise SumoFejl("SUMOshop sendte de samme varer to gange.")

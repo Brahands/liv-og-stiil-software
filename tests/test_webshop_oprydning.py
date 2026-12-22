@@ -239,6 +239,7 @@ class FalskDdd:
             # Når leverandøren skiftes, henter DDD søgesiden igen med den valgte leverandør
             felter = (f"<input name=LEVNR value='{g('LEVNR')}' onchange=\"if (this.value != '{g('LEVNR')}') location='?LEVNR=' + this.value\">"
                       + "".join(f"<input name={n}>" for n in ( "VAREGRUPPENR", "KATALOG1", "KATALOG2", "KATALOG3", "KATALOG4", "EANCODE")))
+            felter = felter.replace("name=EANCODE>", "name=EANCODE onchange=this.form.reset()>")  # som i DDD nulstiller EAN de andre felter
             return ("<form name=katalogform action=" + ("/soeg" if sti == "/katalog" else "/slaaop") + " target=Right>" + felter + "<select name=LEVVALG><option value=0><option value='4 '>Bubetti</select>"
                     "<select name=VAREGRUPPEVALG><option value=0><option value=7>Div<option value=219>Dame Sko</select>"
                     "<a href=# id=submitbutton onclick=\"document.forms[0].submit()\"><span>&nbsp;Søg </span></a></form>")
