@@ -324,9 +324,14 @@ class VareRobot(DddRobot):
         if med_str:
             r.check("input[name='UPARAM4']")
             r.select_option("select[name='SORT4']", str(vare.sortiment))
+        # Brian: nye varer skal altid have flueben i "deltager i Botex Randers webshop". Stop hellere end at oprette uden.
         web = r.query_selector("input[name='OUTTOWEB1']")
-        if web and not web.is_checked():
-            web.check()  # deltager i Botex Randers webshop
+        if web is None:
+            raise RobotFejl(f"{vare.dessin}: fandt ikke fluebenet 'Botex Randers webshop' på opret-siden. Varen er ikke oprettet.")
+        if not web.is_checked():
+            web.check()
+        if not web.is_checked():
+            raise RobotFejl(f"{vare.dessin}: kunne ikke sætte fluebenet 'Botex Randers webshop'. Varen er ikke oprettet.")
         if med_str and r.eval_on_selector("select[name='SORT4']", "s => s.value") != str(vare.sortiment):
             raise RobotFejl(f"{vare.dessin}: sortimentet hører ikke til varegruppen i DDD. Vælg et andet.")
         self._knap(r, "Opret")
