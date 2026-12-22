@@ -12,7 +12,8 @@ OMRAADER = [
         "start": "/butiksdata", "roller": ("ejer",), "stier": ("/butiksdata",),
         "menu": [("Daglige salgstal", "/butiksdata/salg"), ("DDD-rapporter", "/butiksdata/rapporter"),
                  ("Varemodtagelse", "/butiksdata/varemodtagelse"),
-                 ("Produkter", "/butiksdata/produkter"), ("Webshop-oprydning", "/butiksdata/webshop-oprydning")],
+                 ("Produkter", "/butiksdata/produkter"), ("Oprydning i DDD", "/butiksdata/oprydning")],
+        "under": ("/butiksdata/oprydning/webshop", "/butiksdata/oprydning/produkter"),  # sider med egne undersider, til Tilbage
         # Knapperne på områdets forside. href None = kommer senere.
         "undersider": [
             {"navn": "Daglige salgstal", "tekst": "Omsætning og bruttoavance dag for dag fra kassen.",
@@ -23,8 +24,8 @@ OMRAADER = [
              "href": "/butiksdata/varemodtagelse"},
             {"navn": "Produkter", "tekst": "Alle varer fra DDD's vareliste med farver, størrelser, priser og lager.",
              "href": "/butiksdata/produkter"},
-            {"navn": "Webshop-oprydning", "tekst": "Fjern en leverandørs varer fra webshoppen, med kopi og fortryd.",
-             "href": "/butiksdata/webshop-oprydning"},
+            {"navn": "Oprydning i DDD", "tekst": "Fjern varer fra webshoppen, eller slet ubrugte produkter helt i DDD.",
+             "href": "/butiksdata/oprydning"},
         ],
     },
     {
@@ -102,7 +103,7 @@ def tilbage(sti: str) -> str | None:
     o = aktuelt(sti)
     if not o:
         return "/"
-    menu = [h for _, h in o["menu"] if sti != h and sti.startswith(h + "/")]
+    menu = [h for h in (*(h for _, h in o["menu"]), *o.get("under", ())) if sti != h and sti.startswith(h + "/")]
     if menu:
         return max(menu, key=len)
     return o["start"] if o.get("start") and sti != o["start"] else "/"

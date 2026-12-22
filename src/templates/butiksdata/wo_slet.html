@@ -1,8 +1,8 @@
-{% extends "base.html" %}{% from "butiksdata/_wo.html" import igang, sletvarer, spoerg_script %}{% block titel %}Slet varer i DDD · Webshop-oprydning{% endblock %}
+{% extends "base.html" %}{% from "butiksdata/_wo.html" import igang, sletvarer, spoerg_script %}{% block titel %}Sletning af produkter · Oprydning i DDD{% endblock %}
 {% block indhold %}
-{% set sti = '/butiksdata/webshop-oprydning/slet-varer' %}
+{% set sti = '/butiksdata/oprydning/produkter' %}
 {% if sletter %}<div class="besked advarsel jobigang"><span class="snurre" aria-hidden="true"></span><p><b>Robotten er ved at slette varer i DDD.</b> Vent, til den er færdig, før du starter et nyt job.</p><a class="knap" href="{{ sti }}/{{ sletter.id }}">Følg jobbet</a></div>{% else %}{{ igang(aktiv, koerer) }}{% endif %}
-<div class="kort"><h1>Slet varer i DDD</h1>
+<div class="kort"><h1>Sletning af produkter i DDD</h1>
 <p>Her ligger varer, der er oprettet i DDD, men som ikke ser ud til nogensinde at være modtaget, solgt eller reguleret.</p>
 <ol class="trin"><li>Sæt flueben ud for de varer, der skal slettes.</li><li>Tryk på den røde knap <b>Slet varer i DDD</b>.</li>
 <li>Læs spørgsmålet, og svar ja. Først derefter går robotten i gang.</li></ol>
@@ -42,5 +42,5 @@
   tael();
 })();</script>
 {% else %}<p>Der er ingen varer at slette lige nu. Listen bliver opdateret, når natkørslen har læst varelisten fra DDD.</p>{% endif %}
-<p><a class="knap sekundaer" href="/butiksdata/webshop-oprydning">Tilbage til Webshop-oprydning</a></p></div>
+<p><a class="knap sekundaer" href="/butiksdata/oprydning">Tilbage til Oprydning i DDD</a></p></div>
 {% endblock %}

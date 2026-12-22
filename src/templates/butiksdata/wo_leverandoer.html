@@ -1,6 +1,6 @@
-{% extends "base.html" %}{% from "butiksdata/_varelinje.html" import varelinje %}{% from "butiksdata/_wo.html" import igang, spoerg_script %}{% block titel %}{{ levnavn }} · Webshop-oprydning{% endblock %}
+{% extends "base.html" %}{% from "butiksdata/_varelinje.html" import varelinje %}{% from "butiksdata/_wo.html" import igang, spoerg_script %}{% block titel %}{{ levnavn }} · Oprydning i webshop{% endblock %}
 {% block indhold %}
-{% set sti = '/butiksdata/webshop-oprydning/leverandoer/' ~ levnr %}
+{% set sti = '/butiksdata/oprydning/webshop/leverandoer/' ~ levnr %}
 {{ igang(aktiv, koerer) }}
 <div class="kort"><h1>Ryd op i {{ levnavn }}</h1>
 <ol class="trin"><li>Sæt flueben ud for de varer, der skal væk fra webshoppen.</li>
