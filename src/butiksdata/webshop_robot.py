@@ -541,6 +541,23 @@ class WebshopRobot(VareRobot):
 
         self.session([lambda _robot, page: self._en_for_en(page, varer, laes, gem, fejl, self._aabn_katalog)], lambda: True, 0)
 
+    def saet_alle_til(self, varer: list[KatalogVare], efter: Callable[[KatalogVare, Flueben], None]) -> None:
+        """Til nyoprettede varer: sætter "Overfør til Webshop" og "Til webshop" på alle varianter. Fritekst røres ikke.
+        Læser igen bagefter og stopper med RobotFejl, hvis DDD ikke gemte det."""
+        def arbejde(_robot, page):
+            self._aabn_katalog(page)
+            for vare in varer:
+                nu = self._laes(page, vare)
+                maal = Flueben(True, nu.fritekst, nu.overfoer_fritekst, [[f, s, True] for f, s, _ in nu.varianter])
+                if nu != maal:
+                    self._skriv(page, vare, maal)
+                    nu = self._laes(page, vare)
+                    if nu != maal:
+                        raise RobotFejl(f"{vare.navn}: DDD gemte ikke webshop-fluebenene som ventet.")
+                efter(vare, nu)
+
+        self.session([arbejde], lambda: True, 0)
+
     def _en_for_en(self, page, varer: list[KatalogVare], laes, gem, fejl, forfra) -> None:
         """Læser varerne enkeltvis og stopper efter fem fejl i træk. forfra() gør siden klar igen efter en fejl.
         DDD logger af efter et kvarter uden aktivitet. Er det sket, logger robotten ind igen og tager samme vare om."""

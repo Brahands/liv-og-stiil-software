@@ -47,6 +47,7 @@ class VaremodtagelseTjeneste:
         self.indbakke_laas = threading.Lock()
         from .varekatalog import Varekatalog
         self.katalog = Varekatalog(None)
+        self.webshop = None  # WebshopRobot: sætter webshop-fluebenene på nye varer efter varemodtagelsen
         self.indbakke.katalog = self.katalog
 
     def saet_produkter(self, produkter) -> None:
@@ -192,13 +193,32 @@ class VaremodtagelseTjeneste:
             return
         fejl = [r for r in res if r.status == "fejl"]
         delvis = [r for r in res if r.status == "delvis"]
+        web = self._webshop_flueben(m["levnr"], [r.vare for r in res if r.status == "oprettet"])
         if fejl or len(res) < len(varer):
             self.vm.saet_status(mid, "fejl", (fejl[0].besked if fejl else "Robotten nåede ikke alle varer.")
-                                + " De varer, der nåede ind, ligger i DDD's kladde.")
+                                + " De varer, der nåede ind, ligger i DDD's kladde." + web)
         else:
             self.vm.saet_status(mid, "i_ddd", f"{sum(r.vare.stk for r in res)} stk. ligger i DDD's kladde. "
                                 + (f"{len(delvis)} vare(r) mangler farver/størrelser. " if delvis else "")
-                                + "Ajourfør varemodtagelsen i DDD.")
+                                + "Ajourfør varemodtagelsen i DDD." + web)
+
+    def _webshop_flueben(self, levnr: int, nye: list) -> str:
+        """Brian: nye varer skal have webshop-fluebenene, også på hver farve/størrelse. Køres efter varemodtagelsen
+        i en ny DDD-session (Vedligeholdelse, Katalogvarer). Returnerer en tekst til status."""
+        if not nye:
+            return ""
+        if self.webshop is None:
+            return " OBS: webshop-fluebenene på de nye varer er ikke tjekket. Sæt dem i DDD."
+        from .webshop_robot import KatalogVare
+        sat = []
+        try:
+            self.webshop.saet_alle_til([KatalogVare(levnr, int(v.varegruppe or 0), v.levvarenr, v.dessin) for v in nye],
+                                       lambda v, f: sat.append(v.navn))
+        except Exception as e:  # noqa: BLE001
+            log.warning("Webshop-flueben på nye varer fejlede: %s", e)
+            mangler = len(nye) - len(sat)
+            return f" OBS: webshop-fluebenene mangler på {mangler} ny(e) vare(r): {e} Sæt dem i DDD."
+        return f" Webshop-fluebenene er sat på {len(sat)} ny(e) vare(r)."
 
 
 def tj(request: Request) -> VaremodtagelseTjeneste:
