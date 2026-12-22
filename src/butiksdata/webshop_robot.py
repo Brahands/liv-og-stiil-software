@@ -30,6 +30,8 @@ from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from typing import Callable
 
+from playwright.sync_api import Error as PlaywrightFejl
+
 from .robot import RobotFejl
 from .vare_robot import VareRobot
 
@@ -95,6 +97,10 @@ class Bevaegelser:
     salg_sidst: date | None
 
 
+def _kort(e: Exception) -> str:
+    return str(e) if isinstance(e, RobotFejl) else f"DDD-siden skiftede, mens robotten læste den ({str(e).splitlines()[0]})"
+
+
 def _ord(t: str) -> str:
     return " ".join(t.split())
 
@@ -119,23 +125,59 @@ OPSLAG_JS = """() => { const felter = {}, datoer = [], hoved = [];
 
 class WebshopRobot(VareRobot):
     # ---------- søgning ----------
-    def _aabn_katalog(self, page):
-        self._vaelg_menu(page, "Katalogvarer", "Vedligeholdelse")
-        return self._vent(page, "Left", "input[name='EANCODE']")
+    def _aabn_soegning(self, page, menu: str, gruppe: str) -> None:
+        """Vælger menupunktet og venter på den nye søgeside. Den gamle har de samme felter og må ikke bruges."""
+        for f in page.frames:
+            if f.name == "Left":
+                try:
+                    f.evaluate("() => { window.__gammel = true }")
+                except PlaywrightFejl:
+                    pass
+        self._vaelg_menu(page, menu, gruppe)
+        slut = time.time() + 10
+        while time.time() < slut:
+            f = self._vent(page, "Left", "input[name='EANCODE']")
+            try:
+                if f.evaluate("() => !window.__gammel && document.readyState == 'complete'"):
+                    page.wait_for_timeout(400)
+                    if f.evaluate("() => !window.__gammel"):  # stadig den samme side
+                        return
+            except PlaywrightFejl:  # rammen blev skiftet ud
+                pass
+            page.wait_for_timeout(250)
+
+    def _aabn_katalog(self, page) -> None:
+        self._aabn_soegning(page, "Katalogvarer", "Vedligeholdelse")
+
+    def _udfyld_soegning(self, page, levnr: int, vgr: int, felter: dict[str, str]):
+        """Udfylder søgefelterne og returnerer rammen, når de står rigtigt. DDD kan genindlæse siden undervejs."""
+        for _ in range(3):
+            f = self._vent(page, "Left", "input[name='EANCODE']")
+            try:
+                if not f.evaluate("""([lev, vgr]) => {
+                        const saet = (navn, v) => { const s = document.querySelector(`select[name="${navn}"]`);
+                            const o = s && [...s.options].find(o => o.value.trim() == v); if (o) s.value = o.value; return !!o };
+                        return saet('LEVVALG', lev) && (vgr == '0' || saet('VAREGRUPPEVALG', vgr)) }""", [str(levnr), str(vgr)]):
+                    raise RobotFejl(f"Leverandør {levnr} eller varegruppe {vgr} findes ikke i DDD's søgning.")
+                alle = {"LEVNR": str(levnr), "VAREGRUPPENR": str(vgr), **felter}
+                for navn, v in alle.items():
+                    self._udfyld(f, navn, v)
+                page.wait_for_timeout(300)
+                f = self._vent(page, "Left", "input[name='EANCODE']")
+                staar = {n: _ord(f.input_value(f"[name='{n}']", timeout=5000)) for n in alle}
+                # Et felt kan være kortere end teksten. Så søges der på begyndelsen af den
+                if all(bool(staar[n]) == bool(_ord(v)) and _ord(v).startswith(staar[n]) for n, v in alle.items()):
+                    return f
+            except PlaywrightFejl:
+                log.info("DDD: søgesiden blev genindlæst, mens den blev udfyldt")
+            page.wait_for_timeout(700)
+        raise RobotFejl("Søgefelterne i DDD kunne ikke udfyldes.")
 
     def _katalogsoeg(self, page, levnr: int, vgr: int, varenr: str = "", dessin: str = "",
                      pil: int = 4) -> tuple[list[dict], bool]:
         """Returnerer (rækker, afkortet). Venter på, at DDD har skiftet resultatet ud, så et gammelt ikke læses."""
-        f = self._vent(page, "Left", "input[name='EANCODE']")
-        if not f.evaluate("""([lev, vgr]) => {
-                const saet = (navn, v) => { const s = document.querySelector(`select[name="${navn}"]`);
-                    const o = s && [...s.options].find(o => o.value.trim() == v); if (o) s.value = o.value; return !!o };
-                return saet('LEVVALG', lev) && (vgr == '0' || saet('VAREGRUPPEVALG', vgr)) }""", [str(levnr), str(vgr)]):
-            raise RobotFejl(f"Leverandør {levnr} eller varegruppe {vgr} findes ikke i DDD's søgning.")
-        self._udfyld(f, "LEVNR", str(levnr))
-        self._udfyld(f, "VAREGRUPPENR", str(vgr))
-        for navn, v in (("KATALOG1", varenr), ("KATALOG2", dessin), ("KATALOG3", ""), ("KATALOG4", ""), ("EANCODE", "")):
-            self._udfyld(f, navn, v)
+        f = self._udfyld_soegning(page, levnr, vgr, {"KATALOG1": varenr, "KATALOG2": dessin, "KATALOG3": "",
+                                                     "KATALOG4": "", "EANCODE": ""})
         for ramme in page.frames:
             if ramme.name == "Right":
                 ramme.evaluate("() => { window.__gammel = true }")
@@ -197,8 +239,7 @@ class WebshopRobot(VareRobot):
 
     # ---------- opslag ----------
     def _slaa_op(self, page, vare: KatalogVare) -> Bevaegelser:
-        self._vaelg_menu(page, "Vare staminformationer", "Opslag")
-        self._vent(page, "Left", "input[name='EANCODE']")
+        self._aabn_soegning(page, "Vare staminformationer", "Opslag")
         self._aabn_vare(page, vare, kolonne=5)
         slut = time.time() + 25
         while time.time() < slut:
@@ -368,10 +409,10 @@ class WebshopRobot(VareRobot):
                 try:
                     f = self._laes(page, v)
                     ean = self._laes_ean(page, v) if modtag_ean and f.varianter else None
-                except RobotFejl as e:
+                except (RobotFejl, PlaywrightFejl) as e:
                     if fejl is None:
                         raise
-                    fejl(v, str(e))
+                    fejl(v, _kort(e))
                     i_traek += 1
                     if i_traek >= 5:
                         raise
@@ -392,9 +433,9 @@ class WebshopRobot(VareRobot):
             for v in varer:
                 try:
                     b = self._slaa_op(page, v)
-                except RobotFejl as e:
+                except (RobotFejl, PlaywrightFejl) as e:
                     i_traek += 1
-                    fejl(v, str(e))
+                    fejl(v, _kort(e))
                     if i_traek >= 5:
                         raise
                     continue

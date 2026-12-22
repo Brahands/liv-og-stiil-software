@@ -233,12 +233,15 @@ class FalskDdd:
         if sti == "/":
             return "<frameset cols='20%,40%,40%'><frame name=Menubar src=/menu><frame name=Left src=/tom><frame name=Right src=/tom></frameset>"
         if sti == "/menu":
-            return "<a href=# onclick=\"parent.frames['Left'].location='/katalog'\">Katalogvarer</a><a href=# onclick=\"parent.frames['Left'].location='/opslag'\">Vare staminformationer</a><a>Finansrapport</a><a href=#>Logout</a>"
+            # Den nye side kommer først efter et øjeblik, så den gamle søgeside står der stadig lige efter klikket
+            return "<a href=# onclick=\"setTimeout(() => parent.frames['Left'].location='/katalog', 400)\">Katalogvarer</a><a href=# onclick=\"setTimeout(() => parent.frames['Left'].location='/opslag', 400)\">Vare staminformationer</a><a>Finansrapport</a><a href=#>Logout</a>"
         if sti in ("/katalog", "/opslag"):
-            felter = "".join(f"<input name={n}>" for n in ("LEVNR", "VAREGRUPPENR", "KATALOG1", "KATALOG2", "KATALOG3", "KATALOG4", "EANCODE"))
+            # Når leverandøren skiftes, henter DDD søgesiden igen med den valgte leverandør
+            felter = (f"<input name=LEVNR value='{g('LEVNR')}' onchange=\"if (this.value != '{g('LEVNR')}') location='?LEVNR=' + this.value\">"
+                      + "".join(f"<input name={n}>" for n in ( "VAREGRUPPENR", "KATALOG1", "KATALOG2", "KATALOG3", "KATALOG4", "EANCODE")))
             return ("<form name=katalogform action=" + ("/soeg" if sti == "/katalog" else "/slaaop") + " target=Right>" + felter + "<select name=LEVVALG><option value=0><option value='4 '>Bubetti</select>"
                     "<select name=VAREGRUPPEVALG><option value=0><option value=7>Div<option value=219>Dame Sko</select>"
-                    "<input type=button value=Søg onclick=\"this.form.submit()\"></form>")
+                    "<a href=# id=submitbutton onclick=\"document.forms[0].submit()\"><span>&nbsp;Søg </span></a></form>")
         if sti == "/slaaop":
             hits = [(i, v) for i, v in enumerate(self.varer) if v["vgr"] == int(g("VAREGRUPPENR")) and g("KATALOG1").lower()
                     in v["varenr"] and g("KATALOG2").lower() in v["dessin"].lower()]

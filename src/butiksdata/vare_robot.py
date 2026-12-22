@@ -18,6 +18,7 @@ skal være steget med det antal, der blev tastet. Ellers stopper robotten.
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass
 from datetime import date
 from typing import Callable
@@ -36,6 +37,14 @@ class VareResultat:
     mangler: list = None
 
 
+_KNAPPER = """[...document.querySelectorAll('input[type=button], input[type=submit], input[type=image], button, a, [onclick]')]
+    .map(e => [e, (e.tagName == 'INPUT' && e.value || e.innerText || e.alt || e.title
+        || (e.querySelector('img') || {}).alt || (e.querySelector('img') || {}).title || '').replace(/\\s+/g, ' ').trim()])
+    .filter(([e, t]) => t && e.getClientRects().length)"""
+KNAP_JS = f"tekst => (({_KNAPPER}).find(([, t]) => t.toLowerCase() == tekst.toLowerCase()) || [null])[0]"
+KNAPPER_JS = f"() => ({_KNAPPER}).map(([, t]) => t.slice(0, 30))"
+
+
 class VareRobot(DddRobot):
     # ---------- små hjælpere ----------
     def _vent(self, page, navn: str, selector: str, sekunder: float = 25):
@@ -46,13 +55,23 @@ class VareRobot(DddRobot):
 
     @staticmethod
     def _knap(frame, tekst: str) -> None:
-        """Klik på en knap ud fra teksten (DDD bruger både <input type=button> og links som knapper)."""
-        for sel in (f"input[type=button][value='{tekst}']", f"input[type=submit][value='{tekst}']",
-                    f"button:text-is('{tekst}')", f"a:text-is('{tekst}')"):
-            el = frame.query_selector(sel)
+        """Klik på knappen med præcis denne tekst. DDD bruger både <input>, <button>, links og billeder som knapper."""
+        slut = time.time() + 5
+        while True:
+            el = frame.evaluate_handle(KNAP_JS, tekst).as_element()
             if el:
                 el.click()
                 return
+            if time.time() > slut:
+                break
+            frame.page.wait_for_timeout(500)
+        findes = []
+        for f in frame.page.frames:
+            try:
+                findes.append(f"{f.name}: {', '.join(f.evaluate(KNAPPER_JS)[:12])}")
+            except Exception:  # noqa: BLE001  rammen skiftes ud lige nu
+                pass
+        log.warning("Knappen '%s' findes ikke i rammen %s. Knapper: %s", tekst, frame.name, " | ".join(findes))
         raise RobotFejl(f"Knappen '{tekst}' findes ikke på DDD-siden.")
 
     @staticmethod
