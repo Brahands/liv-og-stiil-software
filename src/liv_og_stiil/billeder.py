@@ -103,7 +103,8 @@ def omraade_forside(request: Request, bruger=Depends(kraev_rolle("ejer"))):
 def billedside(request: Request, bruger=Depends(kraev_rolle("ejer"))):
     b = _billeder(request)
     liste = [{**p, "url": b.url(p["slot"]), "eget": b.eget(p["slot"])} for p in pladser()]
-    return vis(request, "fundament/billeder.html", pladser=liste)
+    ikon = request.app.state.appikon
+    return vis(request, "fundament/billeder.html", pladser=liste, appikon_eget=ikon.eget(), appikon_version=ikon.version())
 
 
 @router.post("/indstillinger/billeder/{slot}", dependencies=[Depends(tjek_csrf)])

@@ -451,3 +451,39 @@ def test_min_side_viser_sociale_feed(ind, monkeypatch):
         assert 'id="foelg-os"' in side and '<div class="feed">Seneste opslag</div>' in side
         modul.feed_blok = lambda app: 1 / 0
         assert c.get(f"/k/{app.state.klub.hent(m)['side_token']}").status_code == 200
+
+
+def test_hjemmeskaerm_ikon_og_manifest(ind):
+    import io
+    import json
+    from PIL import Image
+    from src.app import lav_app
+    app = lav_app(ind)
+    m = aktivt_medlem(app.state.klub)
+    token = app.state.klub.hent(m)["side_token"]
+    app.state.brugere.opret("brian", "Brian", "ejer", "hemmeligt-kodeord")
+    with TestClient(app) as c:
+        for s in (180, 192, 512):
+            assert Image.open(io.BytesIO(c.get(f"/app-ikon-{s}.png").content)).size == (s, s)
+        assert c.get("/app-ikon-77.png").status_code == 404
+        assert "attachment" in c.get("/app-ikon.png").headers["content-disposition"]
+        mf = json.loads(c.get(f"/k/{token}/manifest.webmanifest").text)
+        assert mf["start_url"] == f"/k/{token}" and mf["display"] == "standalone"
+        assert c.get("/k/forkert-token/manifest.webmanifest").status_code == 404
+        side = c.get(f"/k/{token}").text
+        assert f'/k/{token}/manifest.webmanifest' in side and 'id="hjemmeskaerm"' in side
+        assert json.loads(c.get("/manifest.webmanifest").text)["start_url"] == "/"
+        r = c.get("/login")
+        c.post("/login", data={"csrf": re.search(r'name="csrf" value="([^"]+)"', r.text).group(1),
+                               "brugernavn": "brian", "kodeord": "hemmeligt-kodeord"})
+        side = c.get("/indstillinger/billeder").text
+        assert 'id="app-ikon"' in side
+        csrf = re.search(r'name="csrf" value="([^"]+)"', side).group(1)
+        buf = io.BytesIO()
+        Image.new("RGB", (300, 200), (200, 0, 0)).save(buf, "PNG")
+        c.post("/indstillinger/billeder/app-ikon", data={"csrf": csrf}, files={"billede": ("i.png", buf.getvalue(), "image/png")})
+        assert app.state.appikon.eget()
+        assert Image.open(io.BytesIO(c.get("/app-ikon-192.png").content)).getpixel((96, 96)) == (200, 0, 0)
+        c.post("/indstillinger/billeder/app-ikon/nulstil", data={"csrf": csrf})
+        assert not app.state.appikon.eget()
+        assert 'id="hjemmeskaerm"' in c.get("/").text

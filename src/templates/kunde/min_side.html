@@ -1,4 +1,5 @@
 {% extends "kunde_base.html" %}{% block titel %}Mine klip - Liv & Stiil{% endblock %}
+{% block manifest %}<link rel="manifest" href="/k/{{ m.side_token }}/manifest.webmanifest">{% endblock %}
 {% block indhold %}<div class="kort"><h1>Hej {{ m.navn.split(' ')[0] }}</h1><p class="lille">Dit kundeklubnummer: <b>{{ m.klubnr }}</b></p>
 <div class="stort-tal">{{ status.klip }} klip</div><p>Du mangler <b>{{ status.mangler }}</b> klip til et gavekort på 350 kr.</p>
 <div class="klip">{% for i in range(klip_til_gavekort) %}<span class="{% if i < status.klip %}fyldt{% endif %}">{{ i+1 }}</span>{% endfor %}</div>
@@ -8,6 +9,7 @@
 {% if apple_klar or google_klar %}<div class="wallet-knapper">{% if apple_klar %}<a class="knap" href="/k/{{ m.side_token }}/wallet/apple.pkpass">Læg i Apple Wallet</a>{% endif %}
 {% if google_klar %}<a class="knap" href="/k/{{ m.side_token }}/wallet/google">Læg i Google Wallet</a>{% endif %}</div>
 <p class="lille">Så har du klippekortet på telefonen, og det opdaterer sig selv, når du får nye klip. Vil du også have nyheder og tilbud på kortet, så sæt flueben ved det under "Hvad vil du modtage?".</p>{% endif %}</div>
+{% set hjemmeskaerm_tekst = "Så har du dine klip ét tryk væk, og du er logget ind med det samme." %}{% include "_hjemmeskaerm.html" %}
 {% if status.gavekort %}<div class="kort" style="border:2px solid var(--groen)"><h2>Dit gavekort</h2>{% for g in status.gavekort %}<p><a class="knap stor" href="/g/{{ g.token }}">Vis gavekort {{ g.kode }}</a></p>{% endfor %}</div>{% endif %}
 <div class="kort" id="kundeaftener"><h2>Dine kundeaftener</h2>
 {% if mine_aftener %}{% for t in mine_aftener %}<form method="post" action="/k/{{ m.side_token }}/kundeaften/{{ t.id }}/afmeld" class="valg" style="display:flex;justify-content:space-between;gap:1rem;align-items:center"><input type="hidden" name="csrf" value="{{ csrf }}">

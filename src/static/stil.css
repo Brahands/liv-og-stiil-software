@@ -392,3 +392,11 @@ dialog ul{max-height:12rem;overflow:auto;padding-left:1.2rem;margin:.6rem 0}
 .sm-lille .sm-ikon svg{width:40px;height:40px}
 @media (max-width:720px){.sm-gitter{grid-template-columns:1fr}.sm-kort{min-height:0;padding:1.8rem 1.2rem}}
 @media print{.sm-gitter{grid-template-columns:1fr 1fr}.sm-knap{background:none;color:var(--sort);border:1px solid var(--sort)}}
+.hjemmeskaerm{display:flex;gap:1rem;align-items:flex-start}
+.hjemmeskaerm[hidden]{display:none}
+.hjemmeskaerm h3{margin-top:0}
+.hjemmeskaerm-ikon{width:64px;height:64px;border-radius:14px;flex:none}
+.hs-trin{margin:.4rem 0;padding-left:1.2rem}
+.hs-trin li{margin:.25rem 0}
+.hs-del{width:1.1em;height:1.1em;vertical-align:-.15em}
+.app-ikon-forhaand{width:180px;height:180px;border-radius:40px;display:block;margin:.6rem 0}

@@ -35,7 +35,7 @@ from .finans.el import ElAfregninger
 from .webshop import web as webshop_omraade
 from .webshop import produkttekster_web
 from .webshop.produkttekster import Produkttekster, SumoSkriv, ddd_opslag
-from .liv_og_stiil import adgangsnoegler, billeder, brugere
+from .liv_og_stiil import adgangsnoegler, appikon, billeder, brugere
 from .loyalitet import kunde, personale
 from .loyalitet import kundeaften, wallet_web
 from .loyalitet.wallet import Wallet
@@ -156,6 +156,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.state.natkoersel = Natkoersel(app.state.produkter, app.state.webshop_oprydning, app.state.ddd)
     app.state.livesalg = Livesalg(app.state.ddd, app.state.produkter, lambda: getattr(app.state, "live", None))
     billeder.registrer(app)
+    appikon.registrer(app)
 
     app.add_middleware(SessionMiddleware, secret_key=ind.secret_key, session_cookie="ls_session",
                        max_age=12 * 3600, same_site="lax", https_only=ind.base_url.startswith("https"))
@@ -179,6 +180,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
     app.include_router(adgangsnoegler.router)
     app.include_router(brugere.router)
+    app.include_router(appikon.router)  # før billeder, så /indstillinger/billeder/app-ikon ikke er et billede-slot
     app.include_router(billeder.router)
     app.include_router(personale.router)
     app.include_router(kundeaften.personale)

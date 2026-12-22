@@ -241,6 +241,15 @@ def min_side(request: Request, token: str):
                sociale_feed=sociale_feed(request))
 
 
+@router.get("/k/{token}/manifest.webmanifest")
+def kunde_manifest(request: Request, token: str):
+    """Genvejen på kundens hjemmeskærm åbner kundens egen side direkte."""
+    if not klub(request).hent_via_token(token):
+        raise HTTPException(404)
+    from ..liv_og_stiil.appikon import manifest
+    return manifest("Liv & Stiil Loyalty", f"/k/{token}", f"/k/{token}", request.app.state.appikon.version())
+
+
 def sociale_feed(request: Request):
     """Pladsen nederst på Min side til de seneste Instagram- og Facebook-opslag.
     Sociale medier leverer src/sociale_medier.feed_blok(app) -> færdig HTML (kun læsning, cache, ingen kundedata).
