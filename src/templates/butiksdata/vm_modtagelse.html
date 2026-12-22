@@ -69,7 +69,8 @@
 <td>{% if kan_rettes %}<form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/linje/{{ l.id }}/slet"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer lille-knap" title="Fjern linjen">Slet</button></form>{% endif %}</td></tr>{% endfor %}
 {% endfor %}</table></div>
 <div class="totaler"><div><span>Salgsværdi inkl. moms</span><b>{{ ns.salg|kr2 }}</b></div><div><span>Kostværdi</span><b>{{ ns.kost|kr2 }}</b></div><div><span>Antal</span><b>{{ ns.stk }}</b></div></div>
-{% if ns.nye %}<p class="besked advarsel" style="margin-top:1rem">{{ ns.nye }} vare(r) findes ikke i DDD og er ikke markeret "Opret som nyt produkt". Robotten stopper ved dem. Sæt fluebenet, eller slet varen fra kladden.</p>{% endif %}
+{% if ns.nye %}<div class="besked advarsel" style="margin-top:1rem">{{ ns.nye }} vare(r) findes ikke i DDD og er ikke markeret "Opret som nyt produkt". Robotten stopper ved dem. Sæt fluebenet, eller slet varen fra kladden.
+{% if kan_rettes %}<form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/opret-alle" style="margin-top:.5rem"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer lille-knap">Opret alle nye varer</button></form>{% endif %}</div>{% endif %}
 {% else %}<p class="lille">Ingen varer i kladden endnu. Søg et produkt frem ovenfor, skriv antal og læg det i kladden.</p>{% endif %}
 {% if kan_rettes and m.linjer %}<div class="fknapper">
 <form method="post" action="/butiksdata/varemodtagelse/{{ m.id }}/send" onsubmit="return confirm('Send {{ m.linjer|sum(attribute='antal') }} stk. til DDD\'s varemodtagelseskladde? Varer med \'Opret som nyt produkt\' oprettes i DDD.')">
