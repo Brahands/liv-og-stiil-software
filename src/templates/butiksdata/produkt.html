@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% from "butiksdata/_varelinje.html" import opslag_dialog, billedskript %}{% block titel %}{{ p.dessin }} · Produkter{% endblock %}
 {% block indhold %}
-<div class="kort">{% if p.billeder %}<img class="varebillede-stort" src="/butiksdata/produkter/billede/{{ p.billeder[0] }}" alt="{{ p.dessin }}">{% endif %}<h1>{{ p.dessin or p.varenr }}</h1>
+<div class="kort">{% if p.billeder %}<img class="varebillede-stort" src="/butiksdata/produkter/billede/{{ p.billeder[0] }}" alt="{{ p.dessin }}">{% else %}<span class="varebillede-tom stort" aria-hidden="true"></span>{% endif %}<h1>{{ p.dessin or p.varenr }}</h1>
 <p>{{ navne.get(p.levnr, 'Leverandør ' ~ p.levnr) }}, varenr. {{ p.varenr }}, varegruppe {{ p.vgr }}. {{ p.antal }} på lager.</p>
 <p class="lille">Sidst på varelisten {{ p.sidst_set|dkdato }}.{% if p.sidst_paa_lager %} Sidst set på lager {{ p.sidst_paa_lager|dkdato }}.{% endif %}</p>
 <p><b>Webshop-flueben i DDD:</b> {{ web_tekst[p.web] }}{% if p.web_tid %} <span class="lille">(læst i DDD {{ p.web_tid|tid }})</span>{% endif %}</p>
