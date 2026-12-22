@@ -48,6 +48,7 @@ def forside(request: Request):
     return vis(request, "butiksdata/wo_oversigt.html", koerer=w.koerer, koersler=w.koersler(), navne=levnavne(request),
                leverandoerer=sorted(w.produkter.leverandoerer(), key=lambda x: levnavne(request).get(x["levnr"], "Leverandør").lower()),
                aktiv=w.aktiv(), loft=w.loft(), status_tekst=STATUS_TEKST, vare_tekst=VARE_TEKST,
+               kan_slettes=len(request.app.state.varesletning.varer()),
                billeder=w.produkter.foerste_billeder(),
                nat=request.app.state.natkoersel.status())
 

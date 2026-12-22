@@ -270,9 +270,17 @@ class FalskDdd:
                         + (f"<a href=/var2?i={i} onclick=\"parent.frames['Left'].location='/varhoved?i={i}'\">v</a>" if v["var"] else "") + "</td></tr>" for i, v in hits[:15])
             return ("<table><tr><td>Lev. varenr.</td><td>Dessin</td><td>Kampagne</td><td>Er vare i webshop</td><td>Kat.</td><td>Var.</td></tr>"
                     + r + "</table>" + ("Mere end 15 linjer er fundet." if len(hits) > 15 else ""))
-        if sti in ("/slet", "/ok"):
+        if sti == "/slet":
+            v = self.varer[int(g("i"))]
+            if v.get("transaktion"):
+                return "<p>Varen kan ikke slettes,<br>da der findes transaktioner!!!</p>"
             self.slettet = True
-            return "slettet"
+            if self.gem:
+                v["vgr"] = -1  # væk fra alle søgninger
+            return "<p>Varen er nu slettet!</p>"
+        if sti == "/ok":
+            self.slettet = True
+            return "gemt"
         v = self.varer[int(g("i") or 0)] if g("i") else None
         i = g("i")
         if sti == "/varhoved":
@@ -285,7 +293,7 @@ class FalskDdd:
         if sti == "/ret":
             return (f"<input name=KATPARAM1 value='{v['varenr']}'><input name=KATPARAM2 value='{html.escape(v['dessin'])}'>"
                     f"<input name=KATPARAM3 value='{v.get('kamp', '')}'><input type=button value=Webshop onclick=\"window.open('/kat?i={i}','k','width=500,height=500')\">"
-                    "<input type=button value=Slet onclick=\"location='/slet'\"><input type=button value=OK onclick=\"location='/ok'\">")
+                    f"<input type=button value=Slet onclick=\"location='/slet?i={i}'\"><input type=button value=OK onclick=\"location='/ok'\">")
         if sti == "/kat":
             c = lambda b: "checked" if b else ""  # noqa: E731
             return (f"<form action=/gemkat><input type=hidden name=i value={i}><textarea name=t>{html.escape(v['tekst'])}</textarea><table>"

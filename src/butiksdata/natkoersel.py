@@ -24,7 +24,7 @@ from .webshop_oprydning import OprydningFejl, WebshopOprydning
 
 log = logging.getLogger(__name__)
 FRA_KL, TIL_KL = (22, 0), (5, 40)  # sidste gang skal være færdig, før dagsrapporterne hentes 06:15
-LAESER = 2                  # tælles op, når vareliste.py læser anderledes, så listerne i SaClients mappe læses igen
+LAESER = 3                  # tælles op, når vareliste.py læser anderledes, så listerne i SaClients mappe læses igen
 PR_GANG = 50                # varer pr. login i DDD, ca. et kvarter
 MAKS_BESTILLINGER = 3       # pr. døgn
 BESTIL_IGEN = timedelta(hours=2)

@@ -15,9 +15,10 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import timedelta
 from pathlib import Path
 
-from ..db import Database, nu_iso
+from ..db import Database, iso, nu, nu_iso
 
 SKEMA = """
 CREATE TABLE IF NOT EXISTS leverandoer (
@@ -183,6 +184,13 @@ def parse_liste(tekster: list[str]) -> list[tuple[int, str]]:
 class Varemodtagelser:
     def __init__(self, data_dir: Path):
         self.db = Database(data_dir / "varemodtagelse.db", SKEMA)
+
+    def varer_paa_vej(self) -> set[tuple[int, str]]:
+        """(levnr, lev. varenr. med små bogstaver) på det seneste halve års varemodtagelser. De må ikke slettes i DDD."""
+        with self.db.forbindelse() as c:
+            return {(r[0], r[1].strip().lower()) for r in c.execute(
+                "SELECT DISTINCT m.levnr, l.levvarenr FROM linje l JOIN modtagelse m ON m.id=l.modtagelse_id "
+                "WHERE l.levvarenr<>'' AND m.oprettet>=?", (iso(nu() - timedelta(days=182)),))}
 
     # ---------- indstillinger ----------
     def indstilling(self, noegle: str, standard: str = "") -> str:

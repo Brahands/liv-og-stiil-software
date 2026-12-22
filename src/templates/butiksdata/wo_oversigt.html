@@ -13,6 +13,9 @@
 <div class="varefamilie">{{ jobvarer(k, billeder, vare_tekst, koerer) }}
 <div class="knaprække">{% if k.kan_tilbage and k.varer|length > 1 %}{{ tilbage_knap(k.id, 'alle varerne i jobbet', koerer, '', 'Læg alle tilbage') }}{% endif %}<a class="knap sekundaer" href="/butiksdata/webshop-oprydning/koersel/{{ k.id }}">Åbn jobbet</a></div></div></details>{% endfor %}
 {% else %}<p class="lille">Ingen job endnu.</p>{% endif %}</div>
+<div class="kort"><h2>Slet varer helt i DDD</h2>
+<p>{% if kan_slettes %}{{ kan_slettes }} {{ 'vare' if kan_slettes == 1 else 'varer' }} er oprettet i DDD, men ser ikke ud til nogensinde at være modtaget, solgt eller reguleret.{% else %}Der er lige nu ingen varer, som er oprettet i DDD uden nogensinde at være modtaget eller solgt.{% endif %} Varer med transaktioner kan ikke slettes, for det spærrer DDD for.</p>
+<a class="knap" href="/butiksdata/webshop-oprydning/slet-varer">Se varer, der kan slettes</a></div>
 <div class="kort"><h2>Leverandører</h2>
 {% if leverandoerer %}<label for="find">Find leverandør</label><input id="find" type="search" autocomplete="off" style="max-width:22rem">
 <div class="tabelboks"><table id="lev"><tr><th>Leverandør</th><th class="tal">Varer</th><th class="tal">Helt udsolgt</th><th>Vareliste fra</th><th></th></tr>

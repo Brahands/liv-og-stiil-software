@@ -1,0 +1,46 @@
+{% extends "base.html" %}{% from "butiksdata/_wo.html" import igang, sletvarer, spoerg_script %}{% block titel %}Slet varer i DDD · Webshop-oprydning{% endblock %}
+{% block indhold %}
+{% set sti = '/butiksdata/webshop-oprydning/slet-varer' %}
+{% if sletter %}<div class="besked advarsel jobigang"><span class="snurre" aria-hidden="true"></span><p><b>Robotten er ved at slette varer i DDD.</b> Vent, til den er færdig, før du starter et nyt job.</p><a class="knap" href="{{ sti }}/{{ sletter.id }}">Følg jobbet</a></div>{% else %}{{ igang(aktiv, koerer) }}{% endif %}
+<div class="kort"><h1>Slet varer i DDD</h1>
+<p>Her ligger varer, der er oprettet i DDD, men som ikke ser ud til nogensinde at være modtaget, solgt eller reguleret.</p>
+<ol class="trin"><li>Sæt flueben ud for de varer, der skal slettes.</li><li>Tryk på den røde knap <b>Slet varer i DDD</b>.</li>
+<li>Læs spørgsmålet, og svar ja. Først derefter går robotten i gang.</li></ol>
+<p class="besked advarsel">Varen forsvinder helt fra DDD og kan ikke lægges tilbage med en knap. Robotten gemmer en kopi af varens oplysninger, så den kan oprettes igen i hånden. Slet ikke varer, du lige har oprettet og stadig venter på.</p>
+<p class="lille">Er der alligevel en transaktion på varen, afviser DDD, og varen bliver liggende.{% if loft == 1 %} Den første gang kan du kun vælge 1 vare. Når den er slettet, kan du vælge flere.{% else %} Du kan højst tage {{ loft }} varer ad gangen.{% endif %}</p></div>
+{% if jobs %}<div class="kort"><h2>Tidligere sletninger</h2>
+{% for j in jobs %}<details class="job"><summary><span class="varetekst"><b>Sletning {{ j.id }}</b><span class="lille">{{ j.oprettet|tid }} · {{ j.oprettet_af }}</span></span>
+<span>{{ j.varer|length }} {{ 'vare' if j.varer|length == 1 else 'varer' }}</span><span class="maerke {{ 'afventer' if j.status != 'faerdig' }}">{{ job_tekst[j.status] }}</span></summary>
+<div class="varefamilie">{{ sletvarer(j, navne, vare_tekst) }}<p><a class="knap sekundaer" href="{{ sti }}/{{ j.id }}">Åbn jobbet</a></p></div></details>{% endfor %}</div>{% endif %}
+<div class="kort"><h2>Vælg varer</h2>
+{% if ialt %}<form method="get"><label for="lev">Leverandør</label><select id="lev" name="lev" onchange="this.form.submit()" style="max-width:22rem"><option value="">Alle ({{ ialt }})</option>{% for nr, navn, n in leverandoerer %}<option value="{{ nr }}" {{ 'selected' if lev == nr|string }}>{{ navn }} ({{ n }})</option>{% endfor %}</select><noscript><button class="sekundaer">Vis</button></noscript></form>{% endif %}
+{% if varer %}<form method="post" action="{{ sti }}" id="valg"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="antal" id="antal-felt" value="0">
+<div class="valglinje"><div class="knaprække"><button type="button" class="fare" id="slet" data-spoerg="sikker" disabled>Slet varer i DDD</button>
+{% if loft > 1 %}<button type="button" class="sekundaer" id="naeste">Vælg de næste {{ loft }}</button>{% endif %}<span id="valgt" role="status">Ingen varer valgt</span></div></div>
+{% for v in varer %}<label class="sletlinje"><input type="checkbox" name="vare" value="{{ v.noegle }}" data-navn="{{ v.varenr }} {{ v.dessin }} ({{ v.levnavn }})" {{ 'disabled' if v.laast }}>
+<span class="varetekst"><b>{{ v.dessin or v.varenr or 'Uden navn' }}</b><span class="lille">{{ v.varenr }} · {{ v.levnavn }}</span>{% if v.laast or v.note %}<span class="lille">{{ v.laast or v.note }}</span>{% endif %}</span>
+{% if v.ny %}<span class="maerke afventer">Ny i DDD, set første gang {{ v.foerst_set|dkdato }}</span>{% endif %}</label>{% endfor %}
+<dialog id="sikker" aria-labelledby="sikker-titel"><h2 id="sikker-titel">Er du sikker?</h2>
+<p id="sikker-tekst"></p><ul id="sikker-liste"></ul><p>Varerne forsvinder helt fra DDD, og det kan ikke fortrydes.</p>
+<div class="knaprække"><button class="fare" id="ja"></button><button type="button" class="sekundaer" data-luk autofocus>Nej, gå tilbage</button></div></dialog></form>
+{{ spoerg_script() }}
+<script>(() => {
+  const id = x => document.getElementById(x), f = id('valg'), b = [...f.querySelectorAll('input[name=vare]')], loft = {{ loft }}, optaget = {{ koerer|tojson }};
+  const varer = n => n + (n == 1 ? ' vare' : ' varer');
+  const tael = () => {
+    const v = b.filter(x => x.checked), n = v.length;
+    id('antal-felt').value = n;
+    id('valgt').textContent = !n ? 'Ingen varer valgt' : n > loft ? `${varer(n)} valgt, men du kan højst tage ${loft} ad gangen` : `${varer(n)} valgt`;
+    id('slet').textContent = n ? `Slet ${varer(n)} i DDD` : 'Slet varer i DDD';
+    id('slet').disabled = optaget || !n || n > loft;
+    id('sikker-tekst').textContent = `Er du sikker på, at du vil slette ${n == 1 ? 'denne ene vare' : `disse ${n} varer`} helt i DDD?`;
+    id('sikker-liste').replaceChildren(...v.map(x => Object.assign(document.createElement('li'), {textContent: x.dataset.navn})));
+    id('ja').textContent = `Ja, slet ${varer(n)} i DDD`;
+  };
+  f.addEventListener('change', tael);
+  if (id('naeste')) id('naeste').addEventListener('click', () => { b.forEach(x => x.checked = false); b.filter(x => !x.disabled).slice(0, loft).forEach(x => x.checked = true); tael(); });
+  tael();
+})();</script>
+{% else %}<p>Der er ingen varer at slette lige nu. Listen bliver opdateret, når natkørslen har læst varelisten fra DDD.</p>{% endif %}
+<p><a class="knap sekundaer" href="/butiksdata/webshop-oprydning">Tilbage til Webshop-oprydning</a></p></div>
+{% endblock %}
