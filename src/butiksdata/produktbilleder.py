@@ -30,6 +30,7 @@ class Produktbilleder:
         self.sumo = sumo
         self.arbejder = threading.Lock()
         self.besked = ""
+        self.igen = None  # efter en fejl: hvornår der tidligst prøves igen
 
     def fil(self, sumo_id: int) -> Path:
         return self.mappe / f"{int(sumo_id)}.jpg"
@@ -44,8 +45,10 @@ class Produktbilleder:
     def tik(self) -> None:
         """Kaldes jævnligt: læser SUMOshop én gang i døgnet og henter billeder, så længe der mangler nogen."""
         t = nu().astimezone(DK)
+        if self.igen and t < self.igen:
+            return
         with self.db.forbindelse() as c:
-            sidst = c.execute("SELECT vaerdi FROM sumo_status WHERE noegle='forsoegt'").fetchone()
+            sidst = c.execute("SELECT vaerdi FROM sumo_status WHERE noegle='laest'").fetchone()
             varer = c.execute("SELECT EXISTS (SELECT 1 FROM produkt)").fetchone()[0]
         if self.sumo.klar and varer and (
                 t.hour >= TIDLIGST_KL and (not sidst or sidst[0] != t.date().isoformat()) or self.mangler(1)):
@@ -55,17 +58,22 @@ class Produktbilleder:
         try:
             dag = nu().astimezone(DK).date().isoformat()
             with self.db.forbindelse() as c:
-                sidst = c.execute("SELECT vaerdi FROM sumo_status WHERE noegle='forsoegt'").fetchone()
-                c.execute("INSERT OR REPLACE INTO sumo_status VALUES ('forsoegt', ?)", (dag,))
+                sidst = c.execute("SELECT vaerdi FROM sumo_status WHERE noegle='laest'").fetchone()
             if not sidst or sidst[0] != dag or not self.mangler(1):
                 self.besked = "Læser varerne i SUMOshop."
                 self.hent_varer()
+                with self.db.forbindelse() as c:
+                    c.execute("INSERT OR REPLACE INTO sumo_status VALUES ('laest', ?)", (dag,))
+            self.igen = None
             self.besked = "Henter billeder."
             nye, uden = self.hent_billeder()
             self.besked = f"{nye} nye billeder er hentet. {uden} varer har ikke et billede i webshoppen endnu."
         except SumoFejl as e:
+            self.igen = nu().astimezone(DK) + timedelta(hours=1)
+            log.warning("SUMOshop: %s", e)
             self.besked = f"Hentningen stoppede: {e}"
         except Exception:  # noqa: BLE001
+            self.igen = nu().astimezone(DK) + timedelta(hours=1)
             log.exception("Produktbilleder fejlede")
             self.besked = "Hentningen stoppede på grund af en fejl. Se app.log."
         finally:
