@@ -176,7 +176,9 @@ def test_reglen_gaelder_ogsaa_ved_godkendelse_af_en_gammel_proeve(w):
     w.godkend(kid, 1, "Brian")
     vent(w)
     assert w.koersel(kid)["status"] == "fejl" and "5 på lager" in w.koersel(kid)["besked"] and all(f.i_webshop for f in w.robot.ddd.values())
-    assert nylig_handel(Bevaegelser(0, *[date(2019, 1, 1)] * 4)) and nylig_handel(Bevaegelser(0, *[date(2019, 1, 1)] * 4, {"bevaegelser": {"Køb": {}}}))
+    # Brian 23-12-2026: 0 på lager og gammelt sidste køb og salg er nok, også når rettelserne ikke kan læses
+    assert not nylig_handel(Bevaegelser(0, *[date(2019, 1, 1)] * 4)) and not nylig_handel(Bevaegelser(0, *[date(2019, 1, 1)] * 4, {"bevaegelser": {"Køb": {}}}))
+    assert nylig_handel(Bevaegelser(0, *[None] * 4))
 
 
 def test_job_kan_stoppes_og_vare_paa_lager_igen_roeres_ikke(w):
