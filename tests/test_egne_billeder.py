@@ -102,6 +102,20 @@ def test_hovedbillede_fjern_fortryd_og_filter(e):
         e.fjern(pid(e, "20"), a)
 
 
+def test_leverandoerens_billedside(e):
+    p = e.produkter.hent(pid(e))
+    assert e.soeg_adresse(p, "SORT", "b.young") == "https://www.google.com/search?udm=2&q=b.young+17003+viada+bluse+SORT"
+    e.gem_billedsider({1: "https://billeder.dk/{farve}?q={varenr}&n={navn}"})
+    p["varenr"] = "20806528-26"
+    assert e.soeg_adresse(p, "OFF/HVID&Å", "x") == "https://billeder.dk/OFF%2FHVID%26%C3%85?q=20806528&n=viada%20bluse"
+    for a in ("javascript:alert(1)", "billeder.dk", "https://", "https://{navn}.dk/", "https://[x.dk"):
+        with pytest.raises(BilledFejl):
+            e.gem_billedsider({1: a})
+    assert e.billedsider()[1].startswith("https://billeder.dk")
+    e.gem_billedsider({1: ""})
+    assert e.billedsider() == {}
+
+
 SLIP = """([el, b64, navn]) => { const d = new DataTransfer();
   d.items.add(new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], navn, {type: 'image/png'}));
   const n = el.matches('.indsaet') ? new ClipboardEvent('paste', {clipboardData: d, bubbles: true, cancelable: true})
@@ -137,6 +151,7 @@ def test_i_browseren(side, tmp_path):  # noqa: F811
     if skaerm := __import__("os").environ.get("SKAERM"):
         s.set_viewport_size({"width": 1200, "height": 1300})
         s.locator(".varelinje").screenshot(path=skaerm)
+    assert s.get_by_text("Søg billede på Google").count() == 2
     s.locator(".farvefelt").nth(1).get_by_text("Gør til hovedbillede").click()
     s.wait_for_function("!document.querySelector('[role=alert]')")
     s.get_by_text("Fjern", exact=True).first.click()
@@ -144,6 +159,15 @@ def test_i_browseren(side, tmp_path):  # noqa: F811
     s.wait_for_function("document.querySelectorAll('figure').length == 4")
     s.goto(f"/butiksdata/produkter/{pid(app.state.egne_billeder)}")
     s.locator("figure").nth(3).wait_for()
+    varen = s.url
+    s.goto("/butiksdata/produkter/billedsider")
+    s.fill("#adr_1", "https://billeder.dk/?q={varenr}")
+    if skaerm:
+        s.screenshot(path=skaerm.replace(".png", "-sider.png"))
+    s.get_by_role("button", name="Gem").click()
+    s.get_by_text("Billedsiderne er gemt").wait_for()
+    s.goto(varen)
+    assert s.get_by_text("Find billede hos").first.get_attribute("href") == "https://billeder.dk/?q=17003"
     src = s.locator("figure a").first.get_attribute("href")
     r = s.request.get(src)
     assert r.ok and "attachment" in r.headers["content-disposition"] and re.search(r"17003", r.headers["content-disposition"])
