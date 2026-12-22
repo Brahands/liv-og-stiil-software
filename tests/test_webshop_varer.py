@@ -160,14 +160,12 @@ def test_vedligehold_i_browseren(side, monkeypatch, med_tekster):  # noqa: F811
     b.sumo = SumoShop("b", "n", httpx.Client(transport=httpx.MockTransport(Shop())), pause=0)
     b.hent_varer(), b.hent_billeder()
     monkeypatch.setattr("src.webshop.web.nu", lambda: datetime(2026, 12, 21, 9, tzinfo=timezone.utc))
-    if med_tekster:
-        @app.get("/webshop/tekster/{i}")
-        def vis_tekst(i: int):
-            return HTMLResponse(f'<form><button name="felt" value="alle">Acceptér {i}</button></form>')
-
-        @app.post("/webshop/tekster/{i}")
-        async def gem_tekst(i: int, request: Request):
-            return HTMLResponse(f"Godkendt {i} {(await request.form())['felt']}")
+    if med_tekster:  # det rigtige tekstmodul, mod en falsk SUMOshop og en falsk AI
+        from tests.test_produkttekster import Shop as TekstShop, lav
+        tekstshop = TekstShop(vid=103)
+        app.state.produkttekster = lav(app.state.ind.data_dir / "tekster", tekstshop)
+    else:  # som om tekstmodulet ikke fandtes
+        app.state.produkttekster = None
     s.goto("/webshop")
     s.get_by_text("Vedligehold", exact=True).last.click()
     assert "Der er kommet 1 nyt produkt siden i går. 2 fra tidligere er ikke gjort færdige. 3 mangler billede" in " ".join(s.inner_text("main").split())
@@ -175,8 +173,11 @@ def test_vedligehold_i_browseren(side, monkeypatch, med_tekster):  # noqa: F811
     s.locator(".billedfelt").first.wait_for()
     assert s.get_by_role("link", name="Åbn varekortet i SUMOshop").first.get_attribute("href").endswith("/edit/103")
     if med_tekster:
-        s.get_by_role("button", name="Acceptér 103").click()
-        s.get_by_text("Godkendt 103 alle").wait_for()
+        s.get_by_role("button", name="Lav tekstforslag").click()
+        s.get_by_text("Der er et nyt tekstforslag").wait_for()
+        s.get_by_role("button", name="Acceptér og send til SUMOshop").click()
+        s.get_by_text("Sendt til SUMOshop: beskrivelse, meta-titel, meta-beskrivelse.").wait_for()
+        assert tekstshop.puts and tekstshop.vare["metatitle"].startswith("Carna")
     else:
         assert not s.locator("[data-tekster]").count()
         if skaerm := os.environ.get("SKAERM2"):

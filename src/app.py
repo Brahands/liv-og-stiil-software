@@ -29,6 +29,8 @@ from .rapporter import web as rapporter_web
 from .finans import web as finans_web
 from .finans.el import ElAfregninger
 from .webshop import web as webshop_omraade
+from .webshop import produkttekster_web
+from .webshop.produkttekster import Produkttekster, SumoSkriv
 from .liv_og_stiil import billeder, brugere
 from .loyalitet import kunde, personale
 from .loyalitet import kundeaften, wallet_web
@@ -124,6 +126,11 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.state.billedbank = Billedbank(ind.data_dir, app.state.egne_billeder)
     app.state.produktbilleder = Produktbilleder(ind.data_dir, app.state.produkter,
                                                 SumoShop(ind.sumoshop_bruger, ind.sumoshop_noegle))
+    # Teksterne på varerne. Testmiljøet ændrer aldrig noget i SUMOshop, medmindre SUMOSHOP_SKRIV_I_TEST=1
+    skriv = ind.sumoshop_bruger and ind.sumoshop_noegle and (not ind.er_test or ind.sumoshop_skriv_i_test)
+    app.state.produkttekster = Produkttekster(ind.data_dir, app.state.produktbilleder.sumo,
+                                              SumoSkriv(ind.sumoshop_bruger, ind.sumoshop_noegle) if skriv else None,
+                                              ind.anthropic_noegle)
     app.state.webshop_oprydning = WebshopOprydning(ind.data_dir, WebshopRobot(
         ind.ddd_chrome_profil, ind.ddd_butik_id, bruger=ind.ddd_bruger, kode=ind.ddd_kode,
         tilladt=not ind.er_test or ind.ddd_i_test, url=url_kilde(ind)), app.state.produkter, app.state.produktbilleder.sumo)
@@ -167,6 +174,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.include_router(varesletning_web.router)
     app.include_router(webshop_web.router)
     app.include_router(produkter_web.router)
+    app.include_router(produkttekster_web.router)  # før webshop-området, så /webshop/tekster ikke blandes
     app.include_router(webshop_omraade.router)
     app.include_router(butiksdata_web.router)
     app.include_router(rapporter_web.router)
