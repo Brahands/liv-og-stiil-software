@@ -123,6 +123,10 @@ OPSLAG_JS = """() => { const felter = {}, datoer = [], hoved = [];
         && tekst.search(/(^|\\s)Køb\\s/) < tekst.search(/(^|\\s)Salg\\s/)} }"""
 
 
+FELTER_JS = """navne => Object.fromEntries(navne.map(n => {
+    const e = document.querySelector(`[name="${n}"]`); return [n, e ? e.value.trim() : null] }))"""
+
+
 class WebshopRobot(VareRobot):
     # ---------- søgning ----------
     def _aabn_soegning(self, page, menu: str, gruppe: str) -> None:
@@ -158,12 +162,15 @@ class WebshopRobot(VareRobot):
         for forsoeg in range(4):
             f = self._vent(page, "Left", "input[name='EANCODE']")
             try:
+                if not mangler:  # rør ikke felter, der allerede er rigtige: DDD nulstiller de andre, når nogle af dem ændres
+                    staar = f.evaluate(FELTER_JS, [*alle, *valg.values()])
+                    mangler = [n for n, v in alle.items() if not self._staar_rigtigt(n, v, staar, valg)]
                 if not f.evaluate("""([lev, vgr]) => {
                         const findes = (navn, v) => { const s = document.querySelector(`select[name="${navn}"]`);
                             return !!s && [...s.options].some(o => o.value.trim() == v) };
                         return findes('LEVVALG', lev) && (vgr == '0' || findes('VAREGRUPPEVALG', vgr)) }""", [str(levnr), str(vgr)]):
                     raise RobotFejl(f"Leverandør {levnr} eller varegruppe {vgr} findes ikke i DDD's søgning.")
-                for navn in mangler or alle:
+                for navn in mangler:
                     f = self._vent(page, "Left", "input[name='EANCODE']")
                     if navn in valg and forsoeg % 2:  # feltet tog ikke imod tallet, så vælges der på listen i stedet
                         f.evaluate("""([navn, v]) => { const s = document.querySelector(`select[name="${navn}"]`);
@@ -175,9 +182,7 @@ class WebshopRobot(VareRobot):
                         page.wait_for_timeout(400)
                 page.wait_for_timeout(200)
                 f = self._vent(page, "Left", "input[name='EANCODE']")
-                staar = f.evaluate("""navne => Object.fromEntries(navne.map(n => {
-                    const e = document.querySelector(`[name="${n}"]`); return [n, e ? e.value.trim() : null] }))""",
-                                   [*alle, *valg.values()])
+                staar = f.evaluate(FELTER_JS, [*alle, *valg.values()])
                 mangler = [n for n, v in alle.items() if not self._staar_rigtigt(n, v, staar, valg)]
                 if not mangler:
                     return f
