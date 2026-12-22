@@ -4,7 +4,7 @@ import httpx
 import pytest
 
 from src.integrationer.sumoshop import SumoShop
-from src.webshop.produkttekster import Produkttekster, SumoSkriv, TeksterFejl, _til_ai, advarsler, ren, rens_html
+from src.webshop.produkttekster import ddd_opslag, Produkttekster, SumoSkriv, TeksterFejl, _til_ai, advarsler, ren, rens_html
 
 
 class Shop:
@@ -40,7 +40,7 @@ def lav(tmp_path, shop, skriv=True):
     klient = httpx.Client(transport=httpx.MockTransport(shop))
     sendt = []
 
-    def ai(vare, noegle):
+    def ai(vare, noegle, ddd=None):
         sendt.append(vare)
         return dict(FORSLAG)
     t = Produkttekster(tmp_path, SumoShop("b", "n", klient, pause=0), SumoSkriv("b", "n", klient) if skriv else None, "k", ai=ai)
@@ -53,10 +53,25 @@ def test_ren_og_rens_html():
     assert rens_html('<p class="x">a</p><script>x()</script><br/><a href="y">z</a>') == "<p>a</p>&lt;script&gt;x()&lt;/script&gt;<br>&lt;a href=\"y\"&gt;z&lt;/a&gt;"
 
 
-def test_ai_faar_ingen_priser_lager_eller_billeder():
-    d = json.loads(_til_ai({"title": "a", "cost": 1, "price": 2, "images": ["x.jpg"], "items": [{"stock": 3, "color": "SORT"}],
-                            "description": "<![CDATA[<p>Bomuld</p>]]>"}))
-    assert d == {"title": "a", "items": [{"color": "SORT"}], "description": "Bomuld"}
+def test_ai_faar_ingen_priser_lager_datoer_eller_billeder():
+    d = json.loads(_til_ai({"id": 7, "title": "a", "cost": 1, "price": 2, "images": ["x.jpg"], "created": "2026-12-20", "updated": "x",
+                            "brand_id": 4, "categories": [{"id": 3, "title": "T-shirts"}], "enabled": True,
+                            "items": [{"quantity": 3, "stock": 2, "color": "SORT", "size": "S", "externalid": "10"}, {"quantity": 0, "color": "SORT", "size": "M"}],
+                            "description": "<![CDATA[<p>Bomuld</p>]]>"}, {"leverandoer": "Kaffe"}))
+    assert d == {"title": "a", "description": "Bomuld", "categories": ["T-shirts"],
+                 "varianter": [{"color": "SORT", "size": "S"}, {"color": "SORT", "size": "M"}], "fra_kassesystemet": {"leverandoer": "Kaffe"}}
+
+
+def test_ddd_opslag(tmp_path):
+    from src.butiksdata.produkter import Produkter
+    from tests.test_webshop_varer import liste
+    p = Produkter(tmp_path)
+    p.indlaes(liste(20))
+    with p.db.forbindelse() as c:
+        c.executemany("INSERT INTO sumo_variant VALUES (?,?)", [(10, 100), (11, 100)])
+    o = ddd_opslag(p, lambda: {1: "Kaffe"})
+    assert o(100) == {"leverandoer": "Kaffe", "leverandoerens_varenr": "A", "navn": "bluse", "farve_og_stoerrelse": ["SORT/S", "HVID/S"]}
+    assert o(999) == {}
 
 
 def test_advarsler():
