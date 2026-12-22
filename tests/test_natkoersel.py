@@ -59,11 +59,11 @@ def test_raekkefoelgen(n):
     with n.db.forbindelse() as c:
         c.execute("INSERT INTO sumo_vare (id, titel, aktiv) VALUES (9, 'x', 1)")
         c.execute("INSERT INTO sumo_variant VALUES (104, 9)")
-    for _ in range(6):
+    for _ in range(7):
         tik(n)
-    assert n.oprydning.robot.kald == [("status", ["1"]), ("datoer", ["4"]), ("status", ["4"]), ("datoer", ["2", "3"]), ("status", ["2"])]
+    assert n.oprydning.robot.kald == [("status", ["1"]), ("datoer", ["1"]), ("datoer", ["4"]), ("status", ["4"]), ("datoer", ["2", "3"]), ("status", ["2"])]
     s = n.status()
-    assert (s["varer"], s["status"], s["datoer"]) == (4, 3, 2)
+    assert (s["varer"], s["status"], s["datoer"]) == (4, 3, 3)
 
 
 def test_kun_om_natten_og_kun_naar_robotten_maa(n):
@@ -168,8 +168,8 @@ def test_varer_der_ikke_kan_laeses_spaerrer_ikke(n):
         raise RobotFejl("fem i træk")
     n.oprydning.robot.laes_flueben = laes
     n.oprydning.robot.logget_ind = True
-    tik(n), tik(n)
-    assert n.oprydning.robot.kald == [["1"], ("datoer", ["2", "3", "4"])]
+    tik(n), tik(n), tik(n)
+    assert n.oprydning.robot.kald == [["1"], ("datoer", ["1"]), ("datoer", ["2", "3", "4"])]
     assert n.produkter.hent(1)["web"] == "fejl" and n._hent("tomme") == "0"
 
 

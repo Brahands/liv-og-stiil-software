@@ -6,7 +6,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 
 from ..liv_og_stiil.brugere import kraev_rolle
 from ..web import besked, tjek_csrf, vis
-from .produkter import STILLE_MAANEDER, WEB_TEKST
+from .produkter import STILLE_MAANEDER, WEB_TEKST, sorter
 from .webshop_oprydning import STATUS_TEKST, VARE_TEKST, OprydningFejl, WebshopOprydning, loft_visning
 
 STI = "/butiksdata/oprydning/webshop"
@@ -66,7 +66,7 @@ def leverandoer(request: Request, levnr: int, lager: str = "nej"):
     w = wo(request)
     alle = w.varer(levnr, "" if lager == "alle" else "nej")
     return vis(request, "butiksdata/wo_leverandoer.html", levnr=levnr, levnavn=levnavne(request).get(levnr, f"Leverandør {levnr}"),
-               varer=[v for v in alle if lager != "stille" or v["stille"]], lager=lager, maaneder=STILLE_MAANEDER,
+               varer=[sorter(v) for v in alle if lager != "stille" or v["stille"]], lager=lager, maaneder=STILLE_MAANEDER,
                mangler_datoer=len(w.produkter.naeste_uden_opslag(levnr, 100_000)), **loft_visning(w.loft()), koerer=w.koerer, aktiv=w.aktiv(),
                vare_tekst=VARE_TEKST, web_tekst=WEB_TEKST, laes_antal=LAES_ANTAL, status_besked=w.status_besked)
 

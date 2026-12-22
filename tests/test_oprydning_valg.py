@@ -93,3 +93,34 @@ def test_sletning_marker_alle(side):
     s.click("#ja")
     s.wait_for_url("**/produkter/1")
     assert len(app.state.varesletning.job(1)["varer"]) == 24
+
+
+def test_vareopslag(side):
+    """Knappen på Produkter åbner opslaget hen over listen, og Opdatér nu henter tallene."""
+    from src.butiksdata.webshop_robot import VARIANT_FELTER, Bevaegelser
+    s, app, mp = side
+    p, w = app.state.produkter, app.state.webshop_oprydning
+    p.indlaes(Vareliste(date(2026, 12, 23), [ListeVare(4, 219, "19161", "viksa blazer", "ja", [
+        ListeVariant(9000 + i, t, 1, 2, i % 2) for i, t in enumerate(("SAND/XS", "BLACK/XS", "SAND/S", "BLACK/S"))])]))
+    tal = {"felter": {"Lagerbeløb (DKK)": "2035,00"}, "bevaegelser": {n: {q: ["39", "18467,48"] for q in (
+        "Måned", "År til dato", "Varens levetid")} for n in ("Køb", "Salg")}, "varianter": [
+            {"Farve": f, "Størrelse": st, **dict.fromkeys(VARIANT_FELTER, ""), "Levetid Køb": "" if st == "XXL" else "1"}
+            for f in ("BLACK", "SAND") for st in ("XS", "S", "XXL")]}
+    w.robot.slaa_op = lambda varer, modtag, fejl: [time.sleep(0.5), *(modtag(v, Bevaegelser(2, date(2025, 9, 11), date(2026, 11, 13), None, None, tal)) for v in varer)]
+    s.goto("/butiksdata/produkter?soeg=viksa")
+    s.click("[data-opslag]")
+    s.wait_for_selector("#opslag form")
+    assert "ikke hentet fra DDD endnu" in s.inner_text("#opslag") and not s.locator(".varelinje details[open]").count()
+    s.click("#opslag form button")
+    s.wait_for_selector("text=Senest opdateret fra DDD", timeout=9000)
+    assert "2035,00 kr." in s.inner_text("#opslag") and "13-11-2026" in s.inner_text("#opslag")
+    s.click("#opslag summary")
+    kolonne = lambda n: s.locator(f"#opslag .varianter tr td:nth-child({n})").all_inner_texts()  # noqa: E731
+    assert kolonne(2) == ["XS", "XS", "S", "S", "XXL", "XXL"] and s.locator("#opslag .uhandlet").count() == 2
+    s.click("#opslag-luk")
+    s.select_option("#sorter", "farve")
+    s.wait_for_url("**sorter=farve**")
+    s.click("[data-opslag]")
+    s.wait_for_selector("#opslag .varianter", state="attached")
+    s.click("#opslag summary")
+    assert kolonne(1) == ["BLACK"] * 3 + ["SAND"] * 3

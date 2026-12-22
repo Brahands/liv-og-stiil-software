@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "butiksdata/_varelinje.html" import varelinje %}{% from "butiksdata/_wo.html" import igang, spoerg_script, antalvalg, naeste_trin, valg_script %}{% block titel %}{{ levnavn }} · Oprydning i webshop{% endblock %}
+{% extends "base.html" %}{% from "butiksdata/_varelinje.html" import varelinje, opslag_dialog %}{% from "butiksdata/_wo.html" import igang, spoerg_script, antalvalg, naeste_trin, valg_script %}{% block titel %}{{ levnavn }} · Oprydning i webshop{% endblock %}
 {% block indhold %}
 {% set sti = '/butiksdata/oprydning/webshop/leverandoer/' ~ levnr %}
 {{ igang(aktiv, koerer) }}
@@ -35,5 +35,5 @@
   id('sikker-tekst').textContent = `Er du sikker på, at du vil slette webshop-fluebenene i DDD på ${n == 1 ? 'denne ene vare' : `disse ${n} varer`}?`;
   id('sikker-lager').hidden = !lager;
   id('sikker-lager').textContent = `OBS: ${varer(lager)} er stadig på lager og kan ikke længere købes i webshoppen.`;
-});</script>{% endif %}
+});</script>{{ opslag_dialog() }}{% endif %}
 {% endblock %}

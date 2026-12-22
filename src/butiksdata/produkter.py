@@ -7,6 +7,8 @@ leverandør. sidst_set og sidst_paa_lager viser, hvornår varen sidst var på en
 """
 from __future__ import annotations
 
+import json
+import re
 from collections import Counter
 from datetime import timedelta
 from pathlib import Path
@@ -20,7 +22,10 @@ CREATE TABLE IF NOT EXISTS produkt (
     webshop TEXT NOT NULL, foerst_set TEXT NOT NULL, sidst_set TEXT NOT NULL, sidst_paa_lager TEXT,
     web TEXT NOT NULL DEFAULT '', web_tid TEXT,
     -- fra DDD's opslag "Vare staminformationer" (datoer) og lageret, da det blev læst
-    koeb_foerst TEXT, koeb_sidst TEXT, salg_foerst TEXT, salg_sidst TEXT, opslag_lager INTEGER, opslag_tid TEXT);
+    koeb_foerst TEXT, koeb_sidst TEXT, salg_foerst TEXT, salg_sidst TEXT, opslag_lager INTEGER, opslag_tid TEXT,
+    tal TEXT,          -- alle tal fra samme side (JSON, se webshop_robot.Bevaegelser). '' = kunne ikke læses
+    aendret INTEGER NOT NULL DEFAULT 0,  -- 1 = lageret er ændret, siden tallene blev læst
+    orden TEXT);       -- farver og størrelser i rækkefølgen fra Katalogvarer, Varianter (JSON). '' = varen har ingen
 CREATE INDEX IF NOT EXISTS produkt_lev ON produkt (levnr, varenr);
 CREATE TABLE IF NOT EXISTS variant (
     edbnr INTEGER PRIMARY KEY, produkt_id INTEGER NOT NULL REFERENCES produkt(id), nr INTEGER NOT NULL,
@@ -54,9 +59,53 @@ def ddd_ean(edbnr: int) -> str:
     return t + str(-sum(int(c) * (3 if i % 2 else 1) for i, c in enumerate(t)) % 10)
 
 
+def _n(t: str) -> str:
+    return " ".join(t.upper().split())
+
+
+def _del(tekst: str, orden: dict) -> tuple[str, str]:
+    """'SORT/36' -> ('SORT', '36'). En farve kan selv have en skråstreg, og '36/30' er størrelse og længde."""
+    t = _n(tekst)
+    for s in orden["stoerrelser"]:
+        if s and t.endswith("/" + s) and t[:-len(s) - 1] in orden["farver"]:
+            return t[:-len(s) - 1], s
+    if t in orden["farver"]:
+        return t, ""
+    if m := re.fullmatch(r"(.+?)/(\d+/\d+)", t):
+        return m[1], m[2]
+    farve, _, stoerrelse = t.rpartition("/")
+    return (farve, stoerrelse) if farve else (t, "")
+
+
+def sorter(p: dict, efter: str = "stoerrelse") -> dict:
+    """Varianterne samlet efter 'stoerrelse' eller 'farve', i rækkefølgen fra DDD's Varianter. Er den ikke læst endnu,
+    bruges rækkefølgen i opslaget og ellers den på varelisten."""
+    orden = json.loads(p["orden"]) if p["orden"] else {"farver": [], "stoerrelser": []}
+    rk = (p.get("tal") or {}).get("varianter") or []  # rækkerne i opslagets vindue Varianter
+    if rk and not orden["farver"]:
+        orden = {"farver": list(dict.fromkeys(_n(r["Farve"]) for r in rk)), "stoerrelser": list(dict.fromkeys(_n(r["Størrelse"]) for r in rk))}
+    v = sorted(p["variantliste"], key=lambda x: x["nr"])
+    dele = {x["edbnr"]: _del(x["tekst"], orden) for x in v}
+    farver, stoerrelser = ({t: i for i, t in enumerate(dict.fromkeys(orden[navn] + [_n(r[("Farve", "Størrelse")[n]]) for r in rk] + [d[n] for d in dele.values()]))}
+                           for n, navn in enumerate(("farver", "stoerrelser")))
+
+    def plads(farve, stoerrelse):
+        f, s = farver[farve], stoerrelser[stoerrelse]
+        return (f, s) if efter == "farve" else (s, f)
+    p["variantliste"] = sorted(v, key=lambda x: plads(*dele[x["edbnr"]]))
+    if rk:
+        p["tal"]["varianter"] = sorted(rk, key=lambda r: plads(_n(r["Farve"]), _n(r["Størrelse"])))
+    return p
+
+
 class Produkter:
     def __init__(self, data_dir: Path):
         self.db = Database(Path(data_dir) / "produkter.db", SKEMA)
+        with self.db.forbindelse() as c:
+            har = {r["name"] for r in c.execute("PRAGMA table_info(produkt)")}
+            for navn, art in (("tal", "TEXT"), ("aendret", "INTEGER NOT NULL DEFAULT 0"), ("orden", "TEXT")):  # kom til 22-12-2026
+                if navn not in har:
+                    c.execute(f"ALTER TABLE produkt ADD COLUMN {navn} {art}")
 
     def indlaes_pdf(self, data: bytes) -> dict:
         return self.indlaes(laes_pdf(data))
@@ -88,6 +137,10 @@ class Produkter:
                     c.execute("UPDATE produkt SET levnr=?, vgr=?, varenr=?, dessin=?, webshop=?, sidst_set=?, "
                               "sidst_paa_lager=COALESCE(?, sidst_paa_lager) WHERE id=?",
                               (x.levnr, x.vgr, x.varenr, x.dessin, x.webshop, dato, lager, pid))
+                    # Salg, varemodtagelse eller regulering siden sidste liste: så skal tallene slås op igen
+                    foer = dict(c.execute("SELECT edbnr, antal FROM variant WHERE produkt_id=?", (pid,)).fetchall())
+                    if foer != {v.edbnr: v.antal for v in x.varianter}:
+                        c.execute("UPDATE produkt SET aendret=1 WHERE id=?", (pid,))
                     c.execute("DELETE FROM variant WHERE produkt_id=?", (pid,))
                 c.executemany("INSERT OR REPLACE INTO variant VALUES (?,?,?,?,?,?,?)",
                               [(v.edbnr, pid, i, v.tekst, v.kost_oere, v.salg_oere, v.antal)
@@ -144,22 +197,25 @@ class Produkter:
                 c.execute("DELETE FROM variant WHERE produkt_id=?", (int(noegle[1:]),))
                 c.execute("DELETE FROM produkt WHERE id=?", (int(noegle[1:]),))
 
-    def saet_web(self, pid: int, status: str) -> None:
-        """Webshop-fluebenene, som de sidst blev læst i DDD: 'ja', 'delvis', 'nej' eller 'fejl' (kunne ikke læses)."""
+    def saet_web(self, pid: int, status: str, laest: bool = False) -> None:
+        """Webshop-fluebenene, som de sidst blev læst i DDD: 'ja', 'delvis', 'nej' eller 'fejl' (kunne ikke læses).
+        laest: robotten har også været inde på varens varianter (se saet_ean)."""
         with self.db.forbindelse() as c:
-            c.execute("UPDATE produkt SET web=?, web_tid=? WHERE id=?", (status, nu_iso(), pid))
+            c.execute("UPDATE produkt SET web=?, web_tid=?, orden=CASE WHEN ? THEN COALESCE(orden,'') ELSE orden END WHERE id=?",
+                      (status, nu_iso(), laest, pid))
 
-    def saet_ean(self, pid: int, raekker: list[tuple[str, str]]) -> int:
-        """Gemmer EAN-numrene læst i DDD: (farve/størrelse, EAN). Rækker, der ikke er på varelisten, springes over
+    def saet_ean(self, pid: int, raekker: list[tuple[str, str, str]]) -> int:
+        """Gemmer EAN-numrene læst i DDD: (farve, størrelse, EAN), og rækkefølgen af farver og størrelser. Rækker, der ikke er på varelisten, springes over
         (DDD viser også størrelser, der aldrig har været handlet)."""
-        def n(t):
-            return " ".join(t.upper().split())
+        orden = {navn: list(dict.fromkeys(_n(r[i]) for r in raekker)) for i, navn in enumerate(("farver", "stoerrelser"))}
+        with self.db.forbindelse() as c:
+            c.execute("UPDATE produkt SET orden=? WHERE id=?", (json.dumps(orden, ensure_ascii=False) if raekker else "", pid))
         edb = {}
         for v in self.hent(pid)["variantliste"]:
-            edb.setdefault(n(v["tekst"]), []).append(v["edbnr"])
+            edb.setdefault(_n(v["tekst"]), []).append(v["edbnr"])
         gem = []
-        for tekst, ean in raekker:
-            numre = edb.get(n(tekst), [])
+        for farve, stoerrelse, ean in raekker:
+            numre = edb.get(_n("/".join(x for x in (farve, stoerrelse) if x)), [])
             if len(numre) != 1 or not ean:
                 continue
             if ean.startswith("2999") and ean != ddd_ean(numre[0]):
@@ -178,9 +234,10 @@ class Produkter:
         """Gemmer datoerne fra DDD's opslag (webshop_robot.Bevaegelser). b=None: varen kunne ikke læses."""
         with self.db.forbindelse() as c:
             c.execute("UPDATE produkt SET koeb_foerst=?, koeb_sidst=?, salg_foerst=?, salg_sidst=?, opslag_lager=?, "
-                      "opslag_tid=? WHERE id=?",
+                      "opslag_tid=?, tal=?, aendret=0 WHERE id=?",
                       (*(d.isoformat() if d else None for d in (b.koeb_foerst, b.koeb_sidst, b.salg_foerst, b.salg_sidst)),
-                       b.lager, nu_iso(), pid) if b else (None, None, None, None, None, nu_iso(), pid))
+                       b.lager, nu_iso(), json.dumps(b.tal, ensure_ascii=False) if b.tal else "", pid) if b else
+                      (None, None, None, None, None, nu_iso(), "", pid))
 
     def naeste_uden_opslag(self, levnr: int, antal: int) -> list[dict]:
         """Udsolgte varer, hvis datoer mangler eller er for gamle. Dobbelte varer springes over."""
@@ -193,20 +250,27 @@ class Produkter:
         gammel = iso(nu() - timedelta(days=OPSLAG_GYLDIG_DAGE - 5))
         uge = iso(nu() - timedelta(days=7))
         fejl = iso(nu() - timedelta(days=3))  # varer, der ikke kunne læses, prøves igen efter tre dage
+        # Månedens og årets tal begynder forfra den 1., så varer på lager læses igen dér
+        maaned = iso(nu().astimezone(DK).replace(day=1, hour=0, minute=0, second=0, microsecond=0))
         varer = [v for v in self.liste() if v["ens"] == 1]
 
         def web(v, graense):
             return (v["web_tid"] or "") < (fejl if v["web"] == "fejl" else graense)
 
         def opslag(v):
-            return (v["opslag_tid"] or "") < (fejl if v["opslag_lager"] is None else gammel)
+            return v["tal"] is None and v["paa_lager"] or (v["opslag_tid"] or "") < (
+                fejl if v["opslag_lager"] is None else maaned if v["paa_lager"] else gammel)
         for art, valgt in (
+                ("datoer", [v for v in varer if v["aendret"] and v["opslag_tid"] and (v["opslag_lager"] is not None or opslag(v))]),
                 ("status", [v for v in varer if v["paa_lager"] and web(v, gammel)]),
+                ("status", [v for v in varer if v["paa_lager"] and v["orden"] is None and v["web"] != "fejl"]),
+                ("datoer", [v for v in varer if v["paa_lager"] and opslag(v)]),
                 ("datoer", [v for v in varer if not v["paa_lager"] and v["sumo"] == "ja" and opslag(v)]),
                 ("status", [v for v in varer if v["stille"] and v["web"] != "nej" and web(v, uge)]),
                 ("datoer", [v for v in varer if not v["paa_lager"] and opslag(v)])):
             if valgt:
-                return art, sorted(valgt, key=lambda v: (v["web_tid"] if art == "status" else v["opslag_tid"]) or "")[:antal]
+                return art, sorted(valgt, key=lambda v: (v["web_tid"] if art == "status" else v["opslag_tid"]) or "")[
+                    :antal * (4 if art == "datoer" else 1)]  # et opslag tager omkring tre sekunder
         return "", []
 
     def fremdrift(self) -> dict:
@@ -244,6 +308,7 @@ class Produkter:
             p["sidst_aktiv"] and p["opslag_lager"] == 0 and all(x["antal"] == 0 for x in v)
             and p["opslag_tid"] >= iso(nu() - timedelta(days=OPSLAG_GYLDIG_DAGE))
             and p["sidst_aktiv"] < plus_maaneder(nu().astimezone(DK), -STILLE_MAANEDER).date().isoformat())
+        p["tal"] = json.loads(p["tal"]) if p["tal"] else p["tal"]
         p["sumo"] = "ja" if any(x["sumo_aktiv"] for x in v) else "nej" if any(x["sumo_id"] for x in v) else ""
         return p
 
@@ -302,7 +367,7 @@ class Produkter:
             if not p:
                 return None
             v = [dict(r) for r in c.execute(self._VARIANT + "WHERE v.produkt_id=? ORDER BY v.nr", (pid,))]
-        return self._med_billeder({**dict(p), "variantliste": v})
+        return sorter(self._med_billeder({**dict(p), "variantliste": v}))
 
     def seneste(self, antal: int = 5) -> list[dict]:
         with self.db.forbindelse() as c:

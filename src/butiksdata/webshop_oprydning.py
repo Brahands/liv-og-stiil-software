@@ -139,7 +139,7 @@ class WebshopOprydning:
 
     def laes_datoer(self, varer: list[dict], faerdig=None) -> None:
         """Slår varerne op i DDD og gemmer datoerne for køb og salg."""
-        self._start_laesning(varer, "Datoerne er læst", self._laes_datoer, faerdig)
+        self._start_laesning(varer, "Tal og datoer er læst", self._laes_datoer, faerdig)
 
     def _start_laesning(self, varer: list[dict], tekst: str, laes, faerdig) -> None:
         if not varer:
@@ -159,7 +159,7 @@ class WebshopOprydning:
             fejlet.append(pid[vare])
         try:
             laes(pid, laest, fejl)
-            self.status_besked = f"{tekst} for {len(laest)} varer." + (
+            self.status_besked = f"{tekst} for {len(laest)} {'vare' if len(laest) == 1 else 'varer'}." + (
                 f" {len(fejlet)} kunne ikke læses." if fejlet else "")
         except Exception as e:  # noqa: BLE001
             gik_galt = e
@@ -174,7 +174,7 @@ class WebshopOprydning:
 
     def _laes_status(self, pid: dict, laest: list, fejl):
         def modtag(vare, f):
-            self.produkter.saet_web(pid[vare], f.status)
+            self.produkter.saet_web(pid[vare], f.status, laest=True)
             laest.append(pid[vare])
 
         def modtag_ean(vare, raekker):

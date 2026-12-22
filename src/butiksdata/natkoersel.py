@@ -2,7 +2,9 @@
 
   1. Varelisten for alle leverandører bestilles én gang i døgnet (uden Nulskip) og læses, når SaClient har leveret den.
   2. Derefter læser robotten varerne lidt ad gangen i denne rækkefølge:
-       varer på lager: webshop-flueben og EAN
+       varer, hvor lageret er ændret siden sidste vareliste (salg, modtagelse, regulering): vareopslag med alle tal
+       varer på lager: webshop-flueben, EAN og rækkefølgen af farver og størrelser
+       varer på lager: vareopslag, første gang og igen den 1. i måneden
        udsolgte varer, der stadig vises i webshoppen: købs- og salgsdatoer
        varer, der er klar til oprydning: webshop-flueben og EAN
        de øvrige udsolgte varer: datoer

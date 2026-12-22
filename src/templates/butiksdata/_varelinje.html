@@ -1,3 +1,28 @@
+{# Vinduet, som knappen Vareopslag åbner hen over listen. Skal stå én gang nederst på siden. #}
+{% macro opslag_dialog(sorter="") %}<dialog id="opslag" aria-label="Vareopslag"><div class="knaprække opslagluk"><button type="button" class="sekundaer lille-knap" id="opslag-luk">Luk</button></div><div id="opslag-indhold" aria-live="polite"></div></dialog>
+<script>(() => {
+  const d = document.getElementById('opslag'), ind = document.getElementById('opslag-indhold');
+  let nr = 0, ur;
+  const hent = async (pid, valg = {}) => {
+    const mit = ++nr, aabne = !!ind.querySelector('details[open]') && ind.dataset.pid == pid;
+    clearTimeout(ur);
+    try {
+      const r = await fetch(`/butiksdata/produkter/${pid}/opslag?sorter={{ sorter|urlencode }}`, valg);
+      if (!r.ok || r.redirected) throw 0;
+      const t = await r.text();
+      if (mit != nr || !d.open) return;
+      ind.innerHTML = t; ind.dataset.pid = pid;
+      if (aabne) ind.querySelector('details').open = true;
+      ind.querySelector('form')?.addEventListener('submit', e => { e.preventDefault(); hent(pid, {method: 'POST', body: new URLSearchParams(new FormData(e.target))}); });
+      if (ind.querySelector('[data-koerer]')) ur = setTimeout(() => hent(pid), 4000);
+    } catch { if (mit == nr) ind.textContent = 'Opslaget kunne ikke hentes. Opdatér siden, og prøv igen.'; }
+  };
+  document.querySelectorAll('[data-opslag]').forEach(k => k.addEventListener('click', e => {
+    e.preventDefault(); ind.textContent = 'Henter ...'; d.showModal(); hent(k.dataset.opslag); }));
+  document.getElementById('opslag-luk').addEventListener('click', () => d.close());
+  d.addEventListener('close', () => { nr++; clearTimeout(ur); });
+  d.addEventListener('click', e => { if (e.target == d) d.close(); });
+})();</script>{% endmacro %}
 {# Én vare med hele familien. Linjen foldes ud til farver og størrelser. valg=True giver et flueben for hele varen. #}
 {% macro varelinje(v, levnavn, web_tekst, valg=False, note="") %}
 <div class="varelinje">
@@ -9,6 +34,7 @@
 <span class="lille">{{ 'På lager' if v.paa_lager else '0 på lager' }} på varelisten {{ v.sidst_set|dkdato }}</span>
 {% if v.opslag_lager is not none %}<span class="lille">Sidst købt hjem: {{ v.koeb_sidst|dkdato if v.koeb_sidst else 'aldrig' }} · Sidst solgt: {{ v.salg_sidst|dkdato if v.salg_sidst else 'aldrig' }}</span>{% endif %}
 {% if note %}<span class="lille">{{ note }}</span>{% endif %}</span>
+<button type="button" class="sekundaer lille-knap" data-opslag="{{ v.id }}" aria-label="Vareopslag på {{ v.varenr }} {{ v.dessin }}">Vareopslag</button>
 <span class="varemaerker"><span class="maerke {{ 'aktiv' if v.paa_lager }}">{{ v.antal }} på lager</span><span class="maerke {{ 'aktiv' if v.web == 'ja' else 'afventer' if v.web not in ('', 'nej') }}">DDD-flueben: {{ web_tekst[v.web]|lower }}</span>{% if v.sumo %}<span class="maerke {{ 'aktiv' if v.sumo == 'ja' }}">SUMOshop: {{ 'vises' if v.sumo == 'ja' else 'skjult' }}</span>{% endif %}</span>
 <span class="varepris"><b>{{ v.salg_oere|kr2 }} kr</b><span class="lille">kost {{ v.kost_oere|kr2 }}</span></span>
 </summary>
