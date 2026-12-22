@@ -1,6 +1,6 @@
-{% extends "base.html" %}{% from "butiksdata/_varelinje.html" import varelinje, opslag_dialog, billedskript %}{% from "webshop/_faelles.html" import leverandoervalg, laes_igen %}{% block titel %}Nye produkter · Webshop{% endblock %}
+{% extends "base.html" %}{% from "butiksdata/_varelinje.html" import varelinje, opslag_dialog, billedskript %}{% from "webshop/_faelles.html" import leverandoervalg, laes_igen %}{% block titel %}Varer efter dato · Webshop{% endblock %}
 {% block indhold %}
-<div class="kort"><h1>Nye produkter</h1>
+<div class="kort"><h1>Varer efter dato</h1>
 <div class="knaprække">{% for navn, d in valg %}<a class="knap {{ 'sekundaer' if not (fra == d and til == idag) }}" {{ 'aria-current=true' if fra == d and til == idag }} href="/webshop/nye?fra={{ d }}&amp;til={{ idag }}&amp;lev={{ lev }}&amp;status={{ status|urlencode }}">{{ navn }}</a>{% endfor %}</div>
 <form method="get" class="gitter"><div><label for="fra">Oprettet fra</label><input type="date" id="fra" name="fra" value="{{ fra }}" max="{{ idag }}"></div>
 <div><label for="til">til og med</label><input type="date" id="til" name="til" value="{{ til }}" max="{{ idag }}"></div>
