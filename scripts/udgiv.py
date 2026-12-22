@@ -69,19 +69,28 @@ def stop(mappe: Path, port: int) -> None:
     raise SystemExit(f"Appen på port {port} ville ikke stoppe. Luk dens vindue og prøv igen.")
 
 
-def autostart_koerer(mappe: Path) -> bool:
-    """autostart.bat skriver data\\autostart.aktiv hvert 15. sekund, mens løkken kører."""
+def autostart_tid(mappe: Path) -> float:
+    """Hvornår autostart.bat-løkken sidst gik en runde. Den skriver data\\autostart.aktiv, lige før den
+    starter appen, altså ca. 15 sekunder efter at appen er stoppet. Mens appen kører, står løkken stille."""
     fil = Path(env(mappe).get("DATA_DIR") or mappe / "data") / "autostart.aktiv"
-    return fil.exists() and time.time() - fil.stat().st_mtime < 60
+    return fil.stat().st_mtime if fil.exists() else 0.0
 
 
 def start(mappe: Path, port: int) -> None:
-    """Starter appen igen. Kører autostart.bat-løkken, starter den selv appen igen ca. 15 sekunder efter,
-    at den er stoppet, så vi venter først på den. Kun hvis intet sker, startes appen med Windows-opgaven
-    i APP_OPGAVE (.env) eller med start.bat i et nyt vindue."""
-    for _ in range(45 if autostart_koerer(mappe) else 3):
+    """Starter appen igen. Kører autostart.bat-løkken, starter den selv appen ca. 15 sekunder efter, at den
+    er stoppet: det ses på, at data\\autostart.aktiv bliver skrevet igen, og så venter vi bare på den.
+    Sker der intet inden for 25 sekunder, startes appen med Windows-opgaven i APP_OPGAVE (.env) eller
+    med start.bat i et nyt vindue."""
+    t0 = time.time()
+    while time.time() - t0 < 25:
         if port_svarer(port):
             return
+        if autostart_tid(mappe) >= t0 - 2:  # løkken kører og starter appen nu
+            for _ in range(90):
+                if port_svarer(port):
+                    return
+                time.sleep(1)
+            raise SystemExit(f"Appen på port {port} startede ikke inden for 1½ minut. Se data\\app.log.")
         time.sleep(1)
     opgave = env(mappe).get("APP_OPGAVE", "")
     if opgave:

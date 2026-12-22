@@ -76,3 +76,21 @@ def test_produktion_uden_git_bliver_klon_ved_foerste_udgivelse(tmp_path, miljoer
     udgiv.udgiv(prod, test)  # samme commit som test: intet skiftes, men mappen er nu en klon
     assert (prod / ".git").exists() and (prod / "a.txt").read_text() == "kopieret i hånden"
     assert (prod / "data" / "loyalitet.db").exists() and (prod / ".env").exists()
+
+
+def test_start_venter_paa_autostart_loekken(tmp_path, monkeypatch):
+    """Løkken skriver autostart.aktiv, når den genstarter appen: så startes der ikke en app nummer to."""
+    import importlib
+    u = importlib.reload(udgiv)  # de rigtige start/stop, ikke fixturens
+    (tmp_path / "data").mkdir()
+    runder = {"n": 0}
+
+    def sov(_s):
+        runder["n"] += 1
+        if runder["n"] == 3:
+            (tmp_path / "data" / "autostart.aktiv").write_text("nu")
+
+    monkeypatch.setattr(u.time, "sleep", sov)
+    monkeypatch.setattr(u, "port_svarer", lambda p: runder["n"] >= 6)
+    monkeypatch.setattr(u.subprocess, "Popen", lambda *a, **k: pytest.fail("må ikke starte en app mere"))
+    u.start(tmp_path, 8870)
