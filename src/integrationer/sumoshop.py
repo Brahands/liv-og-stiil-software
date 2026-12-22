@@ -18,6 +18,10 @@ class SumoFejl(Exception):
     pass
 
 
+class IkkeFundet(SumoFejl):
+    pass
+
+
 class SumoShop:
     def __init__(self, bruger: str, noegle: str, klient: httpx.Client | None = None, pause: float = 0.3):
         self.klar = bool(bruger and noegle)
@@ -32,6 +36,8 @@ class SumoShop:
             raise SumoFejl(f"Webshoppen svarer ikke ({type(e).__name__}).") from e
         if r.status_code in (401, 403):
             raise SumoFejl("SUMOshop afviste login. Tjek SUMOSHOP_BRUGER og SUMOSHOP_NOEGLE i .env.")
+        if r.status_code == 404:
+            raise IkkeFundet("Webshoppen svarede 404.")
         if r.status_code != 200:
             raise SumoFejl(f"Webshoppen svarede {r.status_code}.")
         if r.url.host != httpx.URL(SHOP).host:
@@ -62,7 +68,27 @@ class SumoShop:
                 return
             offset += SIDE
 
+    def vare(self, vare_id: int) -> dict | None:
+        """Én vare med alle felter, også når den er slået fra. None, hvis den ikke findes i SUMOshop."""
+        try:
+            # "id" i ental bliver ignoreret af SUMOshop, og /commodities/{id} svarer ikke
+            svar = self._hent(f"{SHOP}/restapi/commodities", auth=self._login, headers={"Accept": "application/json"},
+                              params={"ids": int(vare_id)}).json()
+        except ValueError as e:
+            raise SumoFejl("SUMOshop svarede ikke med en vare.") from e
+        if not isinstance(svar, list) or any(not isinstance(v, dict) or v.get("id") != int(vare_id) for v in svar):
+            raise SumoFejl("SUMOshop svarede med en anden vare end den, der blev spurgt om.")
+        return {n: x for n, x in svar[0].items() if n != "cost"} if svar else None
+
+    def billedsti(self, vare_id: int) -> str:
+        """Adressen på varens hovedbillede, eller '' hvis varen ikke har et."""
+        try:
+            fundet = HOVEDBILLEDE.search(self._hent(f"{SHOP}/vare/{int(vare_id)}").text)
+        except IkkeFundet:
+            return ""
+        return fundet.group(0) if fundet else ""
+
     def billede(self, vare_id: int) -> bytes | None:
         """Varens hovedbillede, eller None hvis varen ikke har et."""
-        fundet = HOVEDBILLEDE.search(self._hent(f"{SHOP}/vare/{int(vare_id)}").text)
-        return self._hent(SHOP + fundet.group(0)).content if fundet else None
+        sti = self.billedsti(vare_id)
+        return self._hent(SHOP + sti).content if sti else None

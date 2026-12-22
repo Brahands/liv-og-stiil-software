@@ -197,6 +197,18 @@ class Produkter:
         p["sumo"] = "ja" if any(x["sumo_aktiv"] for x in v) else "nej" if any(x["sumo_id"] for x in v) else ""
         return p
 
+    def sumo_varer(self, pid: int) -> list[int]:
+        """Produktets varer i SUMOshop (typisk én pr. farve)."""
+        with self.db.forbindelse() as c:
+            return [r[0] for r in c.execute("SELECT DISTINCT k.sumo_id FROM variant v JOIN sumo_variant k ON k.edbnr=v.edbnr "
+                                            "WHERE v.produkt_id=? ORDER BY k.sumo_id", (pid,))]
+
+    def foerste_billeder(self) -> dict[int, int]:
+        """produkt-id -> en SUMOshop-vare med billede."""
+        with self.db.forbindelse() as c:
+            return dict(c.execute("SELECT v.produkt_id, MAX(s.id) FROM variant v JOIN sumo_variant k ON k.edbnr=v.edbnr "
+                                  "JOIN sumo_vare s ON s.id=k.sumo_id WHERE s.billede=1 GROUP BY v.produkt_id").fetchall())
+
     def leverandoerer(self) -> list[dict]:
         with self.db.forbindelse() as c:
             return [dict(r) for r in c.execute(

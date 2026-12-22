@@ -48,6 +48,8 @@ button.sekundaer,.knap.sekundaer{background:transparent;color:var(--moerk);borde
 button.sekundaer:hover,.knap.sekundaer:hover{background:var(--offwhite);border-color:var(--sort)}
 button.fare{background:var(--roed);border-color:var(--roed)}
 button.stor,.knap.stor{font-size:1.1rem;padding:.85rem 1.6rem}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.fare:hover{background:#7d2320}
 .lille-knap{padding:.4rem .95rem;font-size:.85rem}
 form.linje{display:flex;gap:.5rem;align-items:center}
 form.linje input{flex:1}
@@ -185,3 +187,28 @@ table.rapport td:nth-child(2){min-width:12rem}
 .varepris{min-width:6.5rem;display:flex;flex-direction:column;text-align:right}
 .varebillede-stort{float:right;width:220px;max-width:40%;border-radius:var(--runding);margin:0 0 1rem 1.2rem}
 @media (max-width:640px){.varelinje summary{flex-wrap:wrap}.varetekst{flex-basis:55%}.varemaerker{flex-direction:row}.varepris{min-width:0;margin-left:auto}.varepris .lille{display:none}}
+
+/* Webshop-oprydning: trin, sikkerhedsspørgsmål og job i gang */
+.trin{padding-left:1.3rem;margin:.6rem 0 1rem}
+.trin li{margin:.35rem 0}
+.valglinje{position:sticky;top:0;z-index:5;background:var(--flade);border-bottom:1px solid var(--linje);padding:.8rem 0;margin-bottom:.4rem}
+.testbaand~main .valglinje{top:1.8rem}
+.valglinje .knaprække{margin:0}
+dialog{border:1px solid var(--linje);border-radius:var(--runding);padding:1.6rem 1.8rem;max-width:34rem;width:calc(100% - 2rem);background:var(--flade);color:var(--tekst)}
+dialog::backdrop{background:rgba(30,29,28,.55)}
+dialog h2{margin-top:0}
+dialog ul{max-height:12rem;overflow:auto;padding-left:1.2rem;margin:.6rem 0}
+.job{border-bottom:1px solid var(--linje)}
+.job summary{display:flex;align-items:center;gap:1rem;padding:.8rem 0;cursor:pointer;list-style:none;flex-wrap:wrap}
+.job summary::-webkit-details-marker{display:none}
+.job summary::after{content:"Fold ud ▾";border:1px solid var(--greige);border-radius:8px;padding:.35rem .9rem;font-size:.85rem}
+.job[open] summary::after{content:"Fold sammen ▴"}
+.jobvare{display:flex;align-items:center;gap:1rem;padding:.7rem 0;border-bottom:1px solid #DDDBD7;flex-wrap:wrap}
+.jobvare img{width:64px;height:80px;object-fit:cover;border-radius:8px}
+.jobvare .varebillede-tom{display:block}
+.jobigang{display:flex;gap:1rem;align-items:center;flex-wrap:wrap}
+.jobigang p{margin:0;flex:1;min-width:14rem}
+.snurre{width:1.5rem;height:1.5rem;flex:none;border:3px solid var(--sandbeige);border-top-color:var(--sort);border-radius:50%;animation:snur 1s linear infinite}
+@keyframes snur{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.snurre{animation-duration:4s}}
+.kort h3{margin:1.4rem 0 .4rem}
