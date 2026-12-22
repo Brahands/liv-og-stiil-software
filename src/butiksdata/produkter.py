@@ -55,10 +55,10 @@ CREATE TABLE IF NOT EXISTS farvekode (  -- DK Companys farvekoder, som de er val
 CREATE TABLE IF NOT EXISTS billedsted (  -- hvor en leverandørs billeder hentes (se egne_billeder.py)
     id INTEGER PRIMARY KEY, levnr INTEGER NOT NULL, navn TEXT NOT NULL, adresse TEXT NOT NULL, note TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS billedkilde (  -- leverandørsider, appen selv læser produktlisten på (se leverandoerbilleder.py)
-    vaert TEXT PRIMARY KEY, art TEXT NOT NULL, antal INTEGER NOT NULL, laest TEXT, proevet TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS billedkilde_vare (  -- én pr. vare og farve på listen
+    vaert TEXT PRIMARY KEY, art TEXT NOT NULL, antal INTEGER NOT NULL DEFAULT 0, laest TEXT, side INTEGER NOT NULL DEFAULT 1, klar_fra TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS billedkilde_vare (  -- én pr. vare og farve på listen. ny=1: læst i en runde, der ikke er færdig
     id INTEGER PRIMARY KEY AUTOINCREMENT, vaert TEXT NOT NULL, sku TEXT NOT NULL, titel TEXT NOT NULL, handle TEXT NOT NULL,
-    farver TEXT NOT NULL, billeder TEXT NOT NULL);
+    farver TEXT NOT NULL, billeder TEXT NOT NULL, ny INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS billedkilde_sku ON billedkilde_vare (vaert, sku);
 CREATE TABLE IF NOT EXISTS billedsted_valgt (levnr INTEGER PRIMARY KEY);  -- har selv rettet stederne, også hvis der ingen er
 CREATE TABLE IF NOT EXISTS tom_vare (  -- katalogvarer uden varianter på varelisten: oprettet i DDD, men aldrig handlet
@@ -141,7 +141,9 @@ PERIODER = ("Måned", "År til dato", "Varens levetid")
 
 def nylig_handel(b) -> str:
     """Brians regel (22-12-2026): fluebenene må kun fjernes, når DDD viser 0 på lager, og varen slet ikke har været på lager eller
-    handlet i 13 måneder. b er DDD's opslag (webshop_robot.Bevaegelser). Returnerer grunden til at lade varen være, eller ''."""
+    handlet i 13 måneder. Er lageret 0, og er sidste køb og salg ældre end det, har varen ikke ligget på lager siden (Brian 23-12-2026).
+    Viser DDD en lagerrettelse i år, lades varen være, for så kan den have været der alligevel.
+    b er DDD's opslag (webshop_robot.Bevaegelser). Returnerer grunden til at lade varen være, eller ''."""
     if b.lager != 0:
         return f"DDD viser {b.lager} på lager."
     graense = stille_graense()
@@ -151,8 +153,6 @@ def nylig_handel(b) -> str:
     if not (b.salg_sidst or b.koeb_sidst):
         return "Varen har ingen køb eller salg i DDD og kan være nyoprettet."
     rettelser = [x for navn, x in ((b.tal or {}).get("bevaegelser") or {}).items() if navn.startswith("Korrektion")]
-    if not rettelser:
-        return "Varens lagerrettelser kunne ikke læses i DDD."
     for r in rettelser:
         if any(x.strip("0,.- ") for x in r.get("År til dato") or []):
             return "Varens lager er rettet i DDD i år."

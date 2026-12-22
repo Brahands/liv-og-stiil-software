@@ -95,14 +95,14 @@ async def produktbilleder(app: FastAPI):
 
 
 async def leverandoerbilleder(app: FastAPI):
-    """Læs leverandørernes produktlister én gang i døgnet, så varer uden billede får forslag."""
+    """Hvert minut: læs næste side af leverandørernes produktlister. Hver liste læses én gang i døgnet."""
     await asyncio.sleep(60)
     while True:
         try:
             await asyncio.to_thread(app.state.leverandoerbilleder.tik)
         except Exception:  # noqa: BLE001
             log.exception("Leverandørernes billeder fejlede")
-        await asyncio.sleep(600)
+        await asyncio.sleep(60)
 
 
 async def natkoersel(app: FastAPI):

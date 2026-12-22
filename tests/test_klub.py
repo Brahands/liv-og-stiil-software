@@ -484,7 +484,15 @@ def test_hjemmeskaerm_ikon_og_manifest(ind):
         assert 'id="app-ikon"' in side
         mf = json.loads(c.get("/dashboard.webmanifest").text)
         assert mf["start_url"] == "/dashboard" and mf["short_name"] == "Dashboard" and mf["id"] != "/"
+        assert mf["icons"][0]["src"].startswith("/app-ikon-dashboard-192.png")
+        assert json.loads(c.get("/manifest.webmanifest").text)["icons"][0]["src"].startswith("/app-ikon-portal-192.png")
+        assert json.loads(c.get(f"/k/{token}/manifest.webmanifest").text)["icons"][0]["src"].startswith("/app-ikon-192.png")
+        assert 'href="/app-ikon-180.png"' in c.get(f"/k/{token}").text
+        for v in ("portal", "dashboard"):
+            assert Image.open(io.BytesIO(c.get(f"/app-ikon-{v}-512.png").content)).size == (512, 512)
+        assert c.get("/app-ikon-loyalty-512.png").status_code == 404 and c.get("/app-ikon-ukendt-512.png").status_code == 404
         dash = c.get("/dashboard").text
+        assert 'href="/app-ikon-dashboard-180.png"' in dash
         assert 'href="/dashboard.webmanifest"' in dash and 'href="/manifest.webmanifest"' not in dash
         assert 'apple-mobile-web-app-title" content="Dashboard"' in dash and "Læg Dashboard på hjemmeskærmen" in dash
         konto = c.get("/konto").text
