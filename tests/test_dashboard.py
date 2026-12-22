@@ -29,6 +29,7 @@ def test_live_gem_og_top(tmp_path):
     top = live.top(t.date(), 10)
     assert [(v["varenr"], v["antal"], v["beloeb"]) for v in top] == [("A1", 3, 90000), ("B2", 1, 120000)]
     assert live.top(t.date(), 10, "beloeb")[0]["varenr"] == "B2"
+    assert len(live.top(t.date(), 1)) == 1 and len(live.top(t.date(), 0)) == 2  # 0 = alle
     live.gem_linjer(t.date(), [])  # erstatter dagens linjer
     assert live.top(t.date()) == [] and live.linjer_hentet(t.date())
 
@@ -65,5 +66,7 @@ def test_dashboard_siden(tmp_path, monkeypatch):
         r = c.get("/dashboard?top=20&efter=beloeb")
         assert "27.751 kr" in r.text and "af 26.242 kr" in r.text and "106 %" in r.text
         assert "kassen sendte sidst kl. 17:13" in r.text and "Top 20 varer" in r.text and "aura cashmer" in r.text
-        assert "varebillede-tom" in r.text  # intet billede endnu
+        assert "varebillede-tom" in r.text
+        r = c.get("/dashboard?top=alle")
+        assert "Alle solgte varer i dag (1)" in r.text and 'value="alle" selected' in r.text  # intet billede endnu
         assert 'href="/dashboard"' in c.get("/").text

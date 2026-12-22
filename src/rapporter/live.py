@@ -90,14 +90,14 @@ class LiveSalg:
                              (dato.isoformat(),)).fetchall()
 
     def top(self, dato: date, antal: int = 10, efter: str = "antal") -> list[dict]:
-        """Dagens bedst sælgende varer samlet pr. vare (varenr + tekst), returer trukket fra."""
+        """Dagens bedst sælgende varer (antal 0 = alle) samlet pr. vare (varenr + tekst), returer trukket fra."""
         orden = "beloeb DESC, antal DESC" if efter == "beloeb" else "antal DESC, beloeb DESC"
         with self.db.forbindelse() as c:
             return [dict(r) for r in c.execute(
                 f"SELECT varenr, MIN(tekst) AS tekst, SUM(antal) AS antal, SUM(beloeb_oere) AS beloeb, "
                 f"GROUP_CONCAT(DISTINCT edbnr) AS edbnr FROM linje WHERE dato=? "
                 f"GROUP BY lower(varenr), lower(tekst) HAVING SUM(antal) > 0 ORDER BY {orden} LIMIT ?",
-                (dato.isoformat(), int(antal)))]
+                (dato.isoformat(), int(antal) if antal else -1))]
 
     def linjer_hentet(self, dato: date) -> str | None:
         with self.db.forbindelse() as c:
