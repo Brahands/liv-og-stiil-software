@@ -12,6 +12,7 @@ Fejler robotten, prøves igen hver time (højst 3 gange om dagen), og ADVARSEL_M
 from __future__ import annotations
 
 import logging
+import time
 import threading
 import calendar
 from datetime import date, datetime, timedelta
@@ -84,7 +85,12 @@ class DddHentning:
                 self.bd.gem_indstilling("sidste_ok", nu_iso())
                 return "Alle dage er hentet. Der manglede ingen."
 
+            noteret: set = set()
+
             def modtaget(d: date, bestilt: float) -> bool:
+                if (d, bestilt) not in noteret:  # robottens egen bestilling (så kun den slettes i SaClient bagefter)
+                    noteret.add((d, bestilt))
+                    self.bd.ny_bestilling("finans", d, d, bestilt=bestilt, status="bestilt")
                 self.bd.scan_saclient(efter=bestilt - 5)
                 r = self.bd.rapport(d)
                 return bool(r and r["kilde"] == "saclient"
@@ -217,14 +223,17 @@ class DddHentning:
             self._login_ok()
 
     def bestil_artikel(self, fra: date, til: date) -> bool:
+        klik = []
+
         def bestil(robot, page):
+            klik.append(time.time())
             navne = robot.bestil_artikelrapport(page, fra, til)
             for type_, n in navne.items():
                 self.bd.gem_navne(type_, n)
 
         ok = self._session([bestil], lambda: True, 0)
         if ok:
-            self.bd.ny_bestilling("artikel", fra, til)
+            self.bd.ny_bestilling("artikel", fra, til, bestilt=klik[-1] if klik else None)
             self.bd.log("robot", "ok", f"Artikelrapport {fra:%d-%m-%Y} – {til:%d-%m-%Y} bestilt i DDD.")
         return ok
 

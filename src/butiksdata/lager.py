@@ -14,11 +14,12 @@ Regnskabsåret går 1/7-30/6. En eksisterende fil overskrives aldrig. Lukkedage 
 from __future__ import annotations
 
 import logging
+import re
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from ..db import Database, nu_iso
+from ..db import DK, Database, iso, nu_iso
 from . import artikelrapport
 from .finansrapport import Finansrapport, IkkeFinansrapport, laes_pdf
 
@@ -38,6 +39,14 @@ CREATE TABLE IF NOT EXISTS dagsrapport (
     kilde TEXT NOT NULL,                -- saclient / upload / arkiv
     arkiv_fil TEXT,                     -- stien i OneDrive, hvis filen ligger der
     opdateret TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS saclient_ryd (
+    navn TEXT PRIMARY KEY,            -- PDF i SaClient\\download, som appen har læst ind og gemt
+    type TEXT NOT NULL,               -- finans / artikel / vareliste
+    fra TEXT NOT NULL,
+    til TEXT NOT NULL,
+    udskrevet TEXT NOT NULL,          -- tidspunktet i styrefilen (.SCR), dansk tid uden zone
+    set_tid TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS set_fil (
     noegle TEXT PRIMARY KEY,            -- filnavn|størrelse|ændret, så samme fil kun læses én gang
@@ -161,10 +170,14 @@ class Butiksdata:
                           "navn=excluded.navn", [(type_, nr, n) for nr, n in navne.items()])
 
     # ---------- bestillinger (langsomme rapporter) ----------
-    def ny_bestilling(self, type_: str, fra: date, til: date) -> None:
+    def ny_bestilling(self, type_: str, fra: date, til: date, bestilt: float | None = None,
+                      status: str = "venter") -> None:
+        """Robottens bestillinger. bestilt = tidspunktet for klikket på Bestil (time.time()); standard er nu.
+        De bruges også til at se, hvilke rapporter i SaClient robotten selv har bestilt (kun de slettes)."""
+        tid = iso(datetime.fromtimestamp(bestilt, timezone.utc)) if bestilt else nu_iso()
         with self.db.forbindelse() as c:
-            c.execute("INSERT INTO bestilling (type, fra, til, bestilt) VALUES (?,?,?,?)",
-                      (type_, fra.isoformat(), til.isoformat(), nu_iso()))
+            c.execute("INSERT INTO bestilling (type, fra, til, bestilt, status) VALUES (?,?,?,?,?)",
+                      (type_, fra.isoformat(), til.isoformat(), tid, status))
 
     def ventende(self, type_: str | None = None) -> list:
         with self.db.forbindelse() as c:
@@ -173,7 +186,7 @@ class Butiksdata:
 
     def bestillinger(self, antal: int = 30) -> list:
         with self.db.forbindelse() as c:
-            return c.execute("SELECT * FROM bestilling ORDER BY id DESC LIMIT ?", (antal,)).fetchall()
+            return c.execute("SELECT * FROM bestilling WHERE type='artikel' ORDER BY id DESC LIMIT ?", (antal,)).fetchall()
 
     def marker_modtaget(self, type_: str, fra: date, til: date) -> None:
         with self.db.forbindelse() as c:
@@ -280,13 +293,18 @@ class Butiksdata:
         """Kopierer nye finansrapporter fra SaClients download-mappe. efter = kun filer ændret efter dette tidspunkt."""
         if not self.saclient or not (self.saclient / "download").is_dir():
             return []
+        # Første gang (efter denne version) læses også de filer, der er set før, så de kan blive ryddet op
+        ryd_gamle = efter == 0 and self.indstilling("saclient_ryddet") != "1"
         fundet = []
         for pdf in sorted((self.saclient / "download").glob("*.pdf"), key=lambda p: p.stat().st_mtime):
-            st = pdf.stat()
+            try:
+                st = pdf.stat()
+            except OSError:
+                continue  # slettet imens
             if st.st_mtime < efter or 0 <= time.time() - st.st_mtime < 10:
                 continue  # for gammel, eller SaClient skriver måske stadig filen
             noegle = f"{pdf.name}|{st.st_size}|{int(st.st_mtime)}"
-            if self._set(noegle):
+            if self._set(noegle) and not ryd_gamle:
                 continue
             titel = self.saclient_titel(pdf).lower()
             try:
@@ -295,8 +313,11 @@ class Butiksdata:
                 continue  # SaClient skriver stadig filen; prøv igen næste gang
             if titel.startswith("overbliksrapport"):
                 try:
-                    tekst = self.gem_artikelrapport(artikelrapport.laes_pdf(data))
-                    self.log("saclient", "ok", f"{pdf.name}: artikelrapport {tekst}")
+                    a = artikelrapport.laes_pdf(data)
+                    tekst = self.gem_artikelrapport(a)
+                    if not self._set(noegle):
+                        self.log("saclient", "ok", f"{pdf.name}: artikelrapport {tekst}")
+                    self.marker_indlaest(pdf, "artikel", a.fra, a.til)
                 except artikelrapport.IkkeArtikelrapport as e:
                     self.log("saclient", "ok", f"{pdf.name}: sprunget over. {e}")
                 self._marker_set(noegle)
@@ -306,13 +327,88 @@ class Butiksdata:
                 continue
             try:
                 r = self.indlaes(data, "saclient")
-                fundet.append(r)
                 tekst = "lukket" if r.lukket else f"nettoomsætning 2 = {r.netto2 / 100:,.2f} kr".replace(",", "X").replace(".", ",").replace("X", ".")
-                self.log("saclient", "ok", f"{pdf.name}: finansrapport {r.fra:%d-%m-%Y} ({tekst}).")
+                if not self._set(noegle):
+                    fundet.append(r)
+                    self.log("saclient", "ok", f"{pdf.name}: finansrapport {r.fra:%d-%m-%Y} ({tekst}).")
+                self.marker_indlaest(pdf, "finans", r.fra, r.til)
             except IkkeFinansrapport as e:
                 self.log("saclient", "ok", f"{pdf.name}: sprunget over. {e}")
             self._marker_set(noegle)
+        if ryd_gamle:
+            self.gem_indstilling("saclient_ryddet", "1")
+        self.ryd_saclient()
         return fundet
+
+    def saclient_udskrevet(self, pdf: Path) -> datetime | None:
+        """Tidspunktet i styrefilens linje 3, fx 'Overbliksrapport (22/12/2026-06:21)' (dansk tid)."""
+        m = re.search(r"(\d\d)/(\d\d)/(\d{4})-(\d\d):(\d\d)", self.saclient_titel(pdf))
+        if not m:
+            return None
+        d, mo, y, h, mi = (int(x) for x in m.groups())
+        return datetime(y, mo, d, h, mi)
+
+    def marker_indlaest(self, pdf: Path, type_: str, fra: date, til: date) -> None:
+        """Noterer, at en rapport i SaClient er læst ind og gemt. Den slettes kun, hvis robotten selv har bestilt
+        den (se ryd_saclient). Bruges også af natkørslen til varelisten (type 'vareliste')."""
+        udskrevet = self.saclient_udskrevet(pdf)
+        if udskrevet is None:
+            return  # uden styrefil kan det ikke ses, hvem der bestilte den: lad den ligge
+        with self.db.forbindelse() as c:
+            c.execute("INSERT OR IGNORE INTO saclient_ryd (navn, type, fra, til, udskrevet, set_tid) VALUES (?,?,?,?,?,?)",
+                      (pdf.name, type_, fra.isoformat(), til.isoformat(), udskrevet.isoformat(), nu_iso()))
+
+    def robot_bestilte(self, type_: str, fra: str, til: str, udskrevet: datetime) -> bool:
+        """Har robotten bestilt netop denne rapport? Samme type og periode, og bestilt højst 10 minutter fra
+        tidspunktet i styrefilen. (For finansrapporter fra før bestillingerne blev noteret: robottens log
+        'Hentet: …' for datoen inden for 15 minutter efter.)"""
+        t = udskrevet.replace(tzinfo=DK)
+        lo, hi = iso(t - timedelta(minutes=10)), iso(t + timedelta(minutes=11))
+        with self.db.forbindelse() as c:
+            if c.execute("SELECT 1 FROM bestilling WHERE type=? AND fra=? AND til=? AND bestilt BETWEEN ? AND ?",
+                         (type_, fra, til, lo, hi)).fetchone():
+                return True
+            if type_ == "finans" and fra == til:
+                dag = date.fromisoformat(fra).strftime("%d-%m-%Y")
+                return c.execute("SELECT 1 FROM koersel WHERE type='robot' AND status='ok' AND besked LIKE 'Hentet:%' "
+                                 "AND besked LIKE ? AND tid BETWEEN ? AND ?",
+                                 (f"%{dag}%", iso(t), iso(t + timedelta(minutes=16)))).fetchone() is not None
+        return False
+
+    def ryd_saclient(self) -> int:
+        """Sletter rapporter fra SaClient\\download og deres styrefil i SaClient\\script, når appen har læst dem
+        ind og gemt, og robotten selv har bestilt dem. Ellers står de som ulæste udskrifter, når Brian logger
+        ind i DDD. Rapporter, Brian selv har bestilt, bliver liggende. Filnavnet (fx P752139) er referencen:
+        kun download\\P752139.pdf og script\\P752139.SCR slettes. En fil, der ikke kan slettes lige nu (fx fordi
+        den er åben), prøves igen ved næste scan. Returnerer antallet af slettede rapporter."""
+        if not self.saclient:
+            return 0
+        with self.db.forbindelse() as c:
+            kandidater = c.execute("SELECT * FROM saclient_ryd").fetchall()
+        slettet = 0
+        for k in kandidater:
+            pdf = self.saclient / "download" / k["navn"]
+            scr = self.saclient / "script" / (Path(k["navn"]).stem + ".SCR")
+            if not pdf.exists() and not scr.exists():
+                self._glem_ryd(k["navn"])  # Brian eller DDD har allerede fjernet den
+                continue
+            if not self.robot_bestilte(k["type"], k["fra"], k["til"], datetime.fromisoformat(k["udskrevet"])):
+                continue  # ikke robottens (endnu); bestillingen noteres måske først lidt senere
+            try:
+                for f in (scr, pdf):
+                    f.unlink(missing_ok=True)
+            except OSError as e:
+                log.info("SaClient: %s kunne ikke slettes endnu (%s)", k["navn"], e)
+                continue
+            self._glem_ryd(k["navn"])
+            slettet += 1
+        if slettet:
+            self.log("saclient", "ok", f"{slettet} rapport(er), robotten har bestilt og læst ind, er slettet fra SaClient.")
+        return slettet
+
+    def _glem_ryd(self, navn: str) -> None:
+        with self.db.forbindelse() as c:
+            c.execute("DELETE FROM saclient_ryd WHERE navn=?", (navn,))
 
     # ---------- eksisterende arkiv ----------
     def importer_arkiv(self) -> int:

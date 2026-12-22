@@ -147,7 +147,8 @@ class FalskRobot:
         for d in datoer:
             self.bestilt.append(d)
             t = time.time()
-            lever(self.sa, DAG, f"P{len(self.bestilt)}")
+            lever(self.sa, DAG, f"P{len(self.bestilt)}",
+                  titel=f"Finansrapport - {datetime.now(DK):%d/%m/%Y-%H:%M})")
             os.utime(self.sa / "download" / f"P{len(self.bestilt)}.pdf", (t + 1, t + 1))
             assert er_modtaget(d, t)
         return datoer
@@ -160,6 +161,43 @@ def test_robot_henter_manglende(ind, mapper):
     tekst = h.hent(datoer=[date(2026, 12, 19)])
     assert tekst == "Hentet: 19-12-2026." and robot.bestilt == [date(2026, 12, 19)]
     assert (kb / "regnskabsår 2026-2027" / "2026-12" / "19-12-2026.pdf").exists()
+
+
+def test_robottens_egne_rapporter_slettes_i_saclient(ind, mapper):
+    sa, kb = mapper
+    lever(sa, DAG, "P100", titel=f"Finansrapport - {datetime.now(DK) - timedelta(hours=2):%d/%m/%Y-%H:%M})")  # Brians egen
+    h = DddHentning(ind, robot=FalskRobot(sa))
+    assert h.hent(datoer=[date(2026, 12, 19)]).startswith("Hentet")
+    assert not (sa / "download" / "P1.pdf").exists() and not (sa / "script" / "P1.SCR").exists()  # robottens
+    assert (sa / "download" / "P100.pdf").exists() and (sa / "script" / "P100.SCR").exists()  # Brians bliver
+    assert (kb / "regnskabsår 2026-2027" / "2026-12" / "19-12-2026.pdf").exists()
+    # Artikelrapport: robottens bestilling for perioden kl. 06:15; to leverancer af samme periode
+    bd = h.bd
+    bd.ny_bestilling("artikel", date(2026, 11, 1), date(2026, 11, 30),
+                     bestilt=datetime(2026, 12, 22, 6, 15, tzinfo=DK).timestamp())
+    lever(sa, ARTIKLER, "P200", titel="Overbliksrapport (22/12/2026-06:16)")  # robottens
+    lever(sa, ARTIKLER, "P201", titel="Overbliksrapport (22/12/2026-09:40)")  # Brian bestilte den samme senere
+    bd.scan_saclient()
+    assert not (sa / "download" / "P200.pdf").exists() and not (sa / "script" / "P200.SCR").exists()
+    assert (sa / "download" / "P201.pdf").exists() and (sa / "script" / "P201.SCR").exists()
+    assert bd.artikel_maaneder()  # data er gemt
+
+
+def test_gamle_rapporter_ryddes_kun_hvis_robotten_bestilte_dem(tmp_path, mapper):
+    sa, kb = mapper
+    bd = Butiksdata(tmp_path / "data", kb, sa)
+    lever(sa, DAG, "P300", titel="Finansrapport - 21/12/2026-14:47)")
+    lever(sa, DAG, "P301", titel="Finansrapport - 21/12/2026-09:32)")
+    bd.gem_indstilling("saclient_ryddet", "1")
+    bd.scan_saclient()  # set før denne version: ingen bestillinger noteret
+    assert (sa / "download" / "P300.pdf").exists() and (sa / "download" / "P301.pdf").exists()
+    bd.gem_indstilling("saclient_ryddet", "")
+    with bd.db.forbindelse() as c:  # robottens log fra dengang (UTC)
+        c.execute("INSERT INTO koersel (tid, type, status, besked) VALUES "
+                  "('2026-12-21T13:47:56+00:00', 'robot', 'ok', 'Hentet: 19-12-2026.')")
+    bd.scan_saclient()
+    assert not (sa / "download" / "P300.pdf").exists() and not (sa / "script" / "P300.SCR").exists()
+    assert (sa / "download" / "P301.pdf").exists() and (sa / "script" / "P301.SCR").exists()
 
 
 def test_tidsplan_og_advarsel(ind, mapper):
