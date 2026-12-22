@@ -432,6 +432,20 @@ class Produkter:
                 "AS paa_lager, SUM(web IN ('ja','delvis') AND NOT EXISTS (SELECT 1 FROM variant v WHERE v.produkt_id=p.id AND v.antal>0)) AS med_flueben, "
                 "SUM(web IN ('','fejl') AND NOT EXISTS (SELECT 1 FROM variant v WHERE v.produkt_id=p.id AND v.antal>0)) AS ulaest, MAX(sidst_set) AS sidst_set FROM produkt p GROUP BY levnr ORDER BY levnr")]
 
+    def til_oprydning(self, levnre=None, med_lager: bool = False) -> list[dict]:
+        """Varer, hvis webshop-flueben kan fjernes: {id, levnr, kendt}. kendt=False: fluebenene er ikke læst i DDD endnu.
+        Dem med kendt flueben først, så dem med ja på varelisten, for de har næsten altid flueben. Dobbelte varer er ikke med."""
+        hvor, arg = "", []
+        if levnre is not None:
+            hvor, arg = " AND p.levnr IN (SELECT value FROM json_each(?))", [json.dumps(list(levnre))]
+        if not med_lager:
+            hvor += " AND NOT EXISTS (SELECT 1 FROM variant v WHERE v.produkt_id=p.id AND v.antal>0)"
+        with self.db.forbindelse() as c:
+            return [{**dict(r), "kendt": bool(r["kendt"])} for r in c.execute(
+                "SELECT p.id, p.levnr, p.web IN ('ja','delvis') AS kendt FROM produkt p WHERE p.web<>'nej'" + hvor +
+                " AND (SELECT COUNT(*) FROM produkt d WHERE d.levnr=p.levnr AND d.vgr=p.vgr AND d.varenr=p.varenr AND d.dessin=p.dessin)=1 "
+                "ORDER BY kendt DESC, p.webshop='ja' DESC, p.levnr, p.varenr, p.id", arg)]
+
     def liste(self, levnr: int | None = None, soeg: str = "", lager: str = "", web: str = "", maks: int | None = None, billede: str = "", ider: list[int] | None = None) -> list[dict]:
         """lager: 'ja' = mindst én farve/størrelse på lager, 'nej' = hele familien er udsolgt. billede: 'mangler' = varen har slet intet billede."""
         hvor, arg = [], []

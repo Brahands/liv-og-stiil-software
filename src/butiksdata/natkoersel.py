@@ -119,13 +119,14 @@ class Natkoersel:
         """Kaldes hvert andet minut fra appen."""
         nu = nu or datetime.now(DK)
         self.scan()
-        if self.ddd.ind.er_test or not self.til or not self.ddd.maa_arbejde() or self.oprydning.koerer:
+        if self.ddd.ind.er_test or not self.til or not self.ddd.maa_arbejde():
             return
         if TIL_KL <= (nu.hour, nu.minute) < FRA_KL:
             if self._hent("tomme", "0") != "0":
                 self._gem(tomme=0)
             return
-        if int(self._hent("tomme", "0")) >= MAKS_TOMME or self._bestil(nu):
+        # Varelisten hentes også under et langt oprydningsjob, så jobbet opdager varer, der er kommet på lager igen
+        if int(self._hent("tomme", "0")) >= MAKS_TOMME or self._bestil(nu) or self.oprydning.koerer:
             return
         art, varer = self.produkter.naeste_til_natten(PR_GANG)
         if not varer:

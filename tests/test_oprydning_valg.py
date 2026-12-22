@@ -31,6 +31,8 @@ def side(tmp_path, monkeypatch):
         *(ListeVare(4, 219, f"T{n:02d}", f"tom {n}", "", []) for n in range(25))]))
     for v in p.liste(4)[:3]:
         p.saet_web(v["id"], "nej")
+    with p.db.forbindelse() as c:
+        c.execute("UPDATE produkt SET web='ja' WHERE web='' AND dessin LIKE 'sko%'")
     app.state.brugere.opret("brian", "Brian", "ejer", "hemmeligt-kodeord")
     srv = uvicorn.Server(uvicorn.Config(app, port=0, log_level="warning"))
     threading.Thread(target=srv.run, daemon=True).start()
@@ -59,7 +61,7 @@ def test_marker_alle_og_fjern_enkelte(side):
     assert s.locator("[name=vare]:checked").count() == 1
     mp.setattr(w, "loft", lambda: 1_000_000)
     s.reload()
-    assert "3 har ikke og kan ikke vælges" in s.inner_text("body")
+    assert "1198 varer med webshop-flueben" in s.inner_text("body") and s.locator("[name=vare]").count() == 1198
     s.click("#alle")
     assert s.locator("[name=vare]:checked").count() == 1197  # ikke dem uden flueben og ikke den på lager
     s.locator("[name=vare]:checked").first.uncheck()
@@ -124,3 +126,27 @@ def test_vareopslag(side):
     s.wait_for_selector("#opslag .varianter", state="attached")
     s.click("#opslag summary")
     assert kolonne(1) == ["BLACK"] * 3 + ["SAND"] * 3
+
+
+def test_vaelg_flere_leverandoerer(side):
+    s, app, mp = side
+    w, p = app.state.webshop_oprydning, app.state.produkter
+    app.state.varemodtagelse.vm.gem_leverandoerer([(4, "Bubetti"), (7, "Alfred & Co"), (8, "Biederlack")])
+    p.indlaes(Vareliste(date(2026, 12, 23), [ListeVare(n, 219, f"{i}", f"vare {i}", "ja", [ListeVariant(9000 + n * 10 + i, "SORT", 1, 2, 0)])
+                                            for n in (7, 8) for i in range(3)]))
+    s.goto("/butiksdata/oprydning/webshop")
+    assert s.locator("[name=lev]:not([disabled])").count() == 0  # først én vare
+    mp.setattr(w, "loft", lambda: 1_000_000)
+    s.reload()
+    s.fill("#find", "al")
+    s.click("#alle")
+    s.fill("#find", "")
+    s.check("#lev8")
+    assert s.inner_text("#slet") == "Ryd op hos 2 leverandører" and s.inner_text("#valgt") == "2 leverandører valgt med 6 varer"
+    s.click("#slet")
+    assert "Alfred & Co: 3 varer" in s.inner_text("#sikker") and "6 varer er ikke læst endnu" in s.inner_text("#sikker")
+    kald = []
+    mp.setattr(w, "ryd_op", lambda levnr, navn, ids, antal, af: kald.append((levnr, navn, len(ids), antal)) or 1)
+    s.click("#ja")
+    s.wait_for_url("**/koersel/1")
+    assert kald == [(0, "2 leverandører: Alfred & Co, Biederlack", 6, 6)]

@@ -22,6 +22,11 @@ from src.butiksdata.webshop_robot import Bevaegelser, Flueben, KatalogVare, Webs
 from src.config import hent_indstillinger
 
 
+@pytest.fixture(autouse=True)
+def uden_pause(monkeypatch):
+    monkeypatch.setattr("src.butiksdata.webshop_oprydning.PAUSE", 0)
+
+
 # ---------- appens regler, uden browser ----------
 class FalskRobot:
     def __init__(self):
@@ -78,7 +83,6 @@ def laas_op(w):
     kid = koer(w, 1)
     w.fortryd(kid, "Brian")
     vent(w)
-    w.bekraeft_hjemmeside(kid)
 
 
 def test_proevekoersel_aendrer_intet_og_gemmer_kopi(w):
@@ -92,31 +96,106 @@ def test_proevekoersel_aendrer_intet_og_gemmer_kopi(w):
 
 def test_fjern_og_fortryd_er_praecis(w):
     kid = koer(w, 1)
-    vare = w._som_vare(w.koersel(kid), w.koersel(kid)["varer"][0])
+    vare = w._som_vare(w.koersel(kid)["varer"][0])
     assert not w.robot.ddd[vare].i_webshop and w.robot.ddd[vare].fritekst == "tekst"
     w.fortryd(kid, "Brian")
     vent(w)
     assert w.robot.ddd[vare] == Flueben(True, "tekst", False, [["SORT", "36", True], ["SORT", "37", False]])
 
 
-def test_loftet_haeves_kun_efter_bevis(w):
+def test_foerste_vare_laaser_op_for_resten(w):
     ids = [v["id"] for v in w.varer(4)]
-    with pytest.raises(OprydningFejl):
+    with pytest.raises(OprydningFejl, match="første gang"):
         w.proev(4, "Bubetti", ids[:2], "Brian")
-    kid = koer(w, 1)
-    with pytest.raises(OprydningFejl):
-        w.bekraeft_hjemmeside(kid)
+    koer(w, 1)
+    assert w.loft() == ALLE
+    koer(w, 25)
+    assert sum(not f.i_webshop for f in w.robot.ddd.values()) == 26
+
+
+def test_flere_leverandoerer_i_store_hold(w):
+    """Ét job på tværs af leverandører: ulæste varer læses, dem uden flueben røres ikke, og en ulæselig vare springes over."""
+    laas_op(w)
+    w.produkter.indlaes(Vareliste(date(2026, 12, 23), [ListeVare(7, 219, str(n), f"kjole {n}", "", [
+        ListeVariant(5000 + n, "SORT/36", 1, 2, int(n == 11))]) for n in range(12)]))
+    for n in range(12):
+        w.robot.ddd[KatalogVare(7, 219, str(n), f"kjole {n}")] = Flueben(n % 2 == 0, "", False, [["SORT", "36", n % 2 == 0]])
+    w.robot.ddd[KatalogVare(7, 219, "3", "kjole 3")] = Flueben(True, "", False, [["HVID", "36", True]])  # andre varianter
+    ids = [v["id"] for v in w.produkter.til_oprydning([4, 7])]
+    assert len(ids) == 71 and not {v["levnr"] for v in w.produkter.til_oprydning([7])} - {7}
+    foer = {v: f.som_dict() for v, f in w.robot.ddd.items()}
+    kid = w.ryd_op(0, "2 leverandører", ids, 71, "Brian")
+    vent(w)
+    k = w.koersel(kid)
+    antal = {s: sum(v["status"] == s for v in k["varer"]) for s in ("fjernet", "uden", "sprunget")}
+    assert k["status"] == "faerdig" and antal == {"fjernet": 66, "uden": 4, "sprunget": 1}
+    assert w.robot.ddd[KatalogVare(7, 219, "3", "kjole 3")].i_webshop
+    assert len(json.loads(w.kopifil(kid).read_text(encoding="utf-8"))["varer"]) == 70
+    assert [v["levnr"] for v in w.produkter.til_oprydning([4, 7])] == [7]  # kun den oversprungne er tilbage
     w.fortryd(kid, "Brian")
     vent(w)
-    assert w.loft() == 1  # først når Brian har set varen på hjemmesiden
-    w.bekraeft_hjemmeside(kid)
-    assert w.loft() == 5
+    assert w.koersel(kid)["status"] == "fortrudt" and {v: f.som_dict() for v, f in w.robot.ddd.items()} == foer
+
+
+def test_job_kan_stoppes_og_vare_paa_lager_igen_roeres_ikke(w):
+    laas_op(w)
+    ids = [v["id"] for v in w.varer(4)][:30]
+    skriv = w.robot.saet_flueben
+    kald = []
+
+    def saet(opgaver, foer, efter):
+        kald.append(1)
+        if len(kald) == 1:  # en vare i næste hold kommer på lager
+            with w.produkter.db.forbindelse() as c:
+                c.execute("UPDATE variant SET antal=2 WHERE produkt_id=?", (ids[12],))
+        skriv(opgaver, foer, efter)
+        if len(kald) == 2:
+            w.bed_om_stop(w.aktiv()["id"])
+    w.robot.saet_flueben = saet
+    kid = w.ryd_op(4, "Bubetti", ids, 30, "Brian")
+    vent(w)
+    k = w.koersel(kid)
+    assert k["status"] == "stoppet" and "Du stoppede jobbet. 19 varer" in k["besked"] and k["kan_tilbage"]
+    assert k["varer"][12]["status"] == "sprunget" and "på lager igen" in k["varer"][12]["note"]
+    assert {v["status"] for v in k["varer"][20:]} == {"valgt"}
     with pytest.raises(OprydningFejl):
-        w.proev(4, "Bubetti", ids[:6], "Brian")
-    koer(w, 5)
-    assert w.loft() == 100
-    koer(w, 20)
-    assert w.loft() == ALLE
+        w.bed_om_stop(kid)
+
+
+def test_afvist_login_proeves_igen_midt_i_et_job(w, monkeypatch):
+    from src.butiksdata.robot import LoginKraevet
+    monkeypatch.setattr("src.butiksdata.webshop_oprydning.LOGIN_PAUSE", 0)
+    laas_op(w)
+    laes, kald = w.robot.laes_flueben, []
+
+    def afvis(*a, **k):
+        kald.append(1)
+        if len(kald) in fejl:
+            raise LoginKraevet("DDD afviste brugerloginet.")
+        laes(*a, **k)
+    w.robot.laes_flueben = afvis
+    ids = [v["id"] for v in w.varer(4)]
+    fejl = {2}
+    kid = w.ryd_op(4, "Bubetti", ids[:15], 15, "Brian")
+    vent(w)
+    assert w.koersel(kid)["status"] == "faerdig" and len(kald) == 3
+    kald.clear()
+    fejl = {1}  # ved jobbets start får Brian besked med det samme
+    kid = w.ryd_op(4, "Bubetti", ids[15:20], 5, "Brian")
+    vent(w)
+    assert w.koersel(kid)["status"] == "fejl" and len(kald) == 1 and "Intet er ændret" in w.koersel(kid)["besked"]
+
+
+def test_gammel_database_faar_leverandoer_paa_varerne(tmp_path, w):
+    kid = koer(w, 1)
+    with w.db.forbindelse() as c:
+        c.execute("ALTER TABLE koersel_vare DROP COLUMN levnr")
+        c.execute("ALTER TABLE koersel_vare DROP COLUMN note")
+    igen = WebshopOprydning(tmp_path, w.robot, w.produkter)
+    assert igen.koersel(kid)["varer"][0]["levnr"] == 4
+    igen.fortryd(kid, "Brian")
+    vent(igen)
+    assert igen.koersel(kid)["status"] == "fortrudt"
 
 
 def test_vare_uden_flueben_beviser_intet(w, tmp_path):
@@ -132,7 +211,7 @@ def test_vare_uden_flueben_beviser_intet(w, tmp_path):
         c.execute("UPDATE koersel_vare SET status='fjernet'")
         c.execute("UPDATE koersel SET status='faerdig'")
     igen = WebshopOprydning(tmp_path, w.robot, w.produkter)
-    assert igen.koersel(kid)["status"] == "tom" and igen.loft() == 1
+    assert igen.koersel(kid)["status"] == "tom" and igen.loft() == 1  # låsen er stadig på
     # Blandet job: kun den med flueben bliver ændret
     laas_op(w)
     kid = w.ryd_op(4, "Bubetti", [v["id"] for v in w.varer(4)[:2]], 2, "Brian")
@@ -213,10 +292,15 @@ def test_siderne(tmp_path, monkeypatch):
     with TestClient(app) as c:
         log_ind(c, "brian")
         r = c.get(sti)
-        assert "kun vælge 1 vare" in r.text
-        assert "Bubetti" in r.text
+        assert "skal du vælge 1 vare" in r.text and "Bubetti" in r.text and "60 ikke læst endnu" in r.text
+        # Kun varer, der er læst med flueben, kan vælges
         r = c.get(sti + "/leverandoer/4")
-        assert "60 varer" in r.text
+        assert 'name="vare"' not in r.text and "60 andre udsolgte varer" in r.text
+        c.post(sti + "/leverandoer/4/laes-status", data={"csrf": csrf(r)})
+        vent(wo)
+        r = c.get(sti + "/leverandoer/4")
+        assert "50 varer med webshop-flueben" in r.text and "10 andre udsolgte" in r.text
+        assert "50 varer med webshop-flueben" in c.get(sti + "/varer").text
         vid = re.search(r'name="vare" value="(\d+)"', r.text).group(1)
         assert c.post(sti + "/leverandoer/4/proev", data={"vare": vid}).status_code == 400  # uden csrf
         c.post(sti + "/leverandoer/4/proev", data={"csrf": csrf(r), "vare": vid})
@@ -237,7 +321,13 @@ def test_siderne(tmp_path, monkeypatch):
         assert "sko 1" in c.get("/butiksdata/produkter?web=delvis").text
         assert "Ingen varer passer" in c.get("/butiksdata/produkter?web=nej").text
         assert "Ingen varer passer" in c.get("/butiksdata/produkter?web=skjult").text
-        assert "Ja, varen er tilbage" in c.get(sti + "/koersel/1").text
+        # Nu er der låst op, og hele leverandører kan tages. Antallet skal passe med det, ejeren sagde ja til
+        c.post(sti + "/leverandoerer", data={"csrf": csrf(r), "lev": "4", "antal": "59"})
+        assert wo.koersel(2) is None
+        assert c.post(sti + "/leverandoerer", data={"csrf": csrf(r), "lev": "4", "antal": "60"}).url.path == sti + "/koersel/2"
+        vent(wo)
+        assert "60 varer er fjernet" in c.get(sti + "/koersel/2").text and "Du ser 50 af 60" in c.get(sti + "/koersel/2").text
+        assert "ingen udsolgte varer med webshop-flueben tilbage" in c.get(sti).text
         assert c.get(sti + "/koersel/99").status_code == 404
 
 
@@ -587,7 +677,7 @@ def test_varen_foelges_i_sumoshop(w):
     sumo.vare = nede
     kid = w.ryd_op(4, "Bubetti", [pid], 1, "Brian")
     vent(w)
-    assert w.koersel(kid)["status"] == "stoppet" and all(f.i_webshop for f in w.robot.ddd.values())  # intet er slettet
+    assert w.koersel(kid)["status"] == "fejl" and all(f.i_webshop for f in w.robot.ddd.values())  # intet er slettet
     sumo.vare = lambda i: dict(vare)
     kid = w.ryd_op(4, "Bubetti", [pid], 1, "Brian")
     vent(w)

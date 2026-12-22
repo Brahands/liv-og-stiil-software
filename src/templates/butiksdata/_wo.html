@@ -1,5 +1,5 @@
 {# Fælles for siderne i webshop-oprydning. #}
-{% macro igang(aktiv, koerer) %}{% if aktiv %}<div class="besked advarsel jobigang"><span class="snurre" aria-hidden="true"></span><p><b>Jobbet er i gang</b> på {{ aktiv.levnavn }}. Vent, til det er færdigt, før du starter et nyt.</p><a class="knap" href="/butiksdata/oprydning/webshop/koersel/{{ aktiv.id }}">Følg jobbet</a></div>
+{% macro igang(aktiv, koerer) %}{% if aktiv %}<div class="besked advarsel jobigang"><span class="snurre" aria-hidden="true"></span><p><b>Jobbet er i gang</b> hos {{ aktiv.levnavn }}. Vent, til det er færdigt, før du starter et nyt.</p><a class="knap" href="/butiksdata/oprydning/webshop/koersel/{{ aktiv.id }}">Følg jobbet</a></div>
 {% elif koerer %}<div class="besked advarsel jobigang"><span class="snurre" aria-hidden="true"></span><p><b>Robotten arbejder i DDD lige nu.</b> Du kan starte et job, når den er færdig.</p><a class="knap sekundaer" href="">Opdatér siden</a></div>{% endif %}{% endmacro %}
 {# Knappen, der lægger ét produkt eller hele jobbet tilbage. Åbner tilbage_dialog. #}
 {% macro tilbage_knap(kid, navn, koerer, vare="", tekst="Læg tilbage") %}<button type="button" class="{{ 'lille-knap' if vare else '' }}" data-spoerg="tilbage" data-kid="{{ kid }}" data-vare="{{ vare }}" data-tekst="{{ navn }}" {{ 'disabled' if koerer }}>{{ tekst }}</button>{% endmacro %}
@@ -13,9 +13,9 @@
   document.getElementById('tilbage-navn').textContent = k.dataset.tekst;
 }));</script>{% endmacro %}
 {# Produkterne i et job med billede, status og knap til at lægge hvert enkelt tilbage. #}
-{% macro jobvarer(k, billeder, vare_tekst, koerer) %}{% for v in k.varer %}<div class="jobvare">
+{% macro jobvarer(k, billeder, vare_tekst, koerer, navne, varer=None) %}{% for v in (k.varer if varer is none else varer) %}<div class="jobvare">
 {% if billeder.get(v.produkt_id) %}<img src="/butiksdata/produkter/billede/{{ billeder[v.produkt_id] }}" alt="" loading="lazy">{% else %}<span class="varebillede-tom" aria-hidden="true"></span>{% endif %}
-<span class="varetekst"><b>{{ v.dessin or v.varenr }}</b><span class="lille">{{ v.varenr }}{% if v.paa_lager %} · var på lager{% endif %}</span>
+<span class="varetekst"><b>{{ v.dessin or v.varenr }}</b><span class="lille">{{ v.varenr }} · {{ navne.get(v.levnr, 'Leverandør ' ~ v.levnr) }}{% if v.paa_lager %} · var på lager{% endif %}</span>{% if v.note %}<span class="lille">{{ v.note }}</span>{% endif %}
 {% if v.kopi %}<span class="lille">Flueben før: hele varen {{ 'ja' if v.kopi.kat else 'nej' }}{% for f, s, til in v.kopi.varianter %}, {{ f }}{{ ' ' ~ s if s }} {{ 'ja' if til else 'nej' }}{% endfor %}</span>{% endif %}</span>
 <span class="maerke {{ 'aktiv' if v.status == 'fortrudt' else 'afventer' if v.status == 'i_gang' }}">{{ vare_tekst[v.status] }}</span>
 {% if k.kan_tilbage and v.status in ('fjernet', 'i_gang') %}{{ tilbage_knap(k.id, v.varenr ~ ' ' ~ v.dessin, koerer, v.id) }}{% endif %}</div>{% endfor %}{% endmacro %}
