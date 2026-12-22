@@ -1,0 +1,6 @@
+<nav class="vmfaner">
+<a href="/butiksdata/varemodtagelse" class="{{ 'valgt' if fane == 'modtagelse' }}"><b>Varemodtagelse</b><span>Find varerne og tæl dem ind. Nye varer oprettes i samme flow.</span></a>
+<a href="/butiksdata/varemodtagelse/indbakke" class="{{ 'valgt' if fane == 'pdf' }}"><b>PDF-faktura</b><span>Læs en leverandørfaktura fra info@ eller upload. Bliver til en varemodtagelse.</span></a>
+<a href="/butiksdata/varemodtagelse/excel" class="{{ 'valgt' if fane == 'excel' }}"><b>Excel-import</b><span>Mange varer og antal fra et Excel-ark fra leverandøren.</span></a>
+</nav>
+<p class="vmlinks"><a href="/butiksdata/varemodtagelse/leverandoerer" class="{{ 'valgt' if fane == 'lev' }}">Leverandører og stamdata fra DDD</a>{% if fane == 'pdf' %} · <a href="/butiksdata/varemodtagelse/indbakke/opsaetning">Opsætning af e-fakturaer</a>{% endif %}</p>

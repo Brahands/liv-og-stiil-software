@@ -114,7 +114,7 @@ def laeg_i_modtagelse(vm: Varemodtagelser, mid: int, f: faktura_ai.Faktura) -> t
             linjer += vm.tilfoej_linjer(
                 mid, levvarenr=v.levvarenr, dessin=v.dessin, farver=[], stoerrelser=[], antal=v.antal,
                 kost=f"{v.kost_oere / 100:.2f}", salg=f"{v.salg_oere / 100:.2f}",
-                varegruppe=vg, sortiment=so, husk=v.valgt, besked=tjek)
+                varegruppe=vg, sortiment=so, husk=v.valgt, besked=tjek, opret=v.opret)
             stk += sum(v.antal.values())
         except Fejl as e:
             adv.append(f"{v.levvarenr} {v.dessin}: {e}")
@@ -127,6 +127,7 @@ class FakturaIndbakke:
         self.db = Database(vm.db.sti, SKEMA)
         self.mappe = Path(data_dir) / "fakturaer" / "indbakke"
         self.postkasse = postkasse
+        self.katalog = None  # Varekatalog, sat af VaremodtagelseTjeneste: viser om varerne findes i DDD
         self.ai_noegle = ai_noegle
 
     # ---------- data ----------
@@ -306,10 +307,15 @@ class FakturaIndbakke:
             v["str_liste"], v["farve_liste"] = faktura_ai.sorter_stoerrelser(st), farver
             st = v["str_liste"]
             v["gitter"] = [[ant.get((f, x), 0) for x in st] for f in farver]
+            v["noegle"] = (v["levvarenr"] or "").strip().lower() or "d:" + (v["dessin"] or "").strip().lower()
             if not v.get("valgt") and fk["levnr"]:
                 fs = self.vm.forslag(fk["levnr"], v["dessin"])
                 v["varegruppe"] = fs.get("varegruppe") or v["varegruppe"]
                 v["sortiment"] = fs.get("sortiment") or v["sortiment"]
+        fundet = self.katalog.findes(fk["levnr"], [v["noegle"] for v in d["varer"]]) if self.katalog else {}
+        for v in d["varer"]:
+            v["findes"] = v["noegle"] in fundet
+        d["katalog_klar"] = bool(self.katalog and self.katalog.klar)
         return d
 
     def gem_rettelser(self, fid: int, levnr: int | None, fakturanr: str, dato: str, fragt: float,
@@ -326,7 +332,8 @@ class FakturaIndbakke:
             if not antal:
                 continue  # en vare uden antal fjernes
             nye.append(faktura_ai.FakturaVare(v["levvarenr"].strip(), v["dessin"].strip(), v["kost_oere"], v["salg_oere"],
-                                              v["varegruppe"], v["sortiment"], antal, False, True, v["stoerrelser"]))
+                                              v["varegruppe"], v["sortiment"], antal, False, True, v["stoerrelser"],
+                                              bool(v.get("opret"))))
         f.varer, f.fakturanr, f.dato, f.fragt = nye, fakturanr.strip() or f.fakturanr, dato or f.dato, fragt
         with self.db.forbindelse() as c:
             c.execute("UPDATE faktura SET data=?, levnr=?, fakturanr=?, dato=?, stk=? WHERE id=?",

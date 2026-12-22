@@ -99,8 +99,8 @@ def test_indbakke_flow(ind, monkeypatch):
     assert (f1["status"], f1["dokumenttype"], f1["levnr"], f1["stk"], f1["dato"]) == ("laest", "faktura", None, 2, "2026-12-03")
     assert (k1["dokumenttype"], k1["levnr"]) == ("kreditnota", 3)
     with pytest.raises(Fejl):
-        ib.indlaes(k1["id"], 3, "", "", "Back office Kontor", "test")  # kreditnota kan ikke indlæses
-    mid = ib.indlaes(f1["id"], 67, "", "", "Back office Kontor", "test")
+        ib.indlaes(k1["id"], 3, "", "", "Claude", "test")  # kreditnota kan ikke indlæses
+    mid = ib.indlaes(f1["id"], 67, "", "", "Claude", "test")
     m = vm.hent(mid)
     assert (m["levnr"], m["fakturanr"], m["dato"], len(m["linjer"]), m["linjer"][0]["status"]) == (67, "20556686", "2026-12-03", 1, "tjek")
     assert g.flyttet == [("M1", "B1")]  # mailen flyttes til Faktura/Behandlet
@@ -147,13 +147,13 @@ def test_siderne(ind, monkeypatch):
         assert 'name="v0_kost"' in r.text and "Leverandør i DDD" in r.text and 'class="klik aktiv"' in r.text
         # ret: navn, varegruppe, salgspris og antal (M tilføjes), og gem
         felter = {"csrf": csrf(r.text), "levnr": "67", "fakturanr": "20556686", "dato": "2026-12-03", "fragt": "59,00",
-                  "maskine": "Back office Kontor", "antal_varer": "1", "v0_dessin": "nova bluse", "v0_levvarenr": "777",
+                  "maskine": "Claude", "antal_varer": "1", "v0_dessin": "nova bluse", "v0_levvarenr": "777",
                   "v0_varegruppe": "212", "v0_sortiment": "4", "v0_kost": "100,00", "v0_salg": "299,95",
                   "v0_str": "S|M", "v0_nf": "1", "v0_f0": "black", "v0_a0_0": "2", "v0_a0_1": "3"}
         r = c.post(f"/butiksdata/varemodtagelse/indbakke/{fid}/gem", data={**felter, "handling": "gem"})
         assert "Ændringerne er gemt" in r.text and 'value="nova bluse"' in r.text and ib.hent(fid)["stk"] == 5
         r = c.post(f"/butiksdata/varemodtagelse/indbakke/{fid}/gem", data={**felter, "csrf": csrf(r.text), "handling": "indlaes"})
-        assert "Fakturaen er indlæst" in r.text and "b.young · 20556686" in r.text
+        assert "Fakturaen er indlæst" in r.text and 'value="20556686"' in r.text
         assert ib.hent(fid)["behandlet_af"] == "Ansat"
         mid = ib.hent(fid)["modtagelse_id"]
         linjer = vm.hent(mid)["linjer"]

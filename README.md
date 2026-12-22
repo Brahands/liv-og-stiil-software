@@ -101,7 +101,7 @@ Robotten kender aldrig adgangskoden. Logger DDD robotten af, logger den selv ind
 
 1. **Leverandører**: tryk *Hent ... fra DDD* og tilknyt de leverandører, I handler med. Kun de kan vælges.
 2. **Ny varemodtagelse**: leverandør, faktura-/følgeseddelnr., dato og maskinen, kladden ajourføres på
-   (standard *Back office Kontor*).
+   (standard *Claude*, robottens maskine mask3, som tidligere hed Back office Kontor).
 3. Tilføj varer: lev. varenr., dessin, kost/salg, varegruppe og størrelsessortiment (kun brugt til nye varer),
    farver som fri tekst og antal pr. farve/størrelse. Varegruppen huskes pr. leverandør og varetype.
 4. **Send til DDD**: robotten søger hver vare frem, opretter nye katalogvarer (flueben i Botex Randers webshop)

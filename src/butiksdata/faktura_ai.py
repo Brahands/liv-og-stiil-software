@@ -106,6 +106,7 @@ class FakturaVare:
     salg_beregnet: bool = False
     valgt: bool = False          # varegruppe/sortiment er valgt af en person (ikke kun AI'ens forslag)
     stoerrelser: list[str] = field(default_factory=list)  # hele størrelsesrækken, i fakturaens rækkefølge
+    opret: bool = False  # "Opret som nyt produkt": robotten må oprette varen, hvis den ikke findes i DDD
 
 
 @dataclass
@@ -241,7 +242,7 @@ def til_json(f: Faktura) -> dict:
     d = {k: getattr(f, k) for k in ("dokumenttype", "leverandoer", "fakturanr", "dato", "valuta", "fragt", "advarsler")}
     d["varer"] = [{"levvarenr": v.levvarenr, "dessin": v.dessin, "kost_oere": v.kost_oere, "salg_oere": v.salg_oere,
                    "varegruppe": v.varegruppe, "sortiment": v.sortiment, "salg_beregnet": v.salg_beregnet,
-                   "valgt": v.valgt, "stoerrelser": v.stoerrelser or list(dict.fromkeys(st for _, st in v.antal)),
+                   "valgt": v.valgt, "opret": v.opret, "stoerrelser": v.stoerrelser or list(dict.fromkeys(st for _, st in v.antal)),
                    "antal": [[fa, st, n] for (fa, st), n in v.antal.items()]} for v in f.varer]
     return d
 
@@ -249,6 +250,6 @@ def til_json(f: Faktura) -> dict:
 def fra_json(d: dict) -> Faktura:
     varer = [FakturaVare(v["levvarenr"], v["dessin"], v["kost_oere"], v["salg_oere"], v["varegruppe"], v["sortiment"],
                          {(fa, st): n for fa, st, n in v["antal"]}, v.get("salg_beregnet", False), v.get("valgt", False),
-                         list(v.get("stoerrelser") or [])) for v in d["varer"]]
+                         list(v.get("stoerrelser") or []), bool(v.get("opret"))) for v in d["varer"]]
     return Faktura(d.get("dokumenttype", "faktura"), d["leverandoer"], d["fakturanr"], d["dato"], d["valuta"],
                    d["fragt"], varer, list(d.get("advarsler") or []))

@@ -18,6 +18,7 @@ skal være steget med det antal, der blev tastet. Ellers stopper robotten.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import dataclass
 from datetime import date
@@ -103,6 +104,64 @@ class VareRobot(DddRobot):
                 pass
         return parse_liste(bedst)
 
+    def _gem_side(self, page, navn: str) -> None:
+        """Gemmer siden (alle rammer) som HTML i data/ddd-sider, så den kan ses efter, hvis DDD ændrer den."""
+        mappe = getattr(self, "sidemappe", None)
+        if not mappe:
+            return
+        from pathlib import Path
+        Path(mappe).mkdir(parents=True, exist_ok=True)
+        dele = []
+        for f in page.frames:
+            try:
+                dele.append(f"<!-- ramme {f.name or '-'} {f.url} -->\n" + f.content())
+            except Exception:  # noqa: BLE001
+                pass
+        (Path(mappe) / f"{navn}.html").write_text("\n\n".join(dele), encoding="utf-8")
+
+    def _sortiment_stoerrelser(self, page, sortimenter: list[tuple[int, str]]) -> list[tuple]:
+        """Kun læsning: står på DDD's Sortimenter-side, vælger hvert sortiment i listen og læser de størrelser,
+        siden viser (tekstfelter og celler med korte værdier). Der trykkes aldrig på Gem/OK."""
+        self._gem_side(page, "sortimenter")
+        fundet = None
+        for f in page.frames:
+            try:
+                for s in f.query_selector_all("select"):
+                    if len(s.evaluate("s => [...s.options].map(o => o.text)")) >= len(sortimenter) > 0:
+                        fundet = (f, s)
+                        break
+            except Exception:  # noqa: BLE001
+                pass
+            if fundet:
+                break
+        if not fundet:
+            return sortimenter
+        ud = []
+        for i, (nr, navn) in enumerate(sortimenter):
+            f, s = fundet
+            try:
+                s.evaluate("(s, nr) => { const o = [...s.options].find(o => o.text.trim().startsWith(nr + ' -') || o.value.trim() == nr);"
+                           " if (o) { s.value = o.value; s.dispatchEvent(new Event('change', {bubbles: true})); } }", str(nr))
+                page.wait_for_timeout(1500)
+                if i == 0:
+                    self._gem_side(page, "sortiment_valgt")
+                st = []
+                for fr in page.frames:
+                    try:
+                        st += fr.evaluate("""() => [...document.querySelectorAll('input[type=text], input:not([type])')]
+                            .filter(i => i.getClientRects().length && i.value.trim() && i.value.trim().length <= 8)
+                            .map(i => [i.name || '', i.value.trim()])""")
+                    except Exception:  # noqa: BLE001
+                        pass
+                # felter med navne som STR1, STOERRELSE3 osv. er sortimentets størrelser
+                st = [v for n, v in st if re.match(r"(?i)^(str|st[oø]r|size|var|uparam|sort)\w*\d+$", n)]
+                ud.append((nr, navn, list(dict.fromkeys(st))))
+                fundet = next(((fr, el) for fr in page.frames for el in fr.query_selector_all("select")
+                               if len(el.evaluate("s => [...s.options].map(o => o.text)")) >= len(sortimenter)), fundet)
+            except Exception:  # noqa: BLE001
+                ud.append((nr, navn, []))
+        return ud
+
     def _maskiner(self, page) -> list[tuple[int, str]]:
         """Maskinerne i Varemodtagelses dropdown 'Maskine som varemodtagelseskladden ønskes behandlet på'."""
         self._vaelg_menu(page, "Varemodtagelse", "Lagersystem")
@@ -122,6 +181,10 @@ class VareRobot(DddRobot):
                       "varegrupper": self._liste_fra_menu(page, "Varegrupper"),
                       "sortimenter": self._liste_fra_menu(page, "Sortimenter"),
                       "maskiner": self._maskiner(page)}
+                try:  # størrelserne i hvert sortiment; må aldrig vælte resten af hentningen
+                    ud["sortimenter"] = self._sortiment_stoerrelser(page, ud["sortimenter"])
+                except Exception:  # noqa: BLE001
+                    log.exception("Sortimenternes størrelser kunne ikke læses")
             finally:
                 ctx.close()
         if not ud["leverandoerer"]:
@@ -315,6 +378,9 @@ class VareRobot(DddRobot):
         hits = self._soeg(page, vare)
         if find_hit(hits, vare.levvarenr, vare.dessin) is not None:
             return False
+        if not vare.opret:
+            raise RobotFejl(f"{vare.dessin or vare.levvarenr}: varen findes ikke i DDD, og 'Opret som nyt produkt' er "
+                            "ikke afkrydset. Sæt fluebenet, eller fjern varen fra kladden.")
         self._opret(page, vare)  # står bagefter på den nye vares variantside
         for farve in vare.farver:
             st = next((v.stoerrelse for v in vare.varianter if v.farve == farve and v.stoerrelse), "")

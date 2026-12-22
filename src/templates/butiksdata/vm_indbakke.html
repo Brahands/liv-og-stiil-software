@@ -1,26 +1,16 @@
 {% extends "base.html" %}{% block titel %}Faktura-indbakke · Varemodtagelse{% endblock %}{% block kropklasse %}bred{% endblock %}
 {% block indhold %}
-<div class="undermenu"><a href="/butiksdata/varemodtagelse">Modtagelser</a><a href="/butiksdata/varemodtagelse/indbakke" class="valgt">Faktura-indbakke</a><a href="/butiksdata/varemodtagelse/leverandoerer">Leverandører</a></div>
-<style>
-.flist tr.klik{cursor:pointer}.flist tr.klik:hover td{background:#F6F2EC}.flist tr.aktiv td{background:#E8DCC4}
-.fhoved{display:grid;grid-template-columns:2fr 1fr 1fr 1fr 1.3fr;gap:.8rem;align-items:start}
-.fhoved label,.fvgrid label{margin:0 0 .25rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.85rem;color:#6b645c}
-.fhoved .lille{display:block;margin-top:.3rem}
-.fvare{border:1px solid #DCD0BF;border-radius:12px;padding:1.1rem 1.2rem 1rem;margin:1rem 0;background:#fff}
-.fvgrid{display:grid;grid-template-columns:2.2fr 1fr 1.5fr 1.3fr 1fr 1fr;gap:.7rem}
-.fvgrid input,.fvgrid select,.fhoved input,.fhoved select{margin:0;height:2.9rem;box-sizing:border-box}.fvgrid .laast{background:#F6F2EC}
-.ba{font-size:.92rem;margin:.45rem 0 .7rem;color:#3a3633}.ba.lav{color:#b3261e}
-.fstr{width:100%;border-collapse:separate;border-spacing:0;margin:0}
-.fstr th{background:#1E1D1C;color:#E8DCC4;font-weight:400;font-size:.82rem;letter-spacing:.02em;text-transform:none;padding:.45rem .4rem;text-align:center;border:0}
-.fstr th:first-child{text-align:left;padding-left:.6rem;border-radius:6px 0 0 6px}.fstr th:last-child{border-radius:0 6px 6px 0}
-.fstr td{padding:.35rem .25rem;border:0;text-align:center;vertical-align:middle}
-.fstr td input{width:3.6rem;text-align:center;padding:.4rem .2rem;margin:0}
-.fstr td.farve{text-align:left}.fstr td.farve input{width:15rem;text-align:left;padding:.4rem .6rem}
-.fstr td.tal{font-weight:600;width:3.5rem}.fstr .fyld{width:100%}
-.fnote{font-size:.82rem;color:#6b645c;margin:.35rem 0 0}
-.fknapper{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin-top:1rem}.fknapper .hoejre{margin-left:auto;display:flex;gap:.6rem}
-@media(max-width:1000px){.fhoved,.fvgrid{grid-template-columns:1fr 1fr}.fstrboks{overflow-x:auto}}
-</style>
+{% with fane = 'pdf' %}{% include 'butiksdata/_vm_faner.html' %}{% endwith %}
+
+{% if fk and fk.status == 'ny' and har_ai %}<meta http-equiv="refresh" content="8">{% endif %}
+<div class="kort"><h2 class="sektion">Upload PDF-faktura</h2>
+{% if har_ai %}<form method="post" action="/butiksdata/varemodtagelse/indbakke/upload" enctype="multipart/form-data" class="uploadlinje"><input type="hidden" name="csrf" value="{{ csrf }}">
+<div><label>Leverandør (kan stå tom)</label><select name="levnr" class="soeg"><option value="">Find den selv på fakturaen</option>{% for l in leverandoerer %}<option value="{{ l.nr }}">{{ l.navn }}</option>{% endfor %}</select></div>
+<label class="filfelt"><input type="file" name="pdf" accept="application/pdf,.pdf" required><span>Vælg eller træk en PDF hertil</span></label>
+<button>Læs fakturaen</button></form>
+<p class="lille">AI'en læser varenr., navn, farver, antal pr. størrelse, kostpris og vejl. udsalgspris. Du ser fakturaen herunder, retter den og vælger, hvilke nye varer der skal oprettes, før den bliver til en varemodtagelse.</p>
+{% else %}<p class="besked advarsel">Der er ingen AI-nøgle (ANTHROPIC_API_KEY), så fakturaer kan ikke læses.</p>{% endif %}</div>
+
 <div class="kort"><h1>Faktura-indbakke</h1>
 <p>Fakturaer fra info@ hentes hvert 10. minut og læses af AI. Klik på en faktura for at se og rette den. <b>Indlæs</b> laver en varemodtagelse, <b>Slet</b> fjerner bilaget. Behandlede mails flyttes til {{ mappe }}/Behandlet.</p>
 {% if not klar %}<p class="besked advarsel">Microsoft 365 er ikke sat op i .env (GRAPH_*).</p>{% endif %}
@@ -58,20 +48,25 @@
 <form method="post" action="/butiksdata/varemodtagelse/indbakke/{{ fk.id }}/gem" id="fform"><input type="hidden" name="csrf" value="{{ csrf }}">
 <fieldset {{ '' if kan_rettes else 'disabled' }} style="border:0;padding:0;margin:0">
 <div class="fhoved">
-<div><label>Leverandør i DDD</label><select name="levnr"><option value="">Vælg ...</option>{% for l in leverandoerer %}<option value="{{ l.nr }}" {{ 'selected' if l.nr == fk.levnr }}>{{ l.navn }}</option>{% endfor %}</select>
+<div><label>Leverandør i DDD</label><select name="levnr" class="soeg"><option value="">Søg leverandør ...</option>{% for l in leverandoerer %}<option value="{{ l.nr }}" {{ 'selected' if l.nr == fk.levnr }}>{{ l.navn }}</option>{% endfor %}</select>
 <span class="lille">{% if fk.levnr %}Findes i DDD.{% else %}Vælg leverandøren. Den huskes for afsenderen.{% endif %}{% if fk.leverandoer %} (på fakturaen: {{ fk.leverandoer }}){% endif %}</span></div>
 <div><label>Fakturanr.</label><input name="fakturanr" value="{{ fk.fakturanr }}" maxlength="30"></div>
 <div><label>Fakturadato</label><input type="date" name="dato" value="{{ fk.dato }}"></div>
 <div><label title="Fragt ekskl. moms">Fragt (ekskl. moms)</label><input name="fragt" inputmode="decimal" value="{{ '%.2f'|format(data.fragt or 0)|replace('.', ',') }}"></div>
-<div><label title="Ajourføres på maskine">Maskine</label><select name="maskine">{% for mk in maskiner %}<option {{ 'selected' if mk.navn == standard_maskine }}>{{ mk.navn }}</option>{% else %}<option>{{ standard_maskine }}</option>{% endfor %}</select></div>
+<div><label title="Ajourføres på maskine">Maskine</label><select name="maskine">{% if maskiner and standard_maskine not in maskiner|map(attribute='navn')|list %}<option value="" selected>Vælg maskine ...</option>{% endif %}{% for mk in maskiner %}<option {{ 'selected' if mk.navn == standard_maskine }}>{{ mk.navn }}</option>{% else %}<option>{{ standard_maskine }}</option>{% endfor %}</select></div>
 </div>
 <input type="hidden" name="antal_varer" value="{{ data.varer|length }}">
+{% set nye = data.varer|rejectattr('findes')|list %}
+{% if data.katalog_klar and nye and kan_rettes %}<p class="besked advarsel" style="margin-top:1rem">{{ nye|length }} af {{ data.varer|length }} varer findes ikke i DDD hos leverandøren. Sæt flueben ved dem, robotten skal oprette som nye produkter.
+<label class="valg" style="margin:.4rem 0 0"><input type="checkbox" id="alleopret"> Opret alle nye varer</label></p>{% endif %}
 {% for v in data.varer %}{% set i = loop.index0 %}<div class="fvare" data-i="{{ i }}">
+<div class="vstatus">{% if v.findes %}<span class="maerke aktiv">Findes i DDD</span>{% elif data.katalog_klar %}<span class="maerke ny">Ny vare</span>
+<label class="valg"><input type="checkbox" class="opretny" name="v{{ i }}_opret" value="1" {{ 'checked' if v.opret }}> Opret som nyt produkt</label>{% else %}<input type="hidden" name="v{{ i }}_opret" value="1">{% endif %}</div>
 <div class="fvgrid">
 <div><label>Produktnavn</label><input name="v{{ i }}_dessin" value="{{ v.dessin }}"></div>
 <div><label>Lev. varenr.</label><input class="laast" name="v{{ i }}_levvarenr" value="{{ v.levvarenr }}"></div>
-<div><label>Varegruppe{% if not v.valgt and v.varegruppe %} (forslag){% endif %}</label><select name="v{{ i }}_varegruppe"><option value="">Vælg varegruppe ...</option>{% for g in varegrupper %}<option value="{{ g.nr }}" {{ 'selected' if g.nr == v.varegruppe }}>{{ g.navn }}</option>{% endfor %}</select></div>
-<div><label title="Størrelsessortiment i DDD">Sortiment</label><select name="v{{ i }}_sortiment"><option value="">Uden</option>{% for so in sortimenter %}<option value="{{ so.nr }}" {{ 'selected' if so.nr == v.sortiment }}>{{ so.navn }}</option>{% endfor %}</select></div>
+<div><label>Varegruppe{% if not v.valgt and v.varegruppe %} (forslag){% endif %}</label><select name="v{{ i }}_varegruppe" class="soeg"><option value="">Søg varegruppe ...</option>{% for g in varegrupper %}<option value="{{ g.nr }}" {{ 'selected' if g.nr == v.varegruppe }}>{{ g.navn }}</option>{% endfor %}</select></div>
+<div><label title="Størrelsessortiment i DDD">Sortiment</label><select name="v{{ i }}_sortiment" class="soeg"><option value="">Uden</option>{% for so in sortimenter %}<option value="{{ so.nr }}" {{ 'selected' if so.nr == v.sortiment }}>{{ so.navn }}</option>{% endfor %}</select></div>
 <div><label>Kostpris</label><input class="fKost" name="v{{ i }}_kost" inputmode="decimal" value="{{ '%.2f'|format(v.kost_oere / 100)|replace('.', ',') }}"></div>
 <div><label>Salgspris{% if v.salg_beregnet %} (kost x 2,5){% else %} (RRP {{ '%.2f'|format(v.salg_oere / 100)|replace('.', ',') }}){% endif %}</label><input class="fSalg" name="v{{ i }}_salg" inputmode="decimal" value="{{ '%.2f'|format(v.salg_oere / 100)|replace('.', ',') }}"></div>
 </div>
@@ -117,6 +112,8 @@
     };
     el.addEventListener('input', opd); opd();
   });
+  const alle = document.getElementById('alleopret');
+  if (alle) alle.addEventListener('change', () => document.querySelectorAll('.opretny').forEach(c => c.checked = alle.checked));
   const ff = document.getElementById('fform');
   if (ff) ff.addEventListener('submit', e => {
     if (e.submitter && e.submitter.value === 'indlaes') {
