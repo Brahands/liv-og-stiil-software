@@ -418,3 +418,19 @@ def test_kundeaftener_aktuelle_og_tidligere(ind):
         assert "Næste uge" in side and "Gammel aften" not in side and 'id="ny-aften" hidden' in side
         side = c.get("/loyalitet/kundeaftener?vis=tidligere").text
         assert "Gammel aften" in side and "Næste uge" not in side
+
+
+def test_kundeklubnummer_fortloebende_8_cifre_genbruges_aldrig(ind, klub):
+    a = klub.opret_medlem("Anne Hansen", "20304050", None, status="afventer", oprettet_af="test")
+    b = klub.opret_medlem("Bo Jensen", "20304051", None, status="afventer", oprettet_af="test")
+    na, nb = klub.hent(a)["klubnr"], klub.hent(b)["klubnr"]
+    assert (na, nb) == (10000001, 10000002)
+    with klub.db.forbindelse() as c:
+        c.execute("DELETE FROM medlemmer WHERE id=?", (b,))
+    c_ = klub.opret_medlem("Cille Holm", "20304052", None, status="afventer", oprettet_af="test")
+    assert klub.hent(c_)["klubnr"] == 10000003
+    assert [m["navn"] for m in klub.soeg("10000003")] == ["Cille Holm"]
+    # Gamle kunder uden nummer får et ved opstart
+    with klub.db.forbindelse() as c:
+        c.execute("UPDATE medlemmer SET klubnr=NULL WHERE id=?", (a,))
+    assert Klub(ind).hent(a)["klubnr"] == 10000004

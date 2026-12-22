@@ -2,6 +2,7 @@
 {% block indhold %}<div class="kort"><h1>Det har vi gemt om dig</h1>
 <p>Her er alle de oplysninger, Liv & Stiils kundeklub har om dig.</p>
 <h3>Dig</h3><table>
+<tr><td>Kundeklubnummer</td><td>{{ d.medlem.klubnr }}</td></tr>
 <tr><td>Navn</td><td>{{ d.medlem.navn }}</td></tr>
 <tr><td>Mobil</td><td>{{ mobil }}</td></tr>
 <tr><td>E-mail</td><td>{{ d.medlem.email or 'Ikke oplyst' }}</td></tr>

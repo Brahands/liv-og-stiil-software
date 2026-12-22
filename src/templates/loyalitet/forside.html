@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block titel %}Kundeklub - Liv & Stiil{% endblock %}
 {% block indhold %}
 <div class="kort"><h1>Find kunde</h1>
-<form class="linje" method="get" action="/loyalitet" id="soegeform"><input name="q" id="soeg" value="{{ q }}" placeholder="Navn eller mobilnummer" autocomplete="off" autofocus><button>Søg</button></form></div>
+<form class="linje" method="get" action="/loyalitet" id="soegeform"><input name="q" id="soeg" value="{{ q }}" placeholder="Navn, mobil eller kundeklubnr." autocomplete="off" autofocus><button>Søg</button></form></div>
 <div class="kort"><h2>Resultater</h2><div id="resultater">{% include "loyalitet/_resultater.html" %}</div></div>
 <script>
 (function () {

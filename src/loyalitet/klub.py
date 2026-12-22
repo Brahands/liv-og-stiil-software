@@ -21,6 +21,7 @@ from ..db import Database, iso, nu, nu_iso, plus_maaneder
 from ..integrationer.beskeder import UDBAKKE_SKEMA, Afsender
 
 KLIP_GRAENSE_OERE = 35_000
+KLUBNR_START = 10000001
 KLIP_TIL_GAVEKORT = 10
 GAVEKORT_OERE = 35_000
 GYLDIG_MAANEDER = 12
@@ -193,6 +194,13 @@ class Klub:
             for kol in ("kodeord_hash", "adresse", "fornavn", "efternavn"):
                 if kol not in kolonner:
                     c.execute(f"ALTER TABLE medlemmer ADD COLUMN {kol} TEXT")
+            # Kundeklubnummer: 8 cifre, fortløbende fra 10000001, bruges aldrig igen (heller ikke efter sletning)
+            if "klubnr" not in kolonner:
+                c.execute("ALTER TABLE medlemmer ADD COLUMN klubnr INTEGER")
+            c.execute("CREATE UNIQUE INDEX IF NOT EXISTS medlemmer_klubnr ON medlemmer(klubnr)")
+            c.execute("CREATE TABLE IF NOT EXISTS klubnr_taeller (id INTEGER PRIMARY KEY CHECK (id=1), naeste INTEGER NOT NULL)")
+            for r in c.execute("SELECT id FROM medlemmer WHERE klubnr IS NULL ORDER BY id").fetchall():
+                c.execute("UPDATE medlemmer SET klubnr=? WHERE id=?", (self._naeste_klubnr(c), r["id"]))
             # Kunder fra før 22-12-2026 har kun ét navnefelt: første ord bliver fornavn, resten efternavn
             for r in c.execute("SELECT id, navn FROM medlemmer WHERE fornavn IS NULL").fetchall():
                 f_, _, e_ = (r["navn"] or "").strip().partition(" ")
@@ -254,15 +262,15 @@ class Klub:
     def soeg(self, q: str, graense: int = 200):
         """Søger først fra 3 tegn, så personalet ikke ser hele kundelisten på én gang.
         Bogstaver findes hvor som helst i navnet eller e-mailen ("ras" finder Rasmussen, "sen" alle -sen).
-        Flere ord skal alle passe ("an ras" finder Anette Rasmussen). Tal søges i mobilnummeret."""
+        Flere ord skal alle passe ("an ras" finder Anette Rasmussen). Tal søges i mobilnummeret og kundeklubnummeret."""
         q = (q or "").strip()
         if len(q.replace(" ", "")) < self.MIN_SOEG:
             return []
         with self.db.forbindelse() as c:
             cifre = re.sub(r"\D", "", q)
             if len(cifre) >= self.MIN_SOEG and not re.search(r"[^\d\s+]", q):
-                return c.execute("SELECT * FROM medlemmer WHERE mobil LIKE ? ORDER BY navn LIMIT ?",
-                                 (f"%{cifre}%", graense)).fetchall()
+                return c.execute("SELECT * FROM medlemmer WHERE mobil LIKE ? OR CAST(klubnr AS TEXT) LIKE ? ORDER BY navn LIMIT ?",
+                                 (f"%{cifre}%", f"%{cifre}%", graense)).fetchall()
             ord_ = q.lower().split()
             where = " AND ".join(["(lower(navn) LIKE ? OR lower(COALESCE(email,'')) LIKE ?)"] * len(ord_))
             args = [a for o in ord_ for a in (f"%{o}%", f"%{o}%")]
@@ -289,6 +297,16 @@ class Klub:
             antal += 1
         return antal
 
+    @staticmethod
+    def _naeste_klubnr(c) -> int:
+        """Tager næste kundeklubnummer. Tælleren går kun op, så et slettet nummer aldrig gives videre."""
+        r = c.execute("SELECT naeste FROM klubnr_taeller WHERE id=1").fetchone()
+        hoejeste = c.execute("SELECT MAX(klubnr) FROM medlemmer").fetchone()[0] or 0
+        nr = max(r["naeste"] if r else KLUBNR_START, hoejeste + 1, KLUBNR_START)
+        c.execute("INSERT INTO klubnr_taeller (id, naeste) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET naeste=excluded.naeste",
+                  (nr + 1,))
+        return nr
+
     def opret_medlem(self, navn: str | None, mobil: str, email: str | None, *, status: str, oprettet_af: str,
                      fornavn: str | None = None, efternavn: str | None = None) -> int:
         navn, fornavn_, efternavn_ = navne(navn, fornavn, efternavn)
@@ -302,9 +320,9 @@ class Klub:
             self._tjek_email_fri(c, email, None)
             t = nu_iso()
             cur = c.execute(
-                "INSERT INTO medlemmer (navn, fornavn, efternavn, mobil, email, status, side_token, oprettet, oprettet_af, sidst_aktiv)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?)",
-                (navn, fornavn_, efternavn_, mobil, email, status, secrets.token_urlsafe(24), t, oprettet_af, t),
+                "INSERT INTO medlemmer (navn, fornavn, efternavn, mobil, email, status, side_token, oprettet, oprettet_af, sidst_aktiv, klubnr)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (navn, fornavn_, efternavn_, mobil, email, status, secrets.token_urlsafe(24), t, oprettet_af, t, self._naeste_klubnr(c)),
             )
             self._haendelse(c, cur.lastrowid, f"Oprettet ({'af personale' if status == 'afventer' else 'selv via tilmelding'})", oprettet_af)
             return cur.lastrowid

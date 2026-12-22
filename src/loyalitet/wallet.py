@@ -330,7 +330,7 @@ class Wallet:
             return {"slettet": True}
         s = self.klub.status(m["id"])
         nyhed = self.seneste_besked() if self.klub.samtykker(m["id"]).get("wallet_nyheder") else None
-        return {"slettet": False, "design": DESIGN_VERSION, "navn": m["navn"],
+        return {"slettet": False, "design": DESIGN_VERSION, "navn": m["navn"], "klubnr": m["klubnr"],
                 "nyhed": ({"id": nyhed["id"], "tekst": nyhed["tekst"]} if nyhed else None), "token": m["side_token"], "klip": s.klip,
                 "gavekort": [{"kode": g["kode"], "token": g["token"], "udloeber": g["udloeber"]} for g in s.gavekort],
                 "naeste_udloeb": s.naeste_udloeb}
@@ -390,8 +390,9 @@ class Wallet:
                 {"key": "gavekort", "label": "GAVEKORT", "textAlignment": "PKTextAlignmentRight",
                  "value": (f"{len(g)} x 350 kr klar" if g else "Ingen endnu"), "changeMessage": "Gavekort: %@"},
             ],
-            "auxiliaryFields": ([{"key": "udloeb", "label": "NÆSTE KLIP UDLØBER",
-                                  "value": dansk_tid(indhold["naeste_udloeb"], True)}] if indhold["naeste_udloeb"] else []),
+            "auxiliaryFields": ([{"key": "klubnr", "label": "KUNDEKLUBNR.", "value": str(indhold.get("klubnr") or "")}]
+                                + ([{"key": "udloeb", "label": "NÆSTE KLIP UDLØBER", "textAlignment": "PKTextAlignmentRight",
+                                     "value": dansk_tid(indhold["naeste_udloeb"], True)}] if indhold["naeste_udloeb"] else [])),
             "backFields": bag,
         }
         return d
@@ -523,7 +524,7 @@ class Wallet:
         return o | {
             "state": "ACTIVE",
             "accountName": indhold["navn"],
-            "accountId": pas["serial"][:8].upper(),
+            "accountId": str(indhold.get("klubnr") or pas["serial"][:8].upper()),
             "loyaltyPoints": {"label": "Klip", "balance": {"string": f"{indhold['klip']} af {KLIP_TIL_GAVEKORT}"}},
             "secondaryLoyaltyPoints": {"label": "Gavekort", "balance": {"string": f"{len(g)} x 350 kr" if g else "Ingen endnu"}},
             "barcode": {"type": "QR_CODE", "value": self.scan_link(pas["serial"]), "alternateText": "Vis ved kassen"},
