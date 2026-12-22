@@ -26,7 +26,9 @@ from .butiksdata.webshop_oprydning import WebshopOprydning
 from .butiksdata.robot import url_kilde
 from .butiksdata.webshop_robot import WebshopRobot
 from .integrationer.sumoshop import SumoShop
+from .rapporter import dashboard_web
 from .rapporter import web as rapporter_web
+from .rapporter.live import LiveSalg
 from .finans import web as finans_web
 from .finans.el import ElAfregninger
 from .webshop import web as webshop_omraade
@@ -130,6 +132,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.state.wallet = Wallet(app.state.klub)
     app.state.el = ElAfregninger(ind.data_dir)
     app.state.ddd = DddHentning(ind)
+    app.state.live = LiveSalg(ind.data_dir)
     app.state.varemodtagelse = varemodtagelse_web.VaremodtagelseTjeneste(ind)
     app.state.produkter = Produkter(ind.data_dir)
     app.state.varemodtagelse.saet_produkter(app.state.produkter)
@@ -192,6 +195,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.include_router(webshop_omraade.router)
     app.include_router(butiksdata_web.router)
     app.include_router(rapporter_web.router)
+    app.include_router(dashboard_web.router)
     return app
 
 

@@ -329,3 +329,30 @@ dialog ul{max-height:12rem;overflow:auto;padding-left:1.2rem;margin:.6rem 0}
 .kortgitter{display:grid;grid-template-columns:repeat(4,1fr);gap:.7rem}.kortgitter label{margin:0 0 .25rem;font-size:.85rem;color:#6b645c}.kortgitter select{margin:0}
 .fstr.eksempel td{font-size:.82rem;text-align:left;white-space:nowrap;padding:.3rem .5rem;border-bottom:1px solid #EFE8DD}.fstr.eksempel th{text-align:left;white-space:nowrap;border-radius:0}
 @media(max-width:900px){.kortgitter{grid-template-columns:1fr 1fr}}
+/* Dashboard */
+.dash-top{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap;margin-bottom:1rem}
+.dash-top h1,.dash-top h2{margin:0}
+.dash-tid{text-align:right}
+.dash-gitter{display:grid;grid-template-columns:minmax(260px,1fr) 2.2fr;gap:1rem;margin-bottom:1rem}
+.dash-smaa{display:grid;grid-template-columns:repeat(4,1fr);gap:1rem}
+.dash-kort{background:#fff;border:1px solid var(--linje);border-top:3px solid var(--greige);border-radius:12px;padding:1rem 1.1rem}
+.dash-kort h2{font-size:1.05rem;margin:0}
+.dash-kort .lille{margin:.15rem 0 0}
+.dash-tal{font-family:"Cormorant Garamond",serif;font-size:1.9rem;margin:.8rem 0 0;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dash-stor{text-align:center}
+.dash-ring{width:100%;max-width:240px;margin:.6rem auto;display:block}
+.dash-ring circle{fill:none;stroke-width:12}
+.dash-ring .spor{stroke:var(--sandbeige)}
+.dash-ring .fyld{stroke:var(--sort);stroke-linecap:round}
+.dash-ring text{text-anchor:middle;fill:var(--tekst)}
+.dash-ring .ring-tal{font-family:"Cormorant Garamond",serif;font-size:22px}
+.dash-ring .ring-under{font-size:9.5px;fill:var(--daempet)}
+.dash-ring .ring-pct{font-size:12px}
+.dash-varer{list-style:none;padding:0;margin:.8rem 0 0;counter-reset:nr}
+.dash-varer li{display:grid;grid-template-columns:1.6rem 56px 1fr auto auto;gap:.9rem;align-items:center;padding:.45rem 0;border-bottom:1px solid var(--linje);counter-increment:nr}
+.dash-varer li::before{content:counter(nr);color:var(--daempet);text-align:right}
+.dash-varer .varebillede{width:56px;height:70px;object-fit:cover;border-radius:6px;background:var(--offwhite)}
+.dash-vare-navn{display:flex;flex-direction:column}
+.dash-varer .tal{min-width:5.5rem}
+@media (max-width:900px){.dash-gitter{grid-template-columns:1fr}.dash-smaa{grid-template-columns:repeat(2,1fr)}}
+.dash-top form.linje select{width:auto}
