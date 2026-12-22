@@ -180,7 +180,11 @@ table.rapport td:nth-child(2){min-width:12rem}
 .varefamilie p{margin:.3rem 0 .5rem}
 .varelinje b{font-weight:400}
 .varelinje img,.varebillede-tom{width:64px;height:80px;flex:none;object-fit:cover;border-radius:8px;background:var(--offwhite)}
-.varebillede-tom{border:1px dashed var(--sandbeige)}
+/* Vare uden billede: tegnet kamera og en kort tekst i de brune nuancer */
+.varebillede-tom{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;border:1.5px solid var(--taupe);font-size:9.5px}
+.varebillede-tom::before{content:"";width:3.6em;height:2.9em;background:url(/static/kamera.svg) center/contain no-repeat}
+.varebillede-tom::after{content:"Billede\A kommer snart";white-space:pre;text-align:center;line-height:1.2;font-weight:400;color:var(--brun-hover)}
+.varebillede-tom.stort{float:right;width:220px;max-width:40%;height:275px;font-size:22px;gap:14px;border-radius:var(--runding);margin:0 0 1rem 1.2rem}
 .farvebilleder{display:flex;gap:.5rem;flex-wrap:wrap;padding:.5rem 0}
 .farvefelt{border-top:1px solid #DDDBD7;padding:.5rem 0 .8rem}
 .billedrk{display:flex;gap:1rem;flex-wrap:wrap;align-items:flex-start}
@@ -234,7 +238,6 @@ dialog ul{max-height:12rem;overflow:auto;padding-left:1.2rem;margin:.6rem 0}
 .job[open] summary::after{content:"Fold sammen ▴"}
 .jobvare{display:flex;align-items:center;gap:1rem;padding:.7rem 0;border-bottom:1px solid #DDDBD7;flex-wrap:wrap}
 .jobvare img{width:64px;height:80px;object-fit:cover;border-radius:8px}
-.jobvare .varebillede-tom{display:block}
 .jobigang{display:flex;gap:1rem;align-items:center;flex-wrap:wrap}
 .jobigang p{margin:0;flex:1;min-width:14rem}
 .snurre{width:1.5rem;height:1.5rem;flex:none;border:3px solid var(--sandbeige);border-top-color:var(--sort);border-radius:50%;animation:snur 1s linear infinite}
