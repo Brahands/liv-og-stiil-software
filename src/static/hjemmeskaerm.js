@@ -5,14 +5,16 @@
   if (!boks) return;
   var NOEGLE = "hjemmeskaerm-nej-tak";
   var fraHjemmeskaerm = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
-  if (fraHjemmeskaerm || localStorage.getItem(NOEGLE)) return;
+  // data-altid (Min konto): vises, selv om man har sagt "Nej tak" et andet sted
+  var altid = boks.dataset.altid === "1";
+  if (fraHjemmeskaerm || (!altid && localStorage.getItem(NOEGLE))) return;
   var ua = navigator.userAgent;
   var ipad = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
   var ios = ipad || /iPhone|iPod/.test(ua);
   var android = /Android/.test(ua);
   function vis(del) { boks.querySelector('[data-hs="' + del + '"]').hidden = false; boks.hidden = false; }
   boks.querySelectorAll("[data-hs-luk]").forEach(function (k) {
-    k.addEventListener("click", function () { localStorage.setItem(NOEGLE, "1"); boks.hidden = true; });
+    k.addEventListener("click", function () { if (!altid) localStorage.setItem(NOEGLE, "1"); boks.hidden = true; });
   });
   if (ios) {
     vis("ios");

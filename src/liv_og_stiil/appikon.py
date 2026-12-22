@@ -96,9 +96,9 @@ class Appikon:
         self.fil.unlink(missing_ok=True)
 
 
-def manifest(navn: str, start: str, omfang: str, version: int) -> Response:
+def manifest(navn: str, start: str, omfang: str, version: int, kort_navn: str = "Liv & Stiil") -> Response:
     data = {
-        "name": navn, "short_name": "Liv & Stiil", "id": start, "start_url": start, "scope": omfang,
+        "name": navn, "short_name": kort_navn, "id": start, "start_url": start, "scope": omfang,
         "display": "standalone", "background_color": "#1E1D1C", "theme_color": "#1E1D1C", "lang": "da",
         "icons": [{"src": f"/app-ikon-{s}.png?v={version}", "sizes": f"{s}x{s}", "type": "image/png", "purpose": "any"}
                   for s in (192, 512)]
@@ -130,7 +130,7 @@ def hent_ikon(request: Request):
 @router.get("/manifest.webmanifest")
 def personale_manifest(request: Request):
     """Til medarbejderne: genvejen åbner velkomstsiden (første gang skal man logge ind i genvejen)."""
-    return manifest("Liv & Stiil", "/", "/", _ikon(request).version())
+    return manifest("Liv & Stiil Portal", "/", "/", _ikon(request).version(), kort_navn="Liv & Stiil Portal")
 
 
 @router.post("/indstillinger/billeder/app-ikon", dependencies=[Depends(tjek_csrf)])
