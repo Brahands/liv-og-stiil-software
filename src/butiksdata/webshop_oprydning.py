@@ -115,20 +115,22 @@ class WebshopOprydning:
         pid = {KatalogVare(v["levnr"], v["vgr"], v["varenr"], v["dessin"]): v["id"] for v in varer}
         self.status_besked = f"Læser {len(pid)} varer i DDD."
         laest, fejlet, gik_galt = [], [], None
+        marker = (lambda p: self.produkter.saet_web(p, "fejl")) if laes == self._laes_status else (
+            lambda p: self.produkter.saet_opslag(p, None))
 
         def fejl(vare, besked):
             log.warning("Læsning: %s", besked)
             fejlet.append(pid[vare])
         try:
-            marker = laes(pid, laest, fejl)
-            # Kun hvis DDD ellers svarer, er det varens skyld. Så prøves den først igen senere.
-            for p in fejlet if laest else []:
-                marker(p)
+            laes(pid, laest, fejl)
             self.status_besked = f"{tekst} for {len(laest)} varer." + (
                 f" {len(fejlet)} kunne ikke læses." if fejlet else "")
         except Exception as e:  # noqa: BLE001
             gik_galt = e
             self.status_besked = f"Læsningen stoppede efter {len(laest)} varer: {self._fejltekst(e)}"
+        # Varer, der ikke kunne læses, går bag i køen og prøves igen om nogle dage. Ellers spærrer de for resten
+        for p in fejlet if laest or getattr(self.robot, "logget_ind", False) else []:
+            marker(p)
         if self.efter_session:
             self.efter_session(self.robot, gik_galt)
         if faerdig:
@@ -145,14 +147,12 @@ class WebshopOprydning:
             except ValueError as e:
                 log.warning("EAN: %s: %s", vare.navn, e)
         self.robot.laes_flueben(list(pid), modtag, fejl, modtag_ean)
-        return lambda p: self.produkter.saet_web(p, "fejl")
 
     def _laes_datoer(self, pid: dict, laest: list, fejl):
         def modtag(vare, b):
             self.produkter.saet_opslag(pid[vare], b)
             laest.append(pid[vare])
         self.robot.slaa_op(list(pid), modtag, fejl)
-        return lambda p: self.produkter.saet_opslag(p, None)
 
     # ---------- loft ----------
     def loft(self) -> int:

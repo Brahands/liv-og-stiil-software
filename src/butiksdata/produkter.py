@@ -142,12 +142,19 @@ class Produkter:
         """Hvad robotten skal læse nu: ('status' eller 'datoer', varer). Se rækkefølgen i natkoersel.py."""
         gammel = iso(nu() - timedelta(days=OPSLAG_GYLDIG_DAGE - 5))
         uge = iso(nu() - timedelta(days=7))
+        fejl = iso(nu() - timedelta(days=3))  # varer, der ikke kunne læses, prøves igen efter tre dage
         varer = [v for v in self.liste() if v["ens"] == 1]
+
+        def web(v, graense):
+            return (v["web_tid"] or "") < (fejl if v["web"] == "fejl" else graense)
+
+        def opslag(v):
+            return (v["opslag_tid"] or "") < (fejl if v["opslag_lager"] is None else gammel)
         for art, valgt in (
-                ("status", [v for v in varer if v["paa_lager"] and (v["web_tid"] or "") < gammel]),
-                ("datoer", [v for v in varer if not v["paa_lager"] and v["sumo"] == "ja" and (v["opslag_tid"] or "") < gammel]),
-                ("status", [v for v in varer if v["stille"] and v["web"] != "nej" and (v["web_tid"] or "") < uge]),
-                ("datoer", [v for v in varer if not v["paa_lager"] and (v["opslag_tid"] or "") < gammel])):
+                ("status", [v for v in varer if v["paa_lager"] and web(v, gammel)]),
+                ("datoer", [v for v in varer if not v["paa_lager"] and v["sumo"] == "ja" and opslag(v)]),
+                ("status", [v for v in varer if v["stille"] and v["web"] != "nej" and web(v, uge)]),
+                ("datoer", [v for v in varer if not v["paa_lager"] and opslag(v)])):
             if valgt:
                 return art, sorted(valgt, key=lambda v: (v["web_tid"] if art == "status" else v["opslag_tid"]) or "")[:antal]
         return "", []

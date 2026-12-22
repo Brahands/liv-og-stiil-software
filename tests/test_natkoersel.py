@@ -127,3 +127,16 @@ def test_bestil_vareliste_i_browser(tmp_path):
                 with pytest.raises(RobotFejl, match="ikke til alle"):
                     DddRobot(tmp_path).bestil_vareliste(page)
         b.close()
+
+
+def test_varer_der_ikke_kan_laeses_spaerrer_ikke(n):
+    def laes(varer, modtag, fejl, modtag_ean=None):
+        n.oprydning.robot.kald.append([v.varenr for v in varer])
+        for v in varer:
+            fejl(v, "kan ikke læses")
+        raise RobotFejl("fem i træk")
+    n.oprydning.robot.laes_flueben = laes
+    n.oprydning.robot.logget_ind = True
+    tik(n), tik(n)
+    assert n.oprydning.robot.kald == [["1"], ("datoer", ["2", "3", "4"])]
+    assert n.produkter.hent(1)["web"] == "fejl" and n._hent("tomme") == "0"
