@@ -237,6 +237,7 @@ def min_side(request: Request, token: str):
                typer=SAMTYKKE_TYPER, klip_til_gavekort=KLIP_TIL_GAVEKORT, mobil=vis_mobil(m["mobil"]),
                gavekort=k.gavekort_for(m["id"]), apple_klar=request.app.state.wallet.ops.apple_klar,
                google_klar=request.app.state.wallet.ops.google_klar, mine_aftener=mine,
+               i_apple_wallet=request.app.state.wallet.i_apple_wallet(m["id"]),
                medlemsaftener=medlemsaftener, dato=dansk_dato_tid, koeb=k.koebsliste(m["id"])[:20],
                sociale_feed=sociale_feed(request))
 

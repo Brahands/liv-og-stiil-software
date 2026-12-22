@@ -98,6 +98,7 @@ def test_apple_kort_underskrevet_og_opdateres(app, tmp_path, monkeypatch):
                             "-purpose", "any", "-out", "/dev/null"], capture_output=True, text=True)
         assert v.returncode == 0, v.stderr
 
+    assert not app.state.wallet.i_apple_wallet(m["id"])
     # Telefonen tilmelder sig
     serial, auth = pas["serialNumber"], f"ApplePass {pas['authenticationToken']}"
     sti = f"/wallet/apple/v1/devices/iphone1/registrations/{PASS_ID}/{serial}"
@@ -108,6 +109,8 @@ def test_apple_kort_underskrevet_og_opdateres(app, tmp_path, monkeypatch):
     tag = r.json()["lastUpdated"]
     assert r.json()["serialNumbers"] == [serial]
     assert c.get(f"/wallet/apple/v1/devices/iphone1/registrations/{PASS_ID}?passesUpdatedSince={tag}").status_code == 204
+    assert app.state.wallet.i_apple_wallet(m["id"])
+    assert "Ligger i din Apple Wallet" in c.get(f"/k/{app.state.klub.hent(m['id'])['side_token']}").text
 
     # Et køb sender push, og telefonen får det nye kort
     push = []

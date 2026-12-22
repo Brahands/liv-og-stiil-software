@@ -306,6 +306,12 @@ class Wallet:
         klub.lyttere.append(self.aendret)
 
     # ---------------------------------------------------------------- pas-rækker
+    def i_apple_wallet(self, medlem_id: int) -> bool:
+        """Sandt, når mindst én iPhone/iPad har kortet: Wallet melder sig til, når kortet lægges ind, og fra, når det slettes."""
+        with self.db.forbindelse() as c:
+            return bool(c.execute("SELECT 1 FROM wallet_pas p JOIN wallet_enheder e ON e.serial=p.serial "
+                                  "WHERE p.medlem_id=? AND p.slettet=0 LIMIT 1", (medlem_id,)).fetchone())
+
     def pas_for(self, medlem_id: int):
         with self.db.forbindelse() as c:
             r = c.execute("SELECT * FROM wallet_pas WHERE medlem_id=?", (medlem_id,)).fetchone()
