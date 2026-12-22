@@ -5,6 +5,7 @@ import os
 import re
 import threading
 import time
+from dataclasses import replace
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -257,6 +258,16 @@ class FalskDdd:
         self.varer.append({"vgr": 7, "varenr": "0101", "dessin": "effekt sko creme", "kamp": "jul", "kat": True, "ff": False,
                            "tekst": "", "var": []})
 
+    @staticmethod
+    def bevaegelser():
+        """Som i DDD: perioderne er skilt af tomme, smalle celler, så en celles nummer ikke siger, hvad den er."""
+        tal = {"Køb": ("0", "0,00", "27", "4.995,00", "50", "9250,00"), "Salg": ("2", "799,00", "28", "13364,42", "39", "18467,48"),
+               "Korrektion status": ("0", "0,00") * 3, "Vareforbrug": ("-", "370,00") * 3, "Bruttoavance": ("42,12%", "269,20") * 3}
+        mellem = "<td rowspan=7 width=4></td>"
+        return ("<table><tr><td rowspan=2></td>" + mellem + mellem.join(f"<td colspan=2>{p}</td>" for p in ("Måned", "År til dato", "Varens levetid"))
+                + "</tr><tr>" + "<td>Antal</td><td>Beløb (DKK)</td>" * 3 + "</tr>"
+                + "".join(f"<tr><td>{n}</td>" + "".join(f"<td>{x}</td>" for x in r) + "</tr>" for n, r in tal.items()) + "</table>")
+
     def side(self, sti, q):
         g = lambda n: q.get(n, [""])[0]  # noqa: E731
         if sti == "/":
@@ -283,10 +294,20 @@ class FalskDdd:
             d = v.get("datoer", ["30/09/2022", "30/09/2022", "21/10/2022", "20/02/2024"])
             return (f"<table><tr><td>Lev. varenr.</td><td>{v['varenr']}</td></tr><tr><td>Dessin</td><td>{html.escape(v['dessin'])}</td></tr>"
                     f"<tr><td>Kampagne</td><td>{v.get('kamp', '')}</td></tr><tr><td>Lagerantal</td><td>0</td></tr></table>"
-                    "<table><tr><td></td><td colspan=2>Varens levetid</td></tr><tr><td>Køb</td><td>8</td><td>1280,00</td></tr><tr><td>Salg</td><td>8</td><td>2750,00</td></tr></table>"
+                    + self.bevaegelser() + f"<input type=button value=Varianter onclick=\"window.open('/opslagvar?i={g('i')}','ov','width=1000,height=600')\">"
                     "<table><tr><td><table><tr><td colspan=2>Køb</td></tr><tr><td>Første</td><td>Seneste</td></tr>"
                     f"<tr><td>{d[0]}</td><td>{d[1]}</td></tr></table></td><td><table><tr><td colspan=2>Salg</td></tr>"
                     f"<tr><td>Første</td><td>Seneste</td></tr><tr><td>{d[2]}</td><td>{d[3]}</td></tr></table></td></tr></table>")
+        if sti == "/opslagvar":
+            v = self.varer[int(g("i"))]
+            mellem, perioder = "<td width=4></td>", ("Måned", "År", "Levetid")
+            raekker = "".join(f"<tr><td>{f}</td><td>{s}</td>{mellem}" + "".join(f"<td>{x if n == 0 else ''}</td>" for x in ("1", "185,00", "185,00"))
+                              + "".join(f"{mellem}<td></td><td>{'2' if n == 0 and p == 'Levetid' else ''}</td><td></td>" for p in perioder) + "</tr>"
+                              for n, (f, s, _) in enumerate(v["var"]))
+            return (f"<table><tr><td>Lev. varenr.</td><td>{v['varenr']}</td></tr></table><table><tr><td colspan=6>Lager: Butik</td>"
+                    + "".join(f"{mellem}<td colspan=3>{p}</td>" for p in perioder) + f"</tr><tr><td>Farve</td><td>Størrelse</td>{mellem}"
+                    "<td>Antal</td><td>Sidste kost (DKK)</td><td>Gennemsnit kost (DKK)</td>" + f"{mellem}<td>Køb</td><td>Salg</td><td>Korr.</td>" * 3
+                    + f"</tr>{raekker}</table>")
         if sti == "/soeg":
             hits = [(i, v) for i, v in enumerate(self.varer) if v["vgr"] == int(g("VAREGRUPPENR")) and g("KATALOG1").lower()
                     in v["varenr"] and g("KATALOG2").lower() in v["dessin"].lower()]
@@ -376,7 +397,7 @@ def test_robot_fjerner_og_foerer_praecis_tilbage(ddd, tmp_path):
     assert kopi[vare] == Flueben(True, "Lækker & varm", True, [["SORT", "38", True]])
     ean = {}
     robot.laes_flueben([vare, uden], lambda v, f: None, None, ean.__setitem__)
-    assert ean == {vare: [("SORT/38", "5700000000000")]} and sider.varer == original and not sider.slettet
+    assert ean == {vare: [("SORT", "38", "5700000000000")]} and sider.varer == original and not sider.slettet
     log = []
     robot.saet_flueben([(v, f, f.uden_webshop()) for v, f in kopi.items()], lambda v: log.append("foer"), lambda v: log.append("efter"))
     assert log == ["foer", "efter"] * 2
@@ -440,13 +461,20 @@ def test_robot_slaar_datoer_op(ddd):
     varer = [KatalogVare(4, 219, "1001", "sko 1"), KatalogVare(4, 219, "9999", "findes ikke"),
              KatalogVare(4, 219, "2047", "2047 støvle"), KatalogVare(4, 7, "0101", "effekt sko creme/jul")]
     robot.slaa_op(varer, ud.__setitem__, lambda v, b: fejl.append(v.varenr))
+    t = ud[varer[0]].tal
+    assert t["bevaegelser"]["Køb"] == {"Måned": ["0", "0,00"], "År til dato": ["27", "4.995,00"], "Varens levetid": ["50", "9250,00"]}
+    assert t["bevaegelser"]["Bruttoavance"]["Måned"] == ["42,12%", "269,20"] and t["felter"]["Lagerantal"] == "0"
+    r = t["varianter"]
+    assert [(x["Farve"], x["Størrelse"], x["Antal"], x["Måned Salg"], x["Levetid Salg"]) for x in r] == [
+        ("COGNAC", "36", "1", "", "2"), ("COGNAC", "37", "", "", "")]
+    ud = {v: replace(b, tal=None) for v, b in ud.items()}
     assert ud[varer[0]] == Bevaegelser(0, date(2022, 9, 30), date(2022, 9, 30), date(2022, 10, 21), date(2024, 2, 20))
     assert ud[varer[2]] == Bevaegelser(0, date(2025, 2, 1), date(2025, 4, 3), None, None)
     assert varer[3] in ud and fejl == ["9999"] and not sider.slettet
     # DDD skriver nogle gange "-" i stedet for en tom dato. Er kun den ene af to datoer udfyldt, gemmes intet.
     sider.varer[21]["datoer"] = ["01/02/2025", "03/04/2025", "-", "-"]
     ud.clear()
-    robot.slaa_op([varer[2]], ud.__setitem__, lambda v, b: fejl.append(b))
+    robot.slaa_op([varer[2]], lambda v, b: ud.__setitem__(v, replace(b, tal=None)), lambda v, b: fejl.append(b))
     assert ud[varer[2]] == Bevaegelser(0, date(2025, 2, 1), date(2025, 4, 3), None, None)
     sider.varer[21]["datoer"] = ["01/02/2025", "03/04/2025", "21/10/2022", "-"]
     ud.clear()
@@ -476,7 +504,7 @@ def test_robot_laeser_varer_uden_stoerrelse(ddd):
     robot.laes_flueben([KatalogVare(4, 7, "0303", "forklæde 70x73")], ud.__setitem__, None, ean.__setitem__)
     f, = ud.values()
     assert f.varianter == [["BEIGE/BROWN", "", True], ["SLATE BLUE", "", False]] and f.status == "delvis"
-    assert [t for t, _ in next(iter(ean.values()))] == ["BEIGE/BROWN", "SLATE BLUE"]
+    assert [t for t, *_ in next(iter(ean.values()))] == ["BEIGE/BROWN", "SLATE BLUE"]
     assert not sider.slettet
 
 

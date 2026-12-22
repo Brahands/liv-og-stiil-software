@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 
 from ..liv_og_stiil.brugere import kraev_rolle
 from ..web import besked, tjek_csrf, vis
-from .produkter import WEB_TEKST
+from .produkter import WEB_TEKST, sorter as sorter_varianter
 from .vareliste import IkkeVareliste
 from .webshop_oprydning import OprydningFejl
 from .webshop_web import levnavne
@@ -20,12 +20,13 @@ router = APIRouter(prefix=STI, dependencies=[Depends(kraev_rolle("ejer")), Depen
 
 
 @router.get("")
-def oversigt(request: Request, lev: str = "", soeg: str = "", lager: str = "", web: str = ""):
+def oversigt(request: Request, lev: str = "", soeg: str = "", lager: str = "", web: str = "", sorter: str = ""):
     p = request.app.state.produkter
     navne = levnavne(request)
     leverandoerer = sorted(p.leverandoerer(), key=lambda x: navne.get(x["levnr"], "Leverandør").lower())
     varer = p.liste(int(lev) if lev.isdigit() else None, soeg[:60], lager, web, MAKS_VIST + 1)
-    return vis(request, "butiksdata/produkter.html", varer=varer[:MAKS_VIST], flere=len(varer) > MAKS_VIST, lev=lev,
+    vist = [sorter_varianter(v, sorter) for v in varer[:MAKS_VIST]]
+    return vis(request, "butiksdata/produkter.html", varer=vist, sorter=sorter, flere=len(varer) > MAKS_VIST, lev=lev,
                soeg=soeg, lager=lager, web=web, web_tekst=WEB_TEKST, leverandoerer=leverandoerer, navne=navne, seneste=p.seneste(),
                billeder=request.app.state.produktbilleder)
 
@@ -56,6 +57,35 @@ def hent_billeder(request: Request):
     else:
         besked(request, "Billederne er allerede ved at blive hentet.")
     return RedirectResponse(STI, 303)
+
+
+def _opslag(request: Request, pid: int, sorter: str, fejl: str = ""):
+    p, w = request.app.state.produkter.hent(pid), request.app.state.webshop_oprydning
+    if not p:
+        raise HTTPException(404, "Varen findes ikke.")
+    grupper = {g["nr"]: g["navn"] for g in request.app.state.varemodtagelse.vm.varegrupper()}
+    return vis(request, "butiksdata/_opslag.html", v=sorter_varianter(p, sorter), sorter=sorter, koerer=w.koerer, fejl=fejl, status=w.status_besked,
+               levnavn=levnavne(request).get(p["levnr"], f"Leverandør {p['levnr']}"), vgr=grupper.get(p["vgr"], p["vgr"]), web_tekst=WEB_TEKST)
+
+
+@router.get("/{pid}/opslag")
+def opslag(request: Request, pid: int, sorter: str = ""):
+    """Indholdet i vinduet Vareopslag: det samme som Vare staminformationer i DDD, som det sidst blev læst."""
+    return _opslag(request, pid, sorter)
+
+
+@router.post("/{pid}/opslag")
+def opdater_opslag(request: Request, pid: int, sorter: str = ""):
+    """Opdatér nu: robotten slår netop den vare op i DDD. Den ændrer intet."""
+    p, fejl = request.app.state.produkter.hent(pid), ""
+    if p and p["ens"] > 1:
+        fejl = "Varen findes flere gange i DDD med samme navn, så robotten kan ikke slå den op."
+    elif p:
+        try:
+            request.app.state.webshop_oprydning.laes_datoer([p])
+        except OprydningFejl as e:
+            fejl = str(e)
+    return _opslag(request, pid, sorter, fejl)
 
 
 @router.get("/billede/{sumo_id}")

@@ -185,6 +185,14 @@ table.rapport td:nth-child(2){min-width:12rem}
 .varetekst{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.4}
 .varemaerker{display:flex;flex-direction:column;gap:.3rem;align-items:flex-end}
 .varepris{min-width:6.5rem;display:flex;flex-direction:column;text-align:right}
+table.varianter td,table.varianter th{padding:.35rem .4rem;font-size:.84rem;letter-spacing:0}
+.varianter .gruppe{border-left:1px solid var(--linje)}
+.uhandlet td{color:var(--daempet);opacity:.75}
+#opslag{max-width:62rem;max-height:92vh}
+.opslagluk{float:right;margin:0}
+.opslagtid{margin:.2rem 0 .8rem}
+table.opslag td,table.opslag th{padding:.4rem .5rem;font-size:.9rem}
+#opslag .tabelboks{margin:.6rem 0}
 .varebillede-stort{float:right;width:220px;max-width:40%;border-radius:var(--runding);margin:0 0 1rem 1.2rem}
 @media (max-width:640px){.varelinje summary{flex-wrap:wrap}.varetekst{flex-basis:55%}.varemaerker{flex-direction:row}.varepris{min-width:0;margin-left:auto}.varepris .lille{display:none}}
 

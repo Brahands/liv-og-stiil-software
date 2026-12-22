@@ -104,9 +104,47 @@ def test_ean(tmp_path):
     p = Produkter(tmp_path)
     liste = Vareliste(date(2026, 12, 1), [vare("17003", (97263, "BLACK/XS", 0), (97264, "BLACK/S", 1))])
     p.indlaes(liste)
-    assert p.saet_ean(1, [("Black/XS", "2999000972630"), ("BLACK/S", "5714015477195"), ("BLACK/XXL", "2999000972685")]) == 2
+    assert p.saet_ean(1, [("Black", "XS", "2999000972630"), ("BLACK", "S", "5714015477195"), ("BLACK", "XXL", "2999000972685")]) == 2
     p.indlaes(liste)  # en ny vareliste sletter ikke de læste numre
     assert [v["ean"] for v in p.hent(1)["variantliste"]] == ["2999000972630", "5714015477195"]
     assert all(p.liste(soeg=s) for s in ("5714015477195", "2999000972630", "97264")) and not p.liste(soeg="5714015477196")
     with pytest.raises(ValueError):
-        p.saet_ean(1, [("BLACK/XS", "2999000972647")])
+        p.saet_ean(1, [("BLACK", "XS", "2999000972647")])
+
+
+def test_raekkefoelge_fra_ddd(tmp_path):
+    from src.butiksdata.produkter import sorter
+    p = Produkter(tmp_path)
+    navne = ("RØD/L", "RØD/S", "BLÅ/HVID/M", "BLÅ/HVID/S", "RØD/M")
+    p.indlaes(Vareliste(date(2026, 12, 1), [vare("1", *((i, t, 0) for i, t in enumerate(navne)))]))
+
+    def vis(efter=""):
+        return [v["tekst"] for v in sorter(p.hent(1), efter)["variantliste"]]
+    assert vis() == ["RØD/L", "RØD/S", "BLÅ/HVID/S", "RØD/M", "BLÅ/HVID/M"]  # DDD er ikke læst: varelistens rækkefølge
+    p.saet_ean(1, [(f, s, "") for f in ("Blå/Hvid", "RØD") for s in ("XS", "S", "M", "L")])
+    assert vis() == ["BLÅ/HVID/S", "RØD/S", "BLÅ/HVID/M", "RØD/M", "RØD/L"]
+    assert vis("farve") == ["BLÅ/HVID/S", "BLÅ/HVID/M", "RØD/S", "RØD/M", "RØD/L"]
+
+
+def test_kun_aendrede_varer_slaas_op_igen(tmp_path):
+    from datetime import timedelta
+    from src.butiksdata.webshop_robot import Bevaegelser
+    from src.db import iso, nu
+    p = Produkter(tmp_path)
+
+    def liste(dag, *antal):
+        return Vareliste(date(2026, 12, dag), [vare(str(n), (n, "SORT/S", a)) for n, a in enumerate(antal)])
+    p.indlaes(liste(1, 3, 3, 0))
+    for v in p.liste():
+        p.saet_web(v["id"], "ja", laest=True)
+        p.saet_opslag(v["id"], Bevaegelser(0, None, None, None, None, {"felter": {}, "bevaegelser": {}, "varianter": None}))
+    assert p.naeste_til_natten(50) == ("", [])
+    p.indlaes(liste(2, 3, 2, 0))
+    art, varer = p.naeste_til_natten(50)
+    assert art == "datoer" and [v["varenr"] for v in varer] == ["1"]
+    p.saet_opslag(varer[0]["id"], Bevaegelser(2, None, None, None, None, {"felter": {}, "bevaegelser": {}, "varianter": None}))
+    assert p.naeste_til_natten(50) == ("", [])
+    # Måneden er skiftet: alle varer på lager læses igen, også dem uden salg
+    with p.db.forbindelse() as c:
+        c.execute("UPDATE produkt SET opslag_tid=?", (iso(nu() - timedelta(days=32)),))
+    assert sorted(v["varenr"] for v in p.naeste_til_natten(50)[1]) == ["0", "1"]
