@@ -1,16 +1,26 @@
 {% extends "base.html" %}{% block titel %}Kundeaftener{% endblock %}
 {% block indhold %}<div class="kort"><h1>Kundeaftener</h1>
+<div class="knaprække"><form method="get" action="/loyalitet/kundeaftener" style="margin:0"><label for="vis" class="lille">Vis</label>
+<select id="vis" name="vis" onchange="this.form.submit()" style="width:auto">{% for k, t in visninger.items() %}<option value="{{ k }}"{% if k == valgt %} selected{% endif %}>{{ t }}</option>{% endfor %}</select>
+<noscript><button class="sekundaer">Vis</button></noscript></form>
+<button type="button" id="vis-ny" onclick="visNy()" style="margin-left:auto">Opret ny kundeaften</button></div>
 {% if aftener %}<table><tr><th>Aften</th><th>Tilmeldte</th><th>Status</th></tr>
 {% for a in aftener %}<tr><td><a href="/loyalitet/kundeaftener/{{ a.id }}"><b>{{ a.titel }}</b></a><br>{{ dato(a.start) }}</td><td>{{ a.tilmeldte }}{% if a.max_pladser %} / {{ a.max_pladser }}{% endif %}{% if a.maalgruppe == 'medlemmer' %}<br><span class="maerke">kun medlemmer</span>{% endif %}</td>
 <td>{% if a.start < nu %}<span class="maerke">overstået</span>{% elif a.aktiv %}<span class="maerke aktiv">åben</span>{% else %}<span class="maerke">lukket</span>{% endif %}</td></tr>{% endfor %}</table>
-{% else %}<p>Ingen kundeaftener endnu.</p>{% endif %}</div>
-<div class="kort"><h2>Ny kundeaften</h2><form method="post" action="/loyalitet/kundeaftener"><input type="hidden" name="csrf" value="{{ csrf }}">
+{% else %}<p>{% if valgt == 'tidligere' %}Ingen tidligere kundeaftener.{% elif valgt == 'aktuelle' %}Ingen kommende kundeaftener. Tryk på "Opret ny kundeaften".{% else %}Ingen kundeaftener endnu.{% endif %}</p>{% endif %}
+{% if valgt == 'tidligere' %}<p class="lille">Tilmeldingerne slettes 30 dage efter aftenen, så ældre aftener viser 0 tilmeldte.</p>{% endif %}</div>
+<div class="kort" id="ny-aften" hidden><h2>Ny kundeaften</h2><form method="post" action="/loyalitet/kundeaftener"><input type="hidden" name="csrf" value="{{ csrf }}">
 <div class="gitter"><div><label>Titel</label><input name="titel" placeholder="Fx Forårsnyheder" required></div>
 <div><label>Dato og tid</label><input name="start" type="datetime-local" required></div>
 <div><label>Max antal pladser (valgfri)</label><input name="max_pladser" inputmode="numeric"></div>
 <div><label>Hvem må tilmelde sig?</label><select name="maalgruppe">{% for k, t in maalgrupper.items() %}<option value="{{ k }}">{{ t }}</option>{% endfor %}</select></div></div>
 <label>Kort beskrivelse (valgfri)</label><textarea name="beskrivelse" rows="2" placeholder="Fx Bobler, nyheder og 20 % på aftenen"></textarea>
-<p><button>Opret kundeaften</button></p></form></div>
+<div class="knaprække"><button>Opret kundeaften</button><button type="button" class="sekundaer" onclick="skjulNy()">Annuller</button></div></form></div>
+<script>
+function visNy(){var k=document.getElementById('ny-aften');k.hidden=false;document.getElementById('vis-ny').style.display='none';k.scrollIntoView({behavior:'smooth'});k.querySelector('input[name=titel]').focus({preventScroll:true});}
+function skjulNy(){document.getElementById('ny-aften').hidden=true;document.getElementById('vis-ny').style.display='';}
+if(location.hash==='#ny')visNy();
+</script>
 <div class="kort"><h2>Del alle aftener på én gang</h2><p>Denne side viser alle åbne aftener for alle kunder. Aftener kun for medlemmer vises ikke her; de har deres eget link og QR-kode inde på aftenen. Link til Facebook, Instagram-bio, stories og nyhedsbrev:</p>
 <p><input value="{{ url }}" readonly onclick="this.select()"></p>
 <div class="gitter"><div style="text-align:center"><img src="/loyalitet/kundeaftener/del/qr.png" alt="QR" style="width:180px"><p><a class="knap sekundaer" href="/loyalitet/kundeaftener/del/qr.png" download="kundeaften-qr.png">Hent QR-kode</a></p></div>

@@ -48,6 +48,7 @@ CREATE INDEX IF NOT EXISTS ix_aftentilm_gruppe ON aftentilmeldinger(gruppe_token
 
 MAX_ANTAL = 4
 MAALGRUPPER = {"alle": "Alle kunder", "medlemmer": "Kun medlemmer af kundeklubben"}
+VISNINGER = {"aktuelle": "Aktuelle", "tidligere": "Tidligere", "alle": "Alle"}
 
 
 def dansk_dato_tid(v: str) -> str:
@@ -136,9 +137,15 @@ class Kundeaftener:
             return self._med_antal(c, "WHERE a.start > ?" + (" AND a.aktiv=1" if kun_aktive else "")
                                    + (" AND a.maalgruppe='alle'" if kun_for_alle else ""), (nu_iso(),))
 
-    def alle(self):
+    def alle(self, vis: str = "aktuelle"):
+        """aktuelle: fra i dag og frem (dagens aften bliver stående til i morgen). tidligere: nyeste først. alle: begge."""
+        graense = iso(nu().astimezone(DK).replace(hour=0, minute=0, second=0, microsecond=0))
         with self.db.forbindelse() as c:
-            return self._med_antal(c, "WHERE a.start > ?", (iso(nu() - timedelta(days=60)),))
+            if vis == "tidligere":
+                return list(reversed(self._med_antal(c, "WHERE a.start < ?", (graense,))))
+            if vis == "alle":
+                return self._med_antal(c, "")
+            return self._med_antal(c, "WHERE a.start >= ?", (graense,))
 
     def hent(self, aid: int):
         with self.db.forbindelse() as c:
@@ -351,8 +358,11 @@ def afmeld(request: Request, token: str, tid: int):
 @personale.get("")
 def oversigt(request: Request):
     url = f"{request.app.state.ind.base_url}/k/kundeaften"
-    return vis(request, "loyalitet/kundeaftener.html", aftener=ka(request).alle(), dato=dansk_dato_tid, url=url,
-               nu=nu_iso(), maalgrupper=MAALGRUPPER)
+    valgt = request.query_params.get("vis", "aktuelle")
+    if valgt not in VISNINGER:
+        valgt = "aktuelle"
+    return vis(request, "loyalitet/kundeaftener.html", aftener=ka(request).alle(valgt), dato=dansk_dato_tid, url=url,
+               nu=nu_iso(), maalgrupper=MAALGRUPPER, visninger=VISNINGER, valgt=valgt)
 
 
 @personale.post("")
@@ -366,7 +376,7 @@ async def opret(request: Request):
         return RedirectResponse(f"/loyalitet/kundeaftener/{aid}", 303)
     except KlubFejl as e:
         besked(request, str(e), "fejl")
-    return RedirectResponse("/loyalitet/kundeaftener", 303)
+    return RedirectResponse("/loyalitet/kundeaftener#ny", 303)
 
 
 @personale.get("/{aid:int}")

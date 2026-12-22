@@ -392,3 +392,29 @@ def test_fornavn_og_efternavn(ind, klub):
         c.execute("UPDATE medlemmer SET fornavn=NULL, efternavn=NULL, navn='Brian Rasmussen' WHERE id=?", (mid,))
     k2 = Klub(ind)
     assert (k2.hent(mid)["fornavn"], k2.hent(mid)["efternavn"]) == ("Brian", "Rasmussen")
+
+
+def test_kundeaftener_aktuelle_og_tidligere(ind):
+    from datetime import timedelta
+    from src.app import lav_app
+    from src.db import DK, iso, nu
+    app = lav_app(ind)
+    ka = app.state.kundeaftener
+    idag = nu().astimezone(DK).replace(hour=0, minute=30, second=0, microsecond=0)
+    with ka.db.forbindelse() as c:
+        for titel, t in (("Gammel aften", idag - timedelta(days=40)), ("I aftes", idag - timedelta(hours=2)),
+                         ("I dag tidligt", idag), ("Næste uge", idag + timedelta(days=7))):
+            c.execute("INSERT INTO kundeaftener (titel, start, aktiv, oprettet, link_token) VALUES (?,?,1,?,?)",
+                      (titel, iso(t), iso(nu()), titel))
+    assert [a["titel"] for a in ka.alle()] == ["I dag tidligt", "Næste uge"]
+    assert [a["titel"] for a in ka.alle("tidligere")] == ["I aftes", "Gammel aften"]
+    assert len(ka.alle("alle")) == 4
+    app.state.brugere.opret("anette", "Anette", "personale", "hemmeligt-kodeord")
+    with TestClient(app) as c:
+        r = c.get("/login")
+        c.post("/login", data={"csrf": re.search(r'name="csrf" value="([^"]+)"', r.text).group(1),
+                               "brugernavn": "anette", "kodeord": "hemmeligt-kodeord"})
+        side = c.get("/loyalitet/kundeaftener").text
+        assert "Næste uge" in side and "Gammel aften" not in side and 'id="ny-aften" hidden' in side
+        side = c.get("/loyalitet/kundeaftener?vis=tidligere").text
+        assert "Gammel aften" in side and "Næste uge" not in side
