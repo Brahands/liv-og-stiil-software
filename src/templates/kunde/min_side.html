@@ -47,7 +47,7 @@
 <div id="kodeord"><h3>Kodeord</h3>
 {% if m.kodeord_hash %}<div class="kodeord-linje"><span class="kodeord-prikker" aria-label="Kodeord gemt">&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;</span>
 <span class="lille">Du logger ind med mobilnummer eller e-mail og kodeord.</span></div>
-<div class="knaprække"><button type="button" class="sekundaer" data-aabn="kodeord-dialog">Skift kodeord</button><button type="button" class="sekundaer" data-aabn="fjern-dialog">Fjern kodeord</button></div>
+<div class="knaprække"><button type="button" class="sekundaer" data-aabn="kodeord-dialog">Skift kodeord</button></div>
 {% else %}<p class="lille">Du har ikke et kodeord. Lav et, så du kan logge ind uden at vente på en kode.</p>
 <div class="knaprække"><button type="button" class="sekundaer" data-aabn="kodeord-dialog">Opret kodeord</button></div>{% endif %}
 <dialog id="kodeord-dialog"><form method="post" action="/k/{{ m.side_token }}/kodeord" id="kodeord-form"><input type="hidden" name="csrf" value="{{ csrf }}">
@@ -60,9 +60,7 @@
 {% if m.kodeord_hash %}<div data-trin="2" hidden><h2>Er du sikker?</h2><p>Dit gamle kodeord holder op med at virke, og fremover logger du ind med det nye.</p>
 <div class="knaprække"><button type="submit" name="bekraeftet" value="ja">Ja, gem det nye</button><button type="button" class="sekundaer" data-tilbage>Nej, gå tilbage</button></div></div>{% endif %}
 </form></dialog>
-{% if m.kodeord_hash %}<dialog id="fjern-dialog"><form method="post" action="/k/{{ m.side_token }}/kodeord"><input type="hidden" name="csrf" value="{{ csrf }}">
-<h2>Fjern kodeord?</h2><p>Så logger du ind med en kode på sms eller mail i stedet.</p>
-<div class="knaprække"><button class="fare" name="fjern" value="ja">Ja, fjern det</button><button type="button" class="sekundaer" data-luk>Fortryd</button></div></form></dialog>{% endif %}
+
 <script>
 (function () {
   document.querySelectorAll("[data-aabn]").forEach(function (k) {
