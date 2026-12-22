@@ -2,7 +2,11 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse, Response
 
-from ..integrationer.economic import Economic, EconomicFejl
+import io
+import re
+import zipfile
+
+from ..integrationer.economic import Economic, EconomicFejl, IkkeFundet
 from ..liv_og_stiil.brugere import kraev_rolle
 from ..web import besked, tjek_csrf, vis
 from .el import Dublet
@@ -133,7 +137,15 @@ def economic(request: Request) -> Economic:
 @router.get("/economic")
 def economic_side(request: Request):
     e = economic(request)
-    return vis(request, "finans/economic.html", klar=e.klar, aftale=None, fejl=None)
+    kladder, fejl = [], None
+    if e.klar:
+        try:
+            kladder = e.kladder()
+            for k in kladder:
+                k["linjer"] = len(e.kladde_linjer(k["nummer"]))
+        except EconomicFejl as ex:
+            fejl = str(ex)
+    return vis(request, "finans/economic.html", klar=e.klar, aftale=None, fejl=fejl, kladder=kladder)
 
 
 @router.post("/economic/test")
@@ -144,4 +156,86 @@ def economic_test(request: Request):
         aftale = e.om_aftalen()
     except EconomicFejl as ex:
         fejl = str(ex)
-    return vis(request, "finans/economic.html", klar=e.klar, aftale=aftale, fejl=fejl)
+    return vis(request, "finans/economic.html", klar=e.klar, aftale=aftale, fejl=fejl, kladder=[])
+
+
+def _kladde(e: Economic, nummer: int) -> dict:
+    k = next((k for k in e.kladder() if k["nummer"] == nummer), None)
+    if not k:
+        raise HTTPException(404, "Kladden findes ikke i e-conomic.")
+    return k
+
+
+def _filnavn(tekst: str) -> str:
+    return re.sub(r"[^\w .,()&-]+", "-", tekst).strip(" .-")[:80] or "bilag"
+
+
+@router.get("/economic/kladde/{nummer}")
+def economic_kladde(request: Request, nummer: int):
+    e = economic(request)
+    try:
+        k = _kladde(e, nummer)
+        linjer = e.kladde_linjer(nummer)
+        lev = e.leverandoernavne() if any(l["leverandoer"] for l in linjer) else {}
+        konti = e.kontonavne()
+    except EconomicFejl as ex:
+        raise HTTPException(502, str(ex))
+    for l in linjer:
+        l["leverandoer_navn"] = lev.get(l["leverandoer"], "")
+        l["konto_navn"] = konti.get(l["konto"], "")
+        l["modkonto_navn"] = konti.get(l["modkonto"], "")
+        l["advarsel"] = "fejl" in l["modkonto_navn"].lower() or "fejl" in l["konto_navn"].lower()
+    bilag = list(dict.fromkeys(l["bilag"] for l in linjer if l["bilag"]))
+    return vis(request, "finans/economic_kladde.html", k=k, linjer=linjer, bilag=bilag,
+               i_alt=sum(l["beloeb"] or 0 for l in linjer),
+               fakturaer=sum(-(l["beloeb"] or 0) for l in linjer if (l["beloeb"] or 0) < 0),
+               kreditnotaer=sum(l["beloeb"] or 0 for l in linjer if (l["beloeb"] or 0) > 0),
+               advarsler=sum(1 for l in linjer if l["advarsel"]))
+
+
+def _bilag(e: Economic, nummer: int, bilag: int) -> tuple[bytes, str]:
+    linjer = [l for l in e.kladde_linjer(nummer) if l["bilag"] == bilag]
+    if not linjer or not linjer[0]["bilag_link"]:
+        raise HTTPException(404, "Bilaget findes ikke i kladden.")
+    navn = linjer[0]["tekst"] or linjer[0]["fakturanr"] or ""
+    return e.bilag_pdf(linjer[0]["bilag_link"]), _filnavn(f"{bilag} {navn}") + ".pdf"
+
+
+@router.get("/economic/kladde/{nummer}/bilag/{bilag}.pdf")
+def economic_bilag(request: Request, nummer: int, bilag: int, hent: int = 0):
+    e = economic(request)
+    try:
+        pdf, navn = _bilag(e, nummer, bilag)
+    except IkkeFundet:
+        raise HTTPException(404, f"Bilag {bilag} har ingen vedhæftet PDF i e-conomic.")
+    except EconomicFejl as ex:
+        raise HTTPException(502, str(ex))
+    art = "attachment" if hent else "inline"
+    return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'{art}; filename="{navn}"'})
+
+
+@router.get("/economic/kladde/{nummer}/bilag.zip")
+def economic_bilag_zip(request: Request, nummer: int):
+    e = economic(request)
+    try:
+        k = _kladde(e, nummer)
+        linjer = e.kladde_linjer(nummer)
+    except EconomicFejl as ex:
+        raise HTTPException(502, str(ex))
+    buf, mangler = io.BytesIO(), []
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        set_ = set()
+        for l in linjer:
+            if not l["bilag"] or l["bilag"] in set_ or not l["bilag_link"]:
+                continue
+            set_.add(l["bilag"])
+            try:
+                z.writestr(_filnavn(f"{l['bilag']} {l['tekst'] or l['fakturanr']}") + ".pdf", e.bilag_pdf(l["bilag_link"]))
+            except IkkeFundet:
+                mangler.append(str(l["bilag"]))
+            except EconomicFejl as ex:
+                raise HTTPException(502, str(ex))
+        if mangler:
+            z.writestr("bilag uden PDF.txt", "Disse bilag har ingen vedhæftet PDF i e-conomic: " + ", ".join(mangler))
+    navn = _filnavn(f"e-conomic kladde {nummer} {k['navn']}") + ".zip"
+    return Response(buf.getvalue(), media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{navn}"'})
