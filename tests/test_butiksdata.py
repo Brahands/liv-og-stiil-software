@@ -357,3 +357,15 @@ def test_afvist_login_proeves_igen_af_sig_selv(ind, mapper):
     h._login_ok()
     h.efter_session(FalskRobot(mapper[0]), LoginKraevet("master-login"))
     assert h.login_spaerrer(nu + timedelta(days=2))
+
+
+def test_ddd_adresse_kan_skiftes(ind, mapper):
+    from src.butiksdata.robot import normaliser_url
+    assert normaliser_url("no5") == "https://no5.dddbackoffice.com"
+    assert normaliser_url("https://no5.dddbackoffice.com/main_home.htm") == "https://no5.dddbackoffice.com"
+    with pytest.raises(ValueError):
+        normaliser_url("https://dddbackoffice.com.example.org")
+    h = DddHentning(ind)
+    assert h.robot.login == "https://dddbackoffice.com/" and h.status()["ddd_url"] == "https://dddbackoffice.com"
+    h.bd.gem_indstilling("ddd_url", "https://no5.dddbackoffice.com")  # sættes af ddd_test.bat, når testen lykkes
+    assert h.robot.portal == "https://no5.dddbackoffice.com/main_home.htm"

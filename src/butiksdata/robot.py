@@ -24,8 +24,33 @@ from typing import Callable
 
 log = logging.getLogger(__name__)
 
-PORTAL = "https://dddbackoffice.com/main_home.htm"
-LOGIN = "https://dddbackoffice.com/"  # main_home.htm er blank, hvis man ikke er logget ind
+STANDARD_URL = "https://dddbackoffice.com"
+GENVEJE = {"no5": "https://no5.dddbackoffice.com", "dk": "https://dk.dddbackoffice.com", "standard": STANDARD_URL}
+PORTAL = STANDARD_URL + "/main_home.htm"
+LOGIN = STANDARD_URL + "/"  # main_home.htm er blank, hvis man ikke er logget ind
+
+
+def url_kilde(ind):
+    """Den DDD-adresse, alle robotter bruger: den, ddd_test.bat sidst har testet og skiftet til
+    (butiksdata.db), ellers DDD_URL i .env, ellers dddbackoffice.com. Læses ved hver session."""
+    from .lager import Butiksdata
+    bd = Butiksdata(ind.data_dir, None, None)
+    return lambda: bd.indstilling("ddd_url") or ind.ddd_url
+
+
+def normaliser_url(url: str) -> str:
+    """'no5' -> 'https://no5.dddbackoffice.com'. Kun adresser under dddbackoffice.com godtages."""
+    url = (url or "").strip().rstrip("/")
+    url = GENVEJE.get(url.lower(), url)
+    if not url.startswith("http"):
+        url = "https://" + url
+    skema, rest = url.split("://", 1)
+    vaert = rest.split("/", 1)[0].lower()
+    if vaert.split(":")[0] in ("127.0.0.1", "localhost"):
+        return f"{skema}://{vaert}"  # kun i test
+    if vaert != "dddbackoffice.com" and not vaert.endswith(".dddbackoffice.com"):
+        raise ValueError(f"{url} er ikke en DDD-adresse.")
+    return f"https://{vaert}"
 
 # Robottens Chrome-profil kan kun være åben én gang: rapporter og varemodtagelse venter på hinanden.
 PROFIL_LAAS = threading.Lock()
@@ -45,8 +70,9 @@ class LoginAfvist(LoginKraevet):
 
 class DddRobot:
     def __init__(self, profil: Path, butik_id: str = "125001", synlig: bool = False,
-                 bruger: str = "", kode: str = "", tilladt: bool = True):
+                 bruger: str = "", kode: str = "", tilladt: bool = True, url=STANDARD_URL):
         self.profil = profil
+        self._url = url         # DDD-adressen, eller en funktion, der giver den (så den kan skiftes, mens appen kører)
         self.tilladt = tilladt  # False i testmiljøet: DDD har ingen test, og DDD-brugeren låses ved to samtidige logins
         self.butik_id = butik_id
         self.synlig = synlig
@@ -54,6 +80,22 @@ class DddRobot:
         self.kode = kode        # DDD_KODE i .env; Brian skriver den selv, den vises og logges aldrig
         self.logget_af = True
         self.logget_ind = False  # om login lykkedes i den seneste session
+
+    @property
+    def url(self) -> str:
+        return normaliser_url(self._url() if callable(self._url) else self._url)
+
+    @url.setter
+    def url(self, vaerdi) -> None:
+        self._url = vaerdi
+
+    @property
+    def login(self) -> str:
+        return self.url + "/"
+
+    @property
+    def portal(self) -> str:
+        return self.url + "/main_home.htm"
 
     # ---------- browser ----------
     def _browser(self, p):
@@ -113,10 +155,10 @@ class DddRobot:
     def _aabn_portal(self, page) -> None:
         """Åbner DDD via forsiden, som husker maskinen (master-login). Kommer DDD's brugerlogin, logger
         robotten ind med DDD_BRUGER/DDD_KODE. Beder DDD om master-login, stopper robotten."""
-        page.goto(LOGIN, wait_until="load", timeout=60_000)
+        page.goto(self.login, wait_until="load", timeout=60_000)
         menu = self._ramme(page, "Menubar", "a", sekunder=25)
         if menu is None:
-            page.goto(PORTAL, wait_until="load", timeout=60_000)
+            page.goto(self.portal, wait_until="load", timeout=60_000)
             menu = self._ramme(page, "Menubar", "a", sekunder=15)
         if menu is None or any("LOGON" in f.url.upper() for f in page.frames):
             raise LoginKraevet("DDD-portalen beder om master-login. Kør ddd_opsaet.bat på MSI'en og log ind igen.")
@@ -332,8 +374,8 @@ class DddRobot:
         with sync_playwright() as p:
             ctx = self._browser(p)
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
-            page.goto(LOGIN)
-            print("\nLog ind i DDD i det Chrome-vindue, der er åbnet.")
+            page.goto(self.login)
+            print(f"\nLog ind i DDD ({self.url}) i det Chrome-vindue, der er åbnet.")
             print("Vælg 'Laveste sikkerhed (180 dage)', så maskinen huskes længst muligt.")
             print("Når du ser DDD's forside med menuen, så luk Chrome-vinduet.\n")
             try:
@@ -347,18 +389,29 @@ class DddRobot:
 
 
 def main(argv: list[str]) -> None:
+    """ddd_opsaet.bat [adresse] og ddd_test.bat [adresse]. Adressen kan være 'no5' eller en fuld DDD-adresse.
+    Lykkes testen med en ny adresse, bruger robotten den adresse fra nu af."""
     from ..config import hent_indstillinger
     from .lager import Butiksdata
 
     logging.basicConfig(level=logging.INFO)
     ind = hent_indstillinger()
-    robot = DddRobot(ind.ddd_chrome_profil, ind.ddd_butik_id, synlig=True, bruger=ind.ddd_bruger, kode=ind.ddd_kode)
+    bd = Butiksdata(ind.data_dir, ind.ddd_kassebilag, ind.saclient_mappe)
+    nu_url = bd.indstilling("ddd_url") or ind.ddd_url
+    try:
+        url = normaliser_url(argv[1]) if len(argv) > 1 else normaliser_url(nu_url)
+    except ValueError as e:
+        print(f"FEJL: {e}")
+        return
+    robot = DddRobot(ind.ddd_chrome_profil, ind.ddd_butik_id, synlig=True, bruger=ind.ddd_bruger, kode=ind.ddd_kode,
+                     url=url)
     if not argv or argv[0] == "opsaet":
         robot.opsaet()
-        print("Færdig. Robotten bruger nu dette login.")
+        print(f"Færdig med {url}.")
+        if url != normaliser_url(nu_url):
+            print(f"Robotten bruger stadig {normaliser_url(nu_url)}. Kør ddd_test.bat {argv[1]} for at skifte.")
         return
     if argv[0] == "test":
-        bd = Butiksdata(ind.data_dir, ind.ddd_kassebilag, ind.saclient_mappe)
         d = date.today() - timedelta(days=1)
 
         def modtaget(dag, t):
@@ -366,9 +419,14 @@ def main(argv: list[str]) -> None:
 
         try:
             robot.bestil_finansrapporter([d], modtaget)
-            print(f"OK: finansrapporten for {d:%d-%m-%Y} er hentet og gemt.")
-        except RobotFejl as e:
+            print(f"OK: finansrapporten for {d:%d-%m-%Y} er hentet og gemt via {url}.")
+            if url != normaliser_url(nu_url):
+                bd.gem_indstilling("ddd_url", url)
+                bd.log("robot", "ok", f"Robotten bruger nu {url} (testet med ddd_test.bat).")
+                print(f"Robotten bruger nu {url}.")
+        except (RobotFejl, LoginKraevet) as e:
             print(f"FEJL: {e}")
+            print(f"Robotten bruger stadig {normaliser_url(nu_url)}.")
         return
     print(__doc__)
 

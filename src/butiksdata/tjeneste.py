@@ -39,7 +39,8 @@ class DddHentning:
         self.bd = bd or Butiksdata(ind.data_dir, ind.ddd_kassebilag, ind.saclient_mappe)
         self.robot = robot or DddRobot(ind.ddd_chrome_profil, ind.ddd_butik_id,
                                        bruger=ind.ddd_bruger, kode=ind.ddd_kode,
-                                       tilladt=not ind.er_test or ind.ddd_i_test)
+                                       tilladt=not ind.er_test or ind.ddd_i_test,
+                                       url=lambda: self.bd.indstilling("ddd_url") or ind.ddd_url)
         self.afsender = Afsender(ind, Database(ind.data_dir / "butiksdata.db", UDBAKKE_SKEMA))
         self.laas = threading.Lock()
 
@@ -60,6 +61,7 @@ class DddHentning:
             "kassebilag": self.ind.ddd_kassebilag,
             "kassebilag_findes": bool(self.ind.ddd_kassebilag and self.ind.ddd_kassebilag.is_dir()),
             "login_mangler": self.bd.indstilling("login_mangler") == "1",
+            "ddd_url": self.bd.indstilling("ddd_url") or self.ind.ddd_url,
             "login_igen": self.bd.indstilling("login_igen"),
             "sidste_fejl": self.bd.indstilling("sidste_fejl"),
             "sidste_ok": self.bd.indstilling("sidste_ok"),

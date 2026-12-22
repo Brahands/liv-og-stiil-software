@@ -15,7 +15,7 @@ from ..config import Indstillinger
 from ..db import DK
 from ..liv_og_stiil.brugere import kraev_rolle
 from ..web import besked, tjek_csrf, vis
-from .robot import LoginKraevet, RobotFejl
+from .robot import LoginKraevet, RobotFejl, url_kilde
 from .vare_robot import VareResultat, VareRobot
 from .varemodtagelse import STANDARD_MASKINE, STATUS_TEKST, Fejl, Varemodtagelser, kr_tekst, saml_varer
 
@@ -33,7 +33,7 @@ class VaremodtagelseTjeneste:
     def __init__(self, ind: Indstillinger, vm: Varemodtagelser | None = None, robot: VareRobot | None = None):
         self.vm = vm or Varemodtagelser(ind.data_dir)
         self.robot = robot or VareRobot(ind.ddd_chrome_profil, ind.ddd_butik_id, bruger=ind.ddd_bruger, kode=ind.ddd_kode,
-                                        tilladt=not ind.er_test or ind.ddd_i_test)
+                                        tilladt=not ind.er_test or ind.ddd_i_test, url=url_kilde(ind))
         self.arbejder = threading.Lock()
         self.ai_noegle = ind.anthropic_noegle
         self.robot.sidemappe = Path(ind.data_dir) / "ddd-sider"

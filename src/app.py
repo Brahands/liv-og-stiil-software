@@ -20,6 +20,7 @@ from .butiksdata.produktbilleder import Produktbilleder
 from .butiksdata.produkter import Produkter
 from .butiksdata.varesletning import VareSletning
 from .butiksdata.webshop_oprydning import WebshopOprydning
+from .butiksdata.robot import url_kilde
 from .butiksdata.webshop_robot import WebshopRobot
 from .integrationer.sumoshop import SumoShop
 from .rapporter import web as rapporter_web
@@ -120,7 +121,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
                                                 SumoShop(ind.sumoshop_bruger, ind.sumoshop_noegle))
     app.state.webshop_oprydning = WebshopOprydning(ind.data_dir, WebshopRobot(
         ind.ddd_chrome_profil, ind.ddd_butik_id, bruger=ind.ddd_bruger, kode=ind.ddd_kode,
-        tilladt=not ind.er_test or ind.ddd_i_test), app.state.produkter, app.state.produktbilleder.sumo)
+        tilladt=not ind.er_test or ind.ddd_i_test, url=url_kilde(ind)), app.state.produkter, app.state.produktbilleder.sumo)
     app.state.varesletning = VareSletning(ind.data_dir, app.state.webshop_oprydning, app.state.varemodtagelse.vm.varer_paa_vej)
     app.state.natkoersel = Natkoersel(app.state.produkter, app.state.webshop_oprydning, app.state.ddd)
     billeder.registrer(app)

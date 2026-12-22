@@ -65,6 +65,7 @@ class Indstillinger:
     advarsel_mail: str
     ddd_bruger: str
     ddd_kode: str
+    ddd_url: str
     anthropic_noegle: str = ""
     faktura_postkasse: str = ""
     faktura_mappe: str = "Faktura"
@@ -112,6 +113,7 @@ def hent_indstillinger() -> Indstillinger:
         advarsel_mail=e("ADVARSEL_MAIL", ""),
         ddd_bruger=e("DDD_BRUGER", ""),
         ddd_kode=e("DDD_KODE", ""),
+        ddd_url=e("DDD_URL", "https://dddbackoffice.com"),
         anthropic_noegle=e("ANTHROPIC_API_KEY", ""),
         # Test henter aldrig fakturaer fra den rigtige postkasse (den ville flytte mailene til Behandlet for produktionen)
         faktura_postkasse=e("FAKTURA_POSTKASSE", "" if miljoe == "test" else e("MAIL_FRA", "info@livogstiil.dk")),
