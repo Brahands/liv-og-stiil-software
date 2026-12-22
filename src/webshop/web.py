@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from typing import Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
 from .. import omraader
@@ -15,6 +16,7 @@ from ..web import besked, tjek_csrf, vis
 from .varer import STATUS, WebshopVarer
 
 MAKS_VIST = 100
+SIDER = {"nye": "/webshop/nye", "vedligehold": "/webshop/vedligehold"}
 router = APIRouter(prefix="/webshop", dependencies=[Depends(kraev_rolle("ejer")), Depends(tjek_csrf)])
 
 
@@ -63,6 +65,27 @@ def nye(request: Request, lev: str = "", fra: str = "", til: str = "", status: s
                status_tekst=STATUS, log=v.edb_log(), **_faelles(request, lev))
 
 
+@router.get("/vedligehold")
+def vedligehold(request: Request):
+    """Morgenens liste: hvad er nyt, og hvad mangler, før varen er klar i webshoppen."""
+    v, idag = _varer(request), nu().astimezone(DK).date()
+    alle = v.aabne(idag)
+    varer = [x for x in alle if x["sumo"] or x["web"] != "nej"]  # uden flueben i DDD skal varen ikke i webshoppen
+    igaar = (idag - timedelta(days=1)).isoformat()
+    tekster = any(getattr(r, "path", "").startswith("/webshop/tekster/") for r in request.app.routes)
+    return vis(request, "webshop/vedligehold.html", nye=[x for x in varer if x["oprettet"] >= igaar], aeldre=[x for x in varer if x["oprettet"] < igaar],
+               uden_flueben=len(alle) - len(varer), faerdige=v.faerdige(), tekster=tekster, **_faelles(request, ""))
+
+
+@router.post("/vedligehold/{pid}/{handling}")
+def vedligehold_gem(request: Request, pid: int, handling: Literal["faerdig", "tilbage"]):
+    v = _varer(request)
+    if not (v.saet_faerdig(pid) if handling == "faerdig" else v.laeg_tilbage(pid)):
+        raise HTTPException(404, "Varen findes ikke.")
+    besked(request, "Varen er færdig. Du kan lægge den tilbage nederst på siden." if handling == "faerdig" else "Varen er tilbage på listen.")
+    return RedirectResponse("/webshop/vedligehold", 303)
+
+
 @router.post("/laes")
 async def laes(request: Request):
     """Læser varerne i SUMOshop igen med det samme. Ændrer intet derovre."""
@@ -74,4 +97,4 @@ async def laes(request: Request):
         besked(request, "Varerne læses i SUMOshop. Det tager nogle minutter. Opdatér siden bagefter.")
     else:
         besked(request, "Varerne er allerede ved at blive læst.")
-    return RedirectResponse("/webshop/nye" if form.get("side") == "nye" else "/webshop/uden-billeder", 303)
+    return RedirectResponse(SIDER.get(form.get("side"), "/webshop/uden-billeder"), 303)

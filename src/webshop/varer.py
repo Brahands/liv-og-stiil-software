@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 from bisect import bisect_left
+from datetime import date, timedelta
 from statistics import median_low
 
 from ..butiksdata.egne_billeder import EgneBilleder
+from ..butiksdata.produkter import farver as farver_paa
+from ..db import nu_iso
 
 STATUS = {"": "Alle nye", "billede": "Mangler billede i SUMOshop", "skjult": "Skjult i SUMOshop", "mangler": "Findes ikke i SUMOshop"}
 
@@ -35,6 +38,11 @@ class WebshopVarer:
         v["oprettet"], v["anslaaet"] = max(kendt, key=lambda d: d[0]) if kendt else (v["foerst_set"], False)
         # Kun farver, hvis side appen har set efter på. Et egent billede ligger i appen, men er ikke i SUMOshop endnu
         v["uden_billede"] = [f for f in farver if f["tjekket"] and not f["webshop"]]
+        sumo = {}  # SUMOshop-vare -> de farver, den dækker
+        for farve, varianter in farver_paa(v).items():
+            for i in {x["sumo_id"] for x in varianter if x["sumo_id"]}:
+                sumo.setdefault(i, []).append(farve or "varen")
+        v["sumo_varer"] = [(i, ", ".join(f)) for i, f in sumo.items()]
         noter = []
         if v["uden_billede"]:
             noter.append("Mangler billede i SUMOshop: " + ", ".join((f["farve"] or "varen") + (" (klar i appen)" if f["egne"] else "") for f in v["uden_billede"]))
@@ -72,6 +80,29 @@ class WebshopVarer:
                 "AND NOT EXISTS (SELECT 1 FROM variant v JOIN sumo_variant k ON k.edbnr=v.edbnr WHERE v.produkt_id=p.id)", (fra, til))}
         varer = [self._berig(v, datoer) for v in self.produkter.liste(levnr, ider=sorted(pids))]
         return sorted(varer, key=lambda v: (v["oprettet"], max(x["edbnr"] for x in v["variantliste"])), reverse=True)
+
+    def aabne(self, idag: date) -> list[dict]:
+        """Nye varer, som ingen har gjort færdige. De bliver stående, til det sker, også hen over weekender og ferier.
+        Får en færdig vare en ny farve, kommer den på listen igen. Listen begynder 14 dage før første besøg."""
+        with self.db.transaktion() as c:
+            c.execute("INSERT OR IGNORE INTO sumo_status VALUES ('vedligehold_fra', ?)", ((idag - timedelta(days=14)).isoformat(),))
+            fra = c.execute("SELECT vaerdi FROM sumo_status WHERE noegle='vedligehold_fra'").fetchone()[0]
+            faerdige = dict(c.execute("SELECT produkt_id, hoejeste FROM vedligeholdt").fetchall())
+        return [v for v in self.nye(fra, idag.isoformat()) if max(x["edbnr"] for x in v["variantliste"]) > faerdige.get(v["id"], 0)]
+
+    def saet_faerdig(self, pid: int) -> bool:
+        with self.db.transaktion() as c:
+            return c.execute("INSERT INTO vedligeholdt SELECT produkt_id, MAX(edbnr), ? FROM variant WHERE produkt_id=? GROUP BY produkt_id "
+                             "ON CONFLICT(produkt_id) DO UPDATE SET hoejeste=excluded.hoejeste, tid=excluded.tid", (nu_iso(), pid)).rowcount > 0
+
+    def laeg_tilbage(self, pid: int) -> bool:
+        with self.db.transaktion() as c:
+            return c.execute("DELETE FROM vedligeholdt WHERE produkt_id=?", (pid,)).rowcount > 0
+
+    def faerdige(self, antal: int = 30) -> list[dict]:
+        with self.db.forbindelse() as c:
+            return [dict(r) for r in c.execute("SELECT p.id, p.varenr, p.dessin, p.levnr, f.tid FROM vedligeholdt f JOIN produkt p "
+                                               "ON p.id=f.produkt_id ORDER BY f.tid DESC LIMIT ?", (antal,))]
 
     @staticmethod
     def passer(v: dict, status: str) -> bool:

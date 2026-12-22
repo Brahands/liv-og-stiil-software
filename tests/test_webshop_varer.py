@@ -129,3 +129,62 @@ def test_siderne_i_browseren(side, monkeypatch):  # noqa: F811
     s.locator(".billedfelt").first.wait_for()
     s.get_by_role("button", name="Læs varerne nu").click()
     s.get_by_text("Varerne læses i SUMOshop").wait_for()
+
+
+def test_vedligehold_bliver_staaende_til_varen_er_faerdig(w):
+    idag = date(2026, 12, 21)
+    assert navne(w.aabne(idag)) == ["C", "B", "A"]  # D er for gammel
+    a = w.aabne(idag)[2]
+    assert a["sumo_varer"] == [(100, "SORT"), (101, "HVID")]
+    assert w.saet_faerdig(a["id"]) and not w.saet_faerdig(9999)
+    assert navne(w.aabne(idag)) == ["C", "B"] and [f["varenr"] for f in w.faerdige()] == ["A"]
+    assert navne(w.aabne(date(2027, 2, 1))) == ["C", "B"]  # går ikke ud af listen med tiden
+    # En ny farve bringer varen tilbage
+    ny = liste(21)
+    ny.varer[0].varianter.append(ListeVariant(20, "GRØN/S", 1, 2, 1))
+    w.produkter.indlaes(ny)
+    assert "A" in navne(w.aabne(idag))
+    assert w.saet_faerdig(a["id"]) and w.laeg_tilbage(a["id"]) and "A" in navne(w.aabne(idag))
+
+
+@pytest.mark.skipif(not CHROMIUM, reason="kræver Chromium")
+@pytest.mark.parametrize("med_tekster", [False, True])
+def test_vedligehold_i_browseren(side, monkeypatch, med_tekster):  # noqa: F811
+    import os
+
+    from fastapi import Request
+    from fastapi.responses import HTMLResponse
+    s, app, _ = side
+    b = app.state.produktbilleder
+    app.state.produkter.indlaes(liste(23))
+    b.sumo = SumoShop("b", "n", httpx.Client(transport=httpx.MockTransport(Shop())), pause=0)
+    b.hent_varer(), b.hent_billeder()
+    monkeypatch.setattr("src.webshop.web.nu", lambda: datetime(2026, 12, 21, 9, tzinfo=timezone.utc))
+    if med_tekster:
+        @app.get("/webshop/tekster/{i}")
+        def vis_tekst(i: int):
+            return HTMLResponse(f'<form><button name="felt" value="alle">Acceptér {i}</button></form>')
+
+        @app.post("/webshop/tekster/{i}")
+        async def gem_tekst(i: int, request: Request):
+            return HTMLResponse(f"Godkendt {i} {(await request.form())['felt']}")
+    s.goto("/webshop")
+    s.get_by_text("Vedligehold", exact=True).last.click()
+    assert "Der er kommet 1 nyt produkt siden i går. 2 fra tidligere er ikke gjort færdige. 3 mangler billede" in " ".join(s.inner_text("main").split())
+    s.locator(".varelinje summary").first.click()
+    s.locator(".billedfelt").first.wait_for()
+    assert s.get_by_role("link", name="Åbn varekortet i SUMOshop").first.get_attribute("href").endswith("/edit/103")
+    if med_tekster:
+        s.get_by_role("button", name="Acceptér 103").click()
+        s.get_by_text("Godkendt 103 alle").wait_for()
+    else:
+        assert not s.locator("[data-tekster]").count()
+        if skaerm := os.environ.get("SKAERM2"):
+            s.set_viewport_size({"width": 1200, "height": 900})
+            s.screenshot(path=skaerm, full_page=True)
+    s.get_by_role("button", name="Varen er færdig").first.click()
+    s.get_by_text("Der er ikke kommet nye produkter siden i går").wait_for()
+    s.locator("summary", has_text="Færdige varer").click()
+    s.get_by_role("button", name="Læg tilbage").click()
+    s.get_by_text("Varen er tilbage på listen").wait_for()
+    assert s.locator(".varelinje").count() == 3

@@ -85,7 +85,8 @@
   // Rammer man ved siden af feltet, må browseren ikke forlade siden for at vise billedet
   for (const n of ['dragover', 'drop']) window.addEventListener(n, e => e.preventDefault());
 })();</script>{% endmacro %}
-{# Én vare med hele familien. Linjen foldes ud til farver og størrelser. valg=True giver et flueben for hele varen. #}
+{# Én vare med hele familien. Linjen foldes ud til farver og størrelser. valg=True giver et flueben for hele varen.
+   Bruges den med call, kan en side lægge mere ind under billederne. #}
 {% macro varelinje(v, levnavn, web_tekst, valg=False, note="") %}
 <div class="varelinje">
 {% if valg %}<input type="checkbox" name="vare" value="{{ v.id }}" aria-label="Vælg {{ v.varenr }} {{ v.dessin }} med alle farver og størrelser" data-navn="{{ v.varenr }} {{ v.dessin }}" {{ 'data-lager' if v.paa_lager }} {{ 'disabled' if v.ens > 1 or v.web == 'nej' }} {{ 'data-rest' if v.sidst != 'fjernet' and v.web != 'nej' and v.ens == 1 and not v.paa_lager }}>{% endif %}
@@ -104,6 +105,7 @@
 {% for x in v.variantliste %}<tr><td>{{ x.tekst }}</td><td>{{ x.edbnr }}</td><td>{{ x.ean }}{% if not x.laest_ean %} *{% endif %}</td><td class="tal">{{ x.antal }}</td><td class="tal">{{ x.kost_oere|kr2 }}</td><td class="tal">{{ x.salg_oere|kr2 }}</td></tr>{% endfor %}</table></div>
 {% if v.variantliste|selectattr('laest_ean', 'none')|list %}<p class="lille">* Beregnet ud fra EDB-nummeret og ikke læst i DDD endnu. Har varen leverandørens eget EAN, kan nummeret være et andet.</p>{% endif %}
 {% if not valg %}<div data-billeder="{{ v.id }}"></div>{% endif %}
+{% if caller %}{{ caller() }}{% endif %}
 <p><a class="knap sekundaer lille-knap" href="/butiksdata/produkter/{{ v.id }}">Åbn varen</a></p></div>
 </details></div>
 {% endmacro %}
