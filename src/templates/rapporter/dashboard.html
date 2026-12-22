@@ -42,9 +42,9 @@
 
 <div class="dash-kort dash-topliste">
 <div class="dash-top">
-<div><h2>Top {{ antal }} varer i dag</h2><p class="lille">{% if linjer_tid %}Efter {{ 'beløb' if efter == 'beloeb' else 'antal solgt' }}, returer trukket fra · opdateret kl. {{ (linjer_tid|tid)[-5:] }}{% else %}Venter på dagens transaktioner fra DDD{% endif %}</p></div>
+<div><h2>{% if antal %}Top {{ antal }} varer i dag{% else %}Alle solgte varer i dag ({{ top|length }}){% endif %}</h2><p class="lille">{% if linjer_tid %}Efter {{ 'beløb' if efter == 'beloeb' else 'antal solgt' }}, returer trukket fra · opdateret kl. {{ (linjer_tid|tid)[-5:] }}{% else %}Venter på dagens transaktioner fra DDD{% endif %}</p></div>
 <form method="get" class="linje">
-<select name="top" onchange="this.form.submit()"><option value="10" {{ 'selected' if antal == 10 }}>Top 10</option><option value="20" {{ 'selected' if antal == 20 }}>Top 20</option></select>
+<select name="top" onchange="this.form.submit()"><option value="10" {{ 'selected' if antal == 10 }}>Top 10</option><option value="20" {{ 'selected' if antal == 20 }}>Top 20</option><option value="alle" {{ 'selected' if antal == 0 }}>Vis alle varer</option></select>
 <select name="efter" onchange="this.form.submit()"><option value="antal" {{ 'selected' if efter == 'antal' }}>Efter antal</option><option value="beloeb" {{ 'selected' if efter == 'beloeb' }}>Efter beløb</option></select>
 <noscript><button>Vis</button></noscript></form>
 </div>

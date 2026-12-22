@@ -34,10 +34,10 @@ def _billeder(request: Request, top: list[dict]) -> None:
 
 
 @router.get("")
-def dashboard(request: Request, top: int = 10, efter: str = "antal"):
+def dashboard(request: Request, top: str = "10", efter: str = "antal"):
     live = request.app.state.live
     d = i_dag()
-    antal = 20 if top == 20 else 10
+    antal = {"20": 20, "alle": 0}.get(top, 10)  # 0 = alle dagens solgte varer
     efter = "beloeb" if efter == "beloeb" else "antal"
     t = live.trafik(d)
     # Samme ugedag sidste år (52 uger tilbage), hele dagen, fra de daglige finansrapporter
