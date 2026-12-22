@@ -443,47 +443,59 @@ class WebshopRobot(VareRobot):
                      modtag_ean: Callable[[KatalogVare, list], None] | None = None) -> None:
         """Læser fluebenene på varerne og ændrer intet. Med fejl() fortsætter den efter en vare, der ikke kan læses (men stopper efter fem i træk).
         Med modtag_ean() læses EAN-numrene også."""
-        def arbejde(_robot, page):
-            self._aabn_katalog(page)
-            i_traek = 0
-            for v in varer:
+        def laes(page, v):
+            f = self._laes(page, v)
+            return f, self._laes_ean(page, v) if modtag_ean and f.varianter else None
+
+        def gem(v, r):
+            modtag(v, r[0])
+            if r[1] is not None:
+                modtag_ean(v, r[1])
+
+        self.session([lambda _robot, page: self._en_for_en(page, varer, laes, gem, fejl, self._aabn_katalog)], lambda: True, 0)
+
+    def _en_for_en(self, page, varer: list[KatalogVare], laes, gem, fejl, forfra) -> None:
+        """Læser varerne enkeltvis og stopper efter fem fejl i træk. forfra() gør siden klar igen efter en fejl.
+        DDD logger af efter et kvarter uden aktivitet. Er det sket, logger robotten ind igen og tager samme vare om."""
+        forfra(page)
+        i_traek = logins = 0
+        for v in varer:
+            while True:
                 try:
-                    f = self._laes(page, v)
-                    ean = self._laes_ean(page, v) if modtag_ean and f.varianter else None
+                    r = laes(page, v)
                 except (RobotFejl, PlaywrightFejl) as e:
+                    if logins < 3 and self._er_logget_af(page):
+                        logins += 1
+                        log.warning("DDD har logget robotten af. Den logger ind igen og fortsætter ved %s", v.navn)
+                        self._aabn_portal(page)
+                        forfra(page)
+                        continue
                     if fejl is None:
                         raise
                     fejl(v, _kort(e))
                     i_traek += 1
                     if i_traek >= 5:
                         raise
-                    self._aabn_katalog(page)
-                    continue
+                    forfra(page)
+                    break
                 i_traek = 0
-                modtag(v, f)
-                if ean is not None:
-                    modtag_ean(v, ean)
+                gem(v, r)
+                break
 
-        self.session([arbejde], lambda: True, 0)
+    def _er_logget_af(self, page) -> bool:
+        try:
+            if any("LOGON" in f.url.upper() or f.query_selector('input[name="PASSW"]') for f in page.frames):
+                return True
+            menu = self._ramme(page, "Menubar", "a", sekunder=5)
+            return menu is None or not self._er_logget_ind(menu)
+        except PlaywrightFejl:  # rammen skiftes ud lige nu
+            return False
 
     def slaa_op(self, varer: list[KatalogVare], modtag: Callable[[KatalogVare, Bevaegelser], None],
                 fejl: Callable[[KatalogVare, str], None]) -> None:
         """Læser lager og datoer for køb og salg. Ændrer intet. Stopper efter fem fejl i træk."""
-        def arbejde(_robot, page):
-            i_traek = 0
-            for v in varer:
-                try:
-                    b = self._slaa_op(page, v)
-                except (RobotFejl, PlaywrightFejl) as e:
-                    i_traek += 1
-                    fejl(v, _kort(e))
-                    if i_traek >= 5:
-                        raise
-                    continue
-                i_traek = 0
-                modtag(v, b)
-
-        self.session([arbejde], lambda: True, 0)
+        self.session([lambda _robot, page: self._en_for_en(page, varer, self._slaa_op, modtag, fejl, lambda _page: None)],
+                     lambda: True, 0)
 
     def saet_flueben(self, opgaver: list[tuple[KatalogVare, Flueben | None, Flueben]],
                      foer: Callable[[KatalogVare], None], efter: Callable[[KatalogVare], None]) -> None:

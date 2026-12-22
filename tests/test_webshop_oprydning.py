@@ -443,3 +443,35 @@ def test_robot_laeser_varer_uden_stoerrelse(ddd):
     assert f.varianter == [["BEIGE/BROWN", "", True], ["SLATE BLUE", "", False]] and f.status == "delvis"
     assert [t for t, _ in next(iter(ean.values()))] == ["BEIGE/BROWN", "SLATE BLUE"]
     assert not sider.slettet
+
+
+def test_robot_logger_ind_igen_og_fortsaetter(ddd, monkeypatch):
+    """DDD logger af efter et kvarter uden aktivitet. Robotten logger selv ind og tager samme vare om."""
+    sider, robot = ddd
+    robot.bruger, robot.kode = "Robot", "prøve"
+    tilstand, rigtig, logins = {"inde": False}, sider.side, []
+
+    def side(sti, q):
+        if sti == "/login":
+            tilstand["inde"] = True
+            logins.append(1)
+            return rigtig("/menu", {})
+        if not tilstand["inde"] and sti != "/":
+            return ("<a href=#>DDD</a><form action=/login><select name=USER><option>Robot</select><input name=PASSW>"
+                    "<input type=submit id=submitbutton></form>") if sti == "/menu" else "Du er logget af"
+        return rigtig(sti, q)
+    monkeypatch.setattr(sider, "side", side)
+    varer = [KatalogVare(4, 219, "2047", "2047 støvle"), KatalogVare(4, 7, "0101", "effekt sko creme/jul")]
+    ud, fejl = {}, []
+
+    def modtag(v, f):
+        ud[v] = f
+        if len(ud) == 1:
+            tilstand["inde"] = False  # kvarteret er gået
+            for fr in robot._side.frames:
+                if fr.name == "Menubar":
+                    fr.goto(fr.url.split("/login")[0].rstrip("/") + "/menu")
+    aabn = robot._aabn_portal
+    monkeypatch.setattr(robot, "_aabn_portal", lambda page: (setattr(robot, "_side", page), aabn(page)))
+    robot.laes_flueben(varer, modtag, lambda v, b: fejl.append(b))
+    assert list(ud) == varer and not fejl and len(logins) == 2
