@@ -1,0 +1,61 @@
+{% extends "base.html" %}{% block titel %}Billeder fra DK Company · Produkter{% endblock %}
+{% block indhold %}
+<div class="kort"><h1>Billeder fra DK Company</h1>
+<p>{{ mangler|length }} {{ 'vare' if mangler|length == 1 else 'varer' }} på lager mangler billede på mindst én farve.</p>
+{% if links %}<ol class="trin"><li>Tryk på en af knapperne. Billedbanken åbner med de varer i en ny fane. Den kræver, at I er logget ind.</li>
+<li>Tryk <b>Vælg</b> øverst til højre og <b>Download</b> nederst. Er der flere sider, så vælg flere billeder pr. side først.</li>
+<li>Træk ZIP-filen fra Overførsler ind i feltet herunder.</li>
+<li>Klik på det rigtige billede til hver farve, og tryk Gem.</li></ol>
+<div class="knaprække">{% for l in links %}<a class="knap sekundaer" href="{{ l.adresse }}" target="_blank" rel="noopener noreferrer" title="{% for m in l.varer %}{{ m.varenr }} {{ m.dessin }}{{ ', ' if not loop.last }}{% endfor %}">Åbn {{ loop.index }}. del ({{ l.varer|length }} {{ 'vare' if l.varer|length == 1 else 'varer' }})</a>{% endfor %}</div>{% endif %}
+{% if mangler %}<div class="billedfelt zipfelt" id="zip" tabindex="0" role="button"><b>Træk ZIP-filen hertil</b><span>eller klik for at vælge</span><span class="lille" id="zipstatus" aria-live="polite"></span></div>
+<input type="file" id="zipfil" accept=".zip,application/zip" hidden>{% endif %}
+<p><a class="knap sekundaer" href="/butiksdata/produkter">Tilbage til Produkter</a></p></div>
+{% if forslag %}<form method="post" action="/butiksdata/produkter/billedbank/gem" id="valgform"><input type="hidden" name="csrf" value="{{ csrf }}">
+{% for f in forslag %}<div class="kort"><h2>{{ f.dessin or f.varenr }}</h2><p class="lille">{{ f.levnavn }} · {{ f.varenr }}</p>
+{% for v in f.valg %}<fieldset class="farvevalg"><legend>Hvilket billede er <b>{{ v.farve or 'varen' }}</b>?{% if v.foreslaaet %} <span class="lille">Appen har foreslået et ud fra farvekoden. Se efter, om det passer.</span>{% endif %}</legend>
+<div class="billedrk">{% for k in f.koder %}<div class="valgbillede"><label><input type="radio" name="valg_{{ f.id }}_{{ v.farve }}" value="{{ k.kode }}" {{ 'checked' if k.kode == v.foreslaaet }}><img src="/butiksdata/produkter/billedbank/{{ f.id }}/{{ k.kode }}" alt="Farvekode {{ k.kode }}" loading="lazy"></label>
+<a class="lille" href="{{ k.adresse }}" target="_blank" rel="noopener noreferrer">Se farvenavnet</a></div>{% endfor %}
+<div class="valgbillede"><label><input type="radio" name="valg_{{ f.id }}_{{ v.farve }}" value="" {{ 'checked' if not v.foreslaaet }}><span class="ingen">Ingen af dem</span></label></div></div></fieldset>{% endfor %}
+<p><button type="submit" class="sekundaer lille-knap" formaction="/butiksdata/produkter/billedbank/{{ f.id }}/ryd">Fjern forslagene til varen</button></p></div>{% endfor %}
+<div class="kort gemlinje"><button id="gemvalg">Gem de valgte billeder</button> <span id="antalvalgt" class="lille" aria-live="polite"></span></div></form>{% endif %}
+<script>(() => {
+  const felt = document.getElementById('zip'), fil = document.getElementById('zipfil'), status = document.getElementById('zipstatus');
+  const STYKKE = 8 * 1024 * 1024;
+  const send = async f => {
+    if (!f || felt.classList.contains('arbejder')) return;
+    if (!/\.zip$/i.test(f.name)) { status.textContent = 'Det er ikke en ZIP-fil. Vælg den fil, du hentede i billedbanken.'; return; }
+    felt.classList.add('arbejder');
+    const id = [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join('');
+    try {
+      for (let start = 0; start < f.size || !start; start += STYKKE) {
+        const sidste = start + STYKKE >= f.size;
+        status.textContent = sidste ? 'Læser billederne ...' : `Sender ${Math.round(100 * start / f.size)} % ...`;
+        const d = new FormData();
+        d.append('csrf', {{ csrf|tojson }}); d.append('id', id); d.append('start', start); d.append('sidste', sidste ? '1' : '0');
+        d.append('stykke', f.slice(start, start + STYKKE), 'stykke');
+        const r = await fetch('/butiksdata/produkter/billedbank/upload', {method: 'POST', body: d});
+        if (!r.ok || r.redirected) throw 0;
+        const svar = await r.json();
+        if (!svar.ok) { status.textContent = svar.fejl; felt.classList.remove('arbejder'); return; }
+      }
+      location.reload();
+    } catch { status.textContent = 'Overførslen lykkedes ikke. Opdatér siden, og prøv igen.'; felt.classList.remove('arbejder'); }
+  };
+  if (felt) {
+    felt.addEventListener('click', () => fil.click());
+    felt.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fil.click(); } });
+    fil.addEventListener('change', () => { send(fil.files[0]); fil.value = ''; });
+    felt.addEventListener('dragover', () => felt.classList.add('over'));
+    felt.addEventListener('dragleave', () => felt.classList.remove('over'));
+    felt.addEventListener('drop', e => { felt.classList.remove('over'); send(e.dataTransfer.files[0]); });
+  }
+  for (const n of ['dragover', 'drop']) window.addEventListener(n, e => e.preventDefault());
+  const form = document.getElementById('valgform');
+  if (form) {
+    const tael = () => { const n = [...form.querySelectorAll('input[type=radio]:checked')].filter(x => x.value).length;
+      document.getElementById('antalvalgt').textContent = n == 1 ? '1 farve valgt' : `${n} farver valgt`; document.getElementById('gemvalg').disabled = !n; };
+    form.addEventListener('change', tael); tael();
+    form.addEventListener('submit', () => setTimeout(() => form.querySelectorAll('button').forEach(b => b.disabled = true)));
+  }
+})();</script>
+{% endblock %}
