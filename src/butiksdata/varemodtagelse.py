@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS linje (
 CREATE TABLE IF NOT EXISTS indstilling (noegle TEXT PRIMARY KEY, vaerdi TEXT NOT NULL);
 """
 
-STANDARD_MASKINE = "Back office Kontor"  # Brian 21-12-2026: kladden ajourføres der som udgangspunkt
+STANDARD_MASKINE = "Claude"  # Brian 22-12-2026: DDD's mask3 ("Back office Kontor") hedder nu "Claude"
+GAMLE_MASKINENAVNE = ("back office kontor",)  # gemte modtagelser og indstillinger flyttes til det nye navn
 
 STATUS_TEKST = {"kladde": "Kladde", "koerer": "Robotten arbejder", "i_ddd": "Ligger i DDD's kladde", "fejl": "Fejl"}
 
@@ -190,6 +191,11 @@ class Varemodtagelser:
                 c.execute("ALTER TABLE sortiment ADD COLUMN stoerrelser TEXT NOT NULL DEFAULT ''")
             if "opret" not in [r["name"] for r in c.execute("PRAGMA table_info(linje)")]:
                 c.execute("ALTER TABLE linje ADD COLUMN opret INTEGER NOT NULL DEFAULT 1")
+            for gl in GAMLE_MASKINENAVNE:
+                c.execute("UPDATE modtagelse SET maskine=? WHERE lower(trim(maskine))=? AND status IN ('kladde','fejl')",
+                          (STANDARD_MASKINE, gl))
+                c.execute("UPDATE indstilling SET vaerdi=? WHERE noegle='standard_maskine' AND lower(trim(vaerdi))=?",
+                          (STANDARD_MASKINE, gl))
 
     def varer_paa_vej(self) -> set[tuple[int, str]]:
         """(levnr, lev. varenr. med små bogstaver) på det seneste halve års varemodtagelser. De må ikke slettes i DDD."""
@@ -290,13 +296,24 @@ class Varemodtagelser:
             raise Fejl("Vælg en leverandør.")
         if not fakturanr:
             raise Fejl("Skriv faktura- eller følgeseddelnummeret.")
+        maskine = self._tjek_maskine(maskine)
         with self.db.forbindelse() as c:
             return c.execute("INSERT INTO modtagelse (levnr, fakturanr, dato, maskine, oprettet, oprettet_af) "
                              "VALUES (?,?,?,?,?,?)", (levnr, fakturanr[:30], dato, (maskine or STANDARD_MASKINE).strip(),
                                                       nu_iso(), af)).lastrowid
 
+    def _tjek_maskine(self, maskine: str) -> str:
+        """Kladden skal ajourføres på en maskine, DDD kender (navnet ændres i DDD, fx mask3 -> 'Claude')."""
+        maskine = (maskine or "").strip()
+        navne = [m["navn"] for m in self.maskiner()]
+        if navne and maskine not in navne:
+            raise Fejl("Vælg den maskine, kladden skal ajourføres på." if not maskine else
+                       f"Maskinen '{maskine}' findes ikke længere i DDD. Vælg en anden.")
+        return maskine or STANDARD_MASKINE
+
     def saet_leverance(self, mid: int, levnr: int, fakturanr: str, dato: str, maskine: str) -> None:
         self._kan_rettes(mid)
+        maskine = self._tjek_maskine(maskine)
         fakturanr = (fakturanr or "").strip()
         if not self.leverandoer(levnr):
             raise Fejl("Vælg en leverandør.")
@@ -318,6 +335,7 @@ class Varemodtagelser:
 
     def saet_maskine(self, mid: int, maskine: str) -> None:
         self._kan_rettes(mid)
+        maskine = self._tjek_maskine(maskine)
         with self.db.forbindelse() as c:
             c.execute("UPDATE modtagelse SET maskine=? WHERE id=?", (maskine.strip(), mid))
 

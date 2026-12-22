@@ -8,7 +8,7 @@
 <div><label>Leverandør</label><select name="levnr" class="soeg"><option value="">Søg leverandør ...</option>{% for l in leverandoerer %}<option value="{{ l.nr }}">{{ l.navn }}</option>{% endfor %}</select></div>
 <div><label>Følgeseddel- / fakturanr.</label><input name="fakturanr" required maxlength="30"></div>
 <div><label>Levering</label><input type="date" name="dato" value="{{ i_dag }}" required></div>
-<div><label>Ajourføres på maskine</label><select name="maskine">{% for mk in maskiner %}<option {{ 'selected' if mk.navn == standard_maskine }}>{{ mk.navn }}</option>{% else %}<option>{{ standard_maskine }}</option>{% endfor %}</select></div>
+<div><label>Ajourføres på maskine</label><select name="maskine">{% if maskiner and standard_maskine not in maskiner|map(attribute='navn')|list %}<option value="" selected>Vælg maskine ...</option>{% endif %}{% for mk in maskiner %}<option {{ 'selected' if mk.navn == standard_maskine }}>{{ mk.navn }}</option>{% else %}<option>{{ standard_maskine }}</option>{% endfor %}</select></div>
 <div><button style="height:2.9rem">Start varemodtagelse</button></div>
 </div>
 <p class="lille">Bagefter søger du varerne frem og tæller dem ind. Nye varer oprettes i DDD i samme flow, når du sender kladden. Du ajourfører selv kladden i DDD.</p></form>

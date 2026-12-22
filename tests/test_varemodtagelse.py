@@ -54,7 +54,7 @@ def test_kladde_og_forslag(ind):
     with pytest.raises(Fejl):
         vm.ny(67, " ", "2026-12-21", "Brian")
     mid = vm.ny(67, "F123", "2026-12-21", "Brian")
-    assert vm.hent(mid)["maskine"] == "Back office Kontor"
+    assert vm.hent(mid)["maskine"] == "Claude"
     n = vm.tilfoej_linjer(mid, levvarenr="20814918", dessin="jiya bluse", farver=["BLACK", "LIME"],
                           stoerrelser=["S", "M"], antal={("BLACK", "S"): 2, ("BLACK", "M"): 0, ("LIME", "M"): 1},
                           kost="71,50", salg="200", varegruppe=212, sortiment=4)
@@ -76,7 +76,7 @@ class FalskRobot:
 
     def hent_stamdata(self):
         return {"leverandoerer": [(67, "b.young")], "varegrupper": [(212, "Bluse")],
-                "sortimenter": [(4, "us str. XS-XXL")], "maskiner": [(200, "Back office Kontor"), (202, "Back office Brian")]}
+                "sortimenter": [(4, "us str. XS-XXL")], "maskiner": [(200, "Claude"), (202, "Back office Brian")]}
 
     def modtag(self, levnr, fakturanr, dato, varer, maskine, fremdrift):
         self.modtaget = (levnr, fakturanr, dato, maskine, [v.stk for v in varer])
@@ -289,7 +289,7 @@ def test_find_produkt_og_opret(ind):
         assert "er ikke markeret" not in r.text
         assert {v.levvarenr: v for v in saml_varer(t.vm.hent(mid)["linjer"])}["999"].opret is True
         r = c.post(f"/butiksdata/varemodtagelse/{mid}/leverance", data={"csrf": csrf(r.text), "levnr": "67",
-                                                                        "fakturanr": "F21", "dato": "2026-12-23", "maskine": "Back office Kontor"})
+                                                                        "fakturanr": "F21", "dato": "2026-12-23", "maskine": "Claude"})
         assert t.vm.hent(mid)["fakturanr"] == "F21"
         r = c.get("/butiksdata/varemodtagelse/excel")
         assert "Excel-import" in r.text
@@ -336,7 +336,7 @@ def test_pdf_upload_i_indbakken(ind, monkeypatch):
         r = c.get(f"/butiksdata/varemodtagelse/indbakke?valgt={fid}")
         assert "Findes i DDD" in r.text and "Ny vare" in r.text and "1 af 2 varer findes ikke" in r.text
         felter = {"csrf": csrf(r.text), "levnr": "67", "fakturanr": "F30", "dato": "2026-12-20", "fragt": "0",
-                  "maskine": "Back office Kontor", "antal_varer": "2",
+                  "maskine": "Claude", "antal_varer": "2",
                   "v0_levvarenr": "20814918", "v0_dessin": "byneram pullover", "v0_kost": "140", "v0_salg": "349,95",
                   "v0_varegruppe": "212", "v0_sortiment": "4", "v0_str": "S|M", "v0_nf": "1", "v0_f0": "BLACK", "v0_a0_0": "2",
                   "v1_levvarenr": "777", "v1_dessin": "ny kjole", "v1_kost": "100", "v1_salg": "299", "v1_varegruppe": "212",
@@ -347,3 +347,17 @@ def test_pdf_upload_i_indbakken(ind, monkeypatch):
         mid = t.indbakke.hent(fid)["modtagelse_id"]
         varer = {v.levvarenr: v for v in saml_varer(t.vm.hent(mid)["linjer"])}
         assert varer["777"].opret is True and varer["20814918"].opret is False
+
+
+def test_maskine_omdoebt(ind):
+    """mask3 hed 'Back office Kontor' og hedder nu 'Claude': gamle kladder flyttes, og ukendte navne afvises."""
+    vm = Varemodtagelser(ind.data_dir)
+    vm.gem_leverandoerer([(67, "b.young")])
+    mid = vm.ny(67, "F1", "2026-12-22", "test", "Back office Kontor")
+    vm.gem_indstilling("standard_maskine", "Back Office Kontor")
+    vm = Varemodtagelser(ind.data_dir)
+    assert vm.hent(mid)["maskine"] == "Claude" and vm.indstilling("standard_maskine") == "Claude"
+    vm.gem_liste("maskine", [(3, "Claude"), (6, "hjemmekontor Brian")])
+    with pytest.raises(Fejl, match="findes ikke længere"):
+        vm.ny(67, "F2", "2026-12-22", "test", "Back office Kontor")
+    assert vm.hent(vm.ny(67, "F3", "2026-12-22", "test"))["maskine"] == "Claude"

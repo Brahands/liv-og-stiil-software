@@ -9,7 +9,7 @@
 <div><label>Leverandør</label><select name="levnr" class="soeg"><option value="">Søg leverandør ...</option>{% for l in leverandoerer %}<option value="{{ l.nr }}" {{ 'selected' if l.nr == m.levnr }}>{{ l.navn }}</option>{% endfor %}{% if m.levnr not in leverandoerer|map(attribute='nr')|list %}<option value="{{ m.levnr }}" selected>{{ m.levnavn or m.levnr }}</option>{% endif %}</select></div>
 <div><label>Følgeseddel- / fakturanr.</label><input name="fakturanr" value="{{ m.fakturanr }}" maxlength="30"></div>
 <div><label>Levering</label><input type="date" name="dato" value="{{ m.dato }}"></div>
-<div><label>Ajourføres på maskine</label><select name="maskine">{% for mk in maskiner %}<option {{ 'selected' if mk.navn == m.maskine }}>{{ mk.navn }}</option>{% else %}<option>{{ m.maskine }}</option>{% endfor %}</select></div>
+<div><label>Ajourføres på maskine</label><select name="maskine">{% if maskiner and m.maskine not in maskiner|map(attribute='navn')|list %}<option value="" selected>Vælg maskine ...</option>{% endif %}{% for mk in maskiner %}<option {{ 'selected' if mk.navn == m.maskine }}>{{ mk.navn }}</option>{% else %}<option>{{ m.maskine }}</option>{% endfor %}</select></div>
 <div>{% if kan_rettes %}<button class="sekundaer" style="height:2.9rem">Gem</button>{% endif %}</div>
 </div></fieldset>
 {% if faktura.status %}<p class="besked {{ 'fejl' if faktura.fejl else '' }}" style="margin-top:1rem">{{ faktura.fil }}: {{ faktura.status }}</p>

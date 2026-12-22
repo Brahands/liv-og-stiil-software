@@ -53,7 +53,7 @@
 <div><label>Fakturanr.</label><input name="fakturanr" value="{{ fk.fakturanr }}" maxlength="30"></div>
 <div><label>Fakturadato</label><input type="date" name="dato" value="{{ fk.dato }}"></div>
 <div><label title="Fragt ekskl. moms">Fragt (ekskl. moms)</label><input name="fragt" inputmode="decimal" value="{{ '%.2f'|format(data.fragt or 0)|replace('.', ',') }}"></div>
-<div><label title="Ajourføres på maskine">Maskine</label><select name="maskine">{% for mk in maskiner %}<option {{ 'selected' if mk.navn == standard_maskine }}>{{ mk.navn }}</option>{% else %}<option>{{ standard_maskine }}</option>{% endfor %}</select></div>
+<div><label title="Ajourføres på maskine">Maskine</label><select name="maskine">{% if maskiner and standard_maskine not in maskiner|map(attribute='navn')|list %}<option value="" selected>Vælg maskine ...</option>{% endif %}{% for mk in maskiner %}<option {{ 'selected' if mk.navn == standard_maskine }}>{{ mk.navn }}</option>{% else %}<option>{{ standard_maskine }}</option>{% endfor %}</select></div>
 </div>
 <input type="hidden" name="antal_varer" value="{{ data.varer|length }}">
 {% set nye = data.varer|rejectattr('findes')|list %}
