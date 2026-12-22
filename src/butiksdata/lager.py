@@ -375,7 +375,7 @@ class Butiksdata:
                                  (f"%{dag}%", iso(t), iso(t + timedelta(minutes=16)))).fetchone() is not None
         return False
 
-    def ryd_saclient(self) -> int:
+    def ryd_saclient(self, stille: bool = False) -> int:
         """Sletter rapporter fra SaClient\\download og deres styrefil i SaClient\\script, når appen har læst dem
         ind og gemt, og robotten selv har bestilt dem. Ellers står de som ulæste udskrifter, når Brian logger
         ind i DDD. Rapporter, Brian selv har bestilt, bliver liggende. Filnavnet (fx P752139) er referencen:
@@ -402,7 +402,7 @@ class Butiksdata:
                 continue
             self._glem_ryd(k["navn"])
             slettet += 1
-        if slettet:
+        if slettet and not stille:
             self.log("saclient", "ok", f"{slettet} rapport(er), robotten har bestilt og læst ind, er slettet fra SaClient.")
         return slettet
 

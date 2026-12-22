@@ -15,6 +15,7 @@ from .db import Database
 from .butiksdata import web as butiksdata_web
 from .butiksdata.tjeneste import DddHentning
 from .butiksdata import produkter_web, varemodtagelse_web, varesletning_web, webshop_web
+from .butiksdata.livesalg import Livesalg
 from .butiksdata.natkoersel import Natkoersel
 from .butiksdata.billedbank import Billedbank
 from .butiksdata.egne_billeder import EgneBilleder
@@ -99,6 +100,16 @@ async def natkoersel(app: FastAPI):
             log.exception("Natkørslen fejlede")
 
 
+async def livesalg(app: FastAPI):
+    """Hvert minut: er det tid til at hente dagens tal i DDD til dashboardet?"""
+    while True:
+        await asyncio.sleep(60)
+        try:
+            await asyncio.to_thread(app.state.livesalg.tik)
+        except Exception:  # noqa: BLE001
+            log.exception("Dagens tal fejlede")
+
+
 def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     ind = ind or hent_indstillinger()
 
@@ -106,7 +117,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     async def livsforloeb(app: FastAPI):
         opgaver = [asyncio.create_task(daglig_oprydning(app)), asyncio.create_task(ddd_hentning(app)),
                    asyncio.create_task(faktura_indbakke(app)), asyncio.create_task(produktbilleder(app)),
-                   asyncio.create_task(natkoersel(app))]
+                   asyncio.create_task(natkoersel(app)), asyncio.create_task(livesalg(app))]
         yield
         for o in opgaver:
             o.cancel()
@@ -138,6 +149,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.state.varemodtagelse.webshop = app.state.webshop_oprydning.robot
     app.state.varesletning = VareSletning(ind.data_dir, app.state.webshop_oprydning, app.state.varemodtagelse.vm.varer_paa_vej)
     app.state.natkoersel = Natkoersel(app.state.produkter, app.state.webshop_oprydning, app.state.ddd)
+    app.state.livesalg = Livesalg(app.state.ddd, app.state.produkter, lambda: getattr(app.state, "live", None))
     billeder.registrer(app)
 
     app.add_middleware(SessionMiddleware, secret_key=ind.secret_key, session_cookie="ls_session",

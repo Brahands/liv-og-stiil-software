@@ -405,6 +405,26 @@ class Produkter:
                                   "JOIN sumo_vare s ON s.id=k.sumo_id WHERE s.billede=1 GROUP BY v.produkt_id").fetchall()) | {
                 p: f"e{b[0]['id']}" for p, b in self._egne(c).items()}
 
+    def billed_urler(self, edbnumre) -> dict[int, str]:
+        """edbnr -> adressen på et billede: farvens eget, ellers farvens i SUMOshop, ellers et af varens andre.
+        Numre uden billede er ikke med. Adresserne kræver ejerens login."""
+        numre = json.dumps([int(n) for n in edbnumre if n])
+        with self.db.forbindelse() as c:
+            egne = dict(c.execute("SELECT k.edbnr, 'e' || b.id FROM eget_billede b JOIN eget_billede_variant k ON k.billede_id=b.id WHERE "
+                                  "b.fjernet IS NULL AND k.edbnr IN (SELECT value FROM json_each(?)) ORDER BY b.orden DESC, b.id DESC", (numre,)).fetchall())
+            sumo = dict(c.execute("SELECT k.edbnr, s.id FROM sumo_variant k JOIN sumo_vare s ON s.id=k.sumo_id WHERE s.billede=1 "
+                                  "AND k.edbnr IN (SELECT value FROM json_each(?))", (numre,)).fetchall())
+            varer = dict(c.execute("SELECT edbnr, produkt_id FROM variant WHERE edbnr IN (SELECT value FROM json_each(?))", (numre,)).fetchall())
+        andre = self.foerste_billeder() if varer.keys() - egne.keys() - sumo.keys() else {}
+        ud = {n: andre[p] for n, p in varer.items() if p in andre} | sumo | egne
+        return {n: f"/butiksdata/produkter/billede/{b}" for n, b in ud.items()}
+
+    def varianter_hos(self, levnumre) -> list[dict]:
+        with self.db.forbindelse() as c:
+            return [dict(r) for r in c.execute(
+                "SELECT v.edbnr, v.produkt_id, v.tekst, v.salg_oere, p.levnr, p.vgr, p.varenr, p.dessin, p.webshop FROM variant v "
+                "JOIN produkt p ON p.id=v.produkt_id WHERE p.levnr IN (SELECT value FROM json_each(?))", (json.dumps(list(levnumre)),))]
+
     def leverandoerer(self) -> list[dict]:
         with self.db.forbindelse() as c:
             return [dict(r) for r in c.execute(

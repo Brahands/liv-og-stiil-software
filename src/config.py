@@ -74,6 +74,7 @@ class Indstillinger:
     economic_app_token: str = ""
     economic_aftale_token: str = ""
     miljoe: str = "produktion"   # "test" eller "produktion" (MILJOE i .env)
+    ddd_live_url: str = "https://se.dddbackoffice.com"  # robottens anden DDD-maskine, kun til dagens tal (livesalg.py)
     ddd_i_test: bool = False     # DDD_I_TEST=1: robotten må arbejde i DDD fra testmiljøet
     sumoshop_skriv_i_test: bool = False  # SUMOSHOP_SKRIV_I_TEST=1: testmiljøet må ændre tekster i SUMOshop
 
@@ -124,6 +125,7 @@ def hent_indstillinger() -> Indstillinger:
         economic_app_token=e("ECONOMIC_APP_SECRET_TOKEN", ""),
         economic_aftale_token=e("ECONOMIC_AGREEMENT_GRANT_TOKEN", ""),
         miljoe=miljoe,
+        ddd_live_url=e("DDD_LIVE_URL", "https://se.dddbackoffice.com"),
         ddd_i_test=e("DDD_I_TEST", "0") == "1",
         sumoshop_skriv_i_test=e("SUMOSHOP_SKRIV_I_TEST", "0") == "1",
     )

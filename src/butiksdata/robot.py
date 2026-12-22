@@ -15,6 +15,7 @@ Kør fra kommandolinjen:
 from __future__ import annotations
 
 import logging
+import re
 import sys
 import threading
 import time
@@ -25,7 +26,7 @@ from typing import Callable
 log = logging.getLogger(__name__)
 
 STANDARD_URL = "https://dddbackoffice.com"
-GENVEJE = {"no5": "https://no5.dddbackoffice.com", "dk": "https://dk.dddbackoffice.com", "standard": STANDARD_URL}
+GENVEJE = {"no5": "https://no5.dddbackoffice.com", "se": "https://se.dddbackoffice.com", "dk": "https://dk.dddbackoffice.com", "standard": STANDARD_URL}
 PORTAL = STANDARD_URL + "/main_home.htm"
 LOGIN = STANDARD_URL + "/"  # main_home.htm er blank, hvis man ikke er logget ind
 
@@ -70,10 +71,12 @@ class LoginAfvist(LoginKraevet):
 
 class DddRobot:
     def __init__(self, profil: Path, butik_id: str = "125001", synlig: bool = False,
-                 bruger: str = "", kode: str = "", tilladt: bool = True, url=STANDARD_URL):
+                 bruger: str = "", kode: str = "", tilladt: bool = True, url=STANDARD_URL,
+                 laas: threading.Lock | None = None):
         self.profil = profil
         self._url = url         # DDD-adressen, eller en funktion, der giver den (så den kan skiftes, mens appen kører)
         self.tilladt = tilladt  # False i testmiljøet: DDD har ingen test, og DDD-brugeren låses ved to samtidige logins
+        self.laas = laas or PROFIL_LAAS  # robotten til dagens tal har sin egen profil og dermed sin egen lås
         self.butik_id = butik_id
         self.synlig = synlig
         self.bruger = bruger    # DDD-bruger til brugerlogin (DDD_BRUGER i .env)
@@ -198,7 +201,7 @@ class DddRobot:
                 pass
         return None
 
-    def _vaelg_menu(self, page, tekst: str, gruppe: str = "Udskrifter") -> None:
+    def _vaelg_menu(self, page, tekst: str, gruppe: str = "Udskrifter", praecis: bool = False) -> None:
         """Klikker et menupunkt med rigtige museklik. (Et klik via JavaScript fik DDD til at kræve
         nyt master-login.) DDD's menu kan være klappet sammen: så åbnes menupanelet og gruppen først."""
         # Menu-rammen genindlæses efter login; vent op til 20 sekunder på, at menupunktet er der
@@ -208,7 +211,7 @@ class DddRobot:
             menu = self._ramme(page, "Menubar", "a", sekunder=5)
             if menu is not None:
                 try:
-                    links = menu.locator("a", has_text=tekst)
+                    links = menu.locator("a", has_text=re.compile(rf"^\s*{re.escape(tekst)}\s*$") if praecis else tekst)
                     if links.count() > 0:
                         break
                 except Exception:  # noqa: BLE001  rammen blev skiftet ud undervejs
@@ -288,7 +291,7 @@ class DddRobot:
         eller tiden er gået. Siden skal være åben, for at SaClient kan levere de færdige rapporter."""
         from playwright.sync_api import sync_playwright
 
-        with PROFIL_LAAS, sync_playwright() as p:
+        with self.laas, sync_playwright() as p:
             self.logget_ind = False
             ctx = self._browser(p)
             try:
@@ -342,6 +345,41 @@ class DddRobot:
         page.wait_for_timeout(2000)
         log.info("DDD: vareliste bestilt")
 
+    def laes_trafikanalyse(self, page, d: date) -> list[list[str]]:
+        """Opslag -> Trafikanalyse for én dag. Hver række er [rækkens id, celle, celle, ...], overskriften først."""
+        self._vaelg_menu(page, "Trafikanalyse", "Opslag")
+        form = self._ramme(page, "UPPER", 'input[name="DATEFROM"]')
+        if form is None:
+            raise RobotFejl("Trafikanalysens formular kom ikke frem. Har DDD ændret siden?")
+        dato = d.strftime("%d/%m/%Y")
+        if form.input_value('input[name="DATEFROM"]') != dato:
+            form.fill('input[name="DATEFROM"]', dato)
+        form.click("#submitbutton")
+        svar = self._ramme(page, "UPPER", "table#tableData tr[id^=KEYFIGURE]", sekunder=30)
+        if svar is None:
+            raise RobotFejl("Trafikanalysen kom ikke frem inden for 30 sekunder.")
+        svar.wait_for_load_state()
+        return svar.evaluate("() => [...document.querySelector('table#tableData').rows]"
+                             ".map(r => [r.id, ...[...r.cells].map(c => c.textContent)])")
+
+    def bestil_transaktioner(self, page, d: date) -> None:
+        """Udskrifter -> Transaktioner for én dag: bonlinjer for butikken (udskriften "Varesalg")."""
+        self._vaelg_menu(page, "Transaktioner", praecis=True)
+        form = self._ramme(page, "UPPER", 'input[name="INDATE"]')
+        if form is None or not form.query_selector('input[name="TODATE"]'):
+            raise RobotFejl("Formularen til Transaktioner kom ikke frem. Har DDD ændret siden?")
+        dato = d.strftime("%d/%m/%Y")
+        for felt in ("INDATE", "TODATE"):
+            if form.input_value(f'input[name="{felt}"]') != dato:
+                form.fill(f'input[name="{felt}"]', dato)
+        valgt = "n => [...document.getElementsByName(n)].filter(e => !['radio', 'checkbox'].includes(e.type) || e.checked).map(e => e.value)"
+        if not any(self.butik_id in v for v in form.evaluate(valgt, "LISTBUTIK")):
+            raise RobotFejl(f"Transaktioner står ikke til butikken {self.butik_id}. Har DDD ændret siden?")
+        if form.evaluate(valgt, "PRINTTYPE") != ["1"]:
+            raise RobotFejl("Transaktioner står ikke til Varesalg. Har DDD ændret siden?")
+        form.click("#submitbutton")
+        log.info("DDD: transaktioner %s bestilt", d)
+
     def bestil_finansrapporter(self, datoer: list[date], er_modtaget: Callable[[date, float], bool],
                                vent_sekunder: int = 180) -> list[date]:
         """Bestiller én finansrapport ad gangen og venter, til SaClient har leveret den.
@@ -388,14 +426,31 @@ class DddRobot:
                 pass
 
 
+def live_robot(ind, synlig: bool = False) -> DddRobot:
+    """Robotten til dagens tal: egen DDD-maskine og egen Chrome-profil, så den kan arbejde samtidig med de andre job."""
+    return DddRobot(ind.ddd_chrome_profil.with_name("ddd-chrome-live"), ind.ddd_butik_id, synlig=synlig, bruger=ind.ddd_bruger,
+                    kode=ind.ddd_kode, tilladt=not ind.er_test or ind.ddd_i_test, url=ind.ddd_live_url, laas=threading.Lock())
+
+
 def main(argv: list[str]) -> None:
     """ddd_opsaet.bat [adresse] og ddd_test.bat [adresse]. Adressen kan være 'no5' eller en fuld DDD-adresse.
-    Lykkes testen med en ny adresse, bruger robotten den adresse fra nu af."""
+    Lykkes testen med en ny adresse, bruger robotten den adresse fra nu af.
+    'live' i stedet for en adresse gælder robotten til dagens tal, som har sin egen DDD-maskine og Chrome."""
     from ..config import hent_indstillinger
     from .lager import Butiksdata
 
     logging.basicConfig(level=logging.INFO)
     ind = hent_indstillinger()
+    if argv[1:] == ["live"]:
+        robot = live_robot(ind, synlig=True)
+        if argv[0] == "opsaet":
+            robot.opsaet()
+            return
+        try:
+            robot.session([lambda r, page: print("OK:", r.laes_trafikanalyse(page, date.today()))], lambda: True, 0)
+        except RobotFejl as e:
+            print(f"FEJL: {e}")
+        return
     bd = Butiksdata(ind.data_dir, ind.ddd_kassebilag, ind.saclient_mappe)
     nu_url = bd.indstilling("ddd_url") or ind.ddd_url
     try:
