@@ -84,6 +84,8 @@ class Natkoersel:
                         tekst += f" {r['sprunget_over']} linjer kunne ikke læses, og deres varer er sprunget over."
                     if len(liste.leverandoerer) >= HEL_LISTE:
                         self._gem(hel_liste=liste.dato.isoformat())
+                        # Robotten bestiller altid for alle leverandører. En liste for færre er Brians og skal blive liggende
+                        self.ddd.bd.marker_indlaest(pdf, "vareliste", liste.dato, liste.dato)
                     antal += 1
                 except IkkeVareliste as e:
                     tekst = f"Varelisten {pdf.name} blev afvist: {e}"
@@ -102,7 +104,11 @@ class Natkoersel:
             return False
         self._gem(**{f"bestilt|{dag}": antal + 1, "bestilt_tid": nu.isoformat(), "besked": "Varelisten er bestilt i DDD."})
         # Siden holdes åben lidt, for SaClient leverer kun, mens DDD er åben. Kommer listen senere, tages den ved næste login
-        self.ddd.koer_session([lambda robot, page: robot.bestil_vareliste(page)],
+        def bestil(robot, page):
+            robot.bestil_vareliste(page)
+            klik = datetime.now(DK)  # noteres, så netop robottens egen liste kan slettes i SaClient bagefter
+            self.ddd.bd.ny_bestilling("vareliste", klik.date(), klik.date(), bestilt=klik.timestamp(), status="bestilt")
+        self.ddd.koer_session([bestil],
                               lambda: self.scan() > 0 or self._hent("hel_liste") >= dag, 600)
         return True
 

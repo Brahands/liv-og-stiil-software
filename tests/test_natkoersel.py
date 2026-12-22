@@ -40,6 +40,7 @@ def n(tmp_path):
         ListeVariant(100 + i, "RØD", 1, 2, 1 if i == 1 else 0)]) for i in range(1, 5)])
     p.indlaes(liste)
     ddd = SimpleNamespace(ind=SimpleNamespace(er_test=False, saclient_mappe=tmp_path / "sa"), sessioner=[], ok=True, robot_til=True)
+    ddd.bd = SimpleNamespace(maerket=[], marker_indlaest=lambda pdf, *a: ddd.bd.maerket.append((pdf.name, *a)))
     ddd.maa_arbejde = lambda: ddd.ok
     ddd.login_spaerrer = lambda: not ddd.ok
     ddd.koer_session = lambda h, f, s: ddd.sessioner.append(s)
@@ -105,6 +106,35 @@ def test_varelisten_bestilles_og_laeses(n, monkeypatch):
     monkeypatch.setattr("src.butiksdata.natkoersel.laes_pdf", lambda data: Vareliste(date(2026, 12, 22), [
         ListeVare(i, 2, f"n{i}", "ny", "ja", [ListeVariant(900 + i, "BLÅ", 1, 2, 0)]) for i in range(12)]))
     assert n.scan() == 1 and n.scan() == 0 and n._hent("hel_liste") == "2026-12-22" and len(n.produkter.liste()) == 16
+    assert n.ddd.bd.maerket == [("P1.pdf", "vareliste", date(2026, 12, 22), date(2026, 12, 22))]
+
+
+def test_kun_robottens_egen_vareliste_slettes_i_saclient(n, monkeypatch, tmp_path):
+    import os
+    import time
+    from datetime import timedelta
+    from src.butiksdata.lager import Butiksdata
+    sa = n.ddd.ind.saclient_mappe
+    for m in ("download", "script"):
+        (sa / m).mkdir(parents=True)
+    n.ddd.bd = bd = Butiksdata(tmp_path / "bd", None, sa)
+    nu = datetime.now(DK)
+    skrevet = {"P1": (nu, 12), "P2": (nu - timedelta(hours=3), 12), "P3": (nu, 1)}  # robottens, Brians, og Brians for én leverandør
+    for navn in skrevet:
+        f = sa / "download" / f"{navn}.pdf"
+        f.write_bytes(navn.encode())
+        (sa / "script" / f"{navn}.SCR").write_text("x")
+        os.utime(f, (time.time() - 60,) * 2)
+    monkeypatch.setattr(bd, "saclient_udskrevet", lambda pdf: skrevet[pdf.stem][0].replace(tzinfo=None))
+    monkeypatch.setattr("src.butiksdata.natkoersel.er_vareliste", lambda data: True)
+    monkeypatch.setattr("src.butiksdata.natkoersel.laes_pdf", lambda data: Vareliste(nu.date(), [
+        ListeVare(i, 2, f"n{i}", "ny", "ja", [ListeVariant(900 + i, "BLÅ", 1, 2, 0)]) for i in range(skrevet[data.decode()][1])]))
+    monkeypatch.setattr(n.produkter, "indlaes", lambda liste: {"varer": 1, "nye": 0, "sprunget_over": 0})
+    n.ddd.koer_session = lambda h, f, s: [x(SimpleNamespace(bestil_vareliste=lambda page: None), None) for x in h]
+    n._gem(hel_liste="2020-01-01")
+    assert n._bestil(nu) and n.scan() == 3
+    assert bd.ryd_saclient() == 1
+    assert sorted(p.name for p in sa.rglob("P*")) == ["P2.SCR", "P2.pdf", "P3.SCR", "P3.pdf"]
 
 
 def test_bestil_vareliste_i_browser(tmp_path):
