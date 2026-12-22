@@ -128,4 +128,6 @@ class Natkoersel:
             pass  # en anden er lige gået i gang
 
     def _faerdig(self, laest: int) -> None:
-        self._gem(tomme=0 if laest else int(self._hent("tomme", "0")) + 1, besked=self.oprydning.status_besked)
+        # Et afvist login tæller ikke med: robotten logger selv ind igen lidt senere og fortsætter
+        tomme = int(self._hent("tomme", "0")) + (0 if self.ddd.login_spaerrer() else 1)
+        self._gem(tomme=0 if laest else tomme, besked=self.oprydning.status_besked)

@@ -20,7 +20,7 @@ from ..config import Indstillinger
 from ..db import DK, Database, nu_iso
 from ..integrationer.beskeder import UDBAKKE_SKEMA, Afsender
 from .lager import Butiksdata
-from .robot import DddRobot, LoginKraevet, RobotFejl
+from .robot import DddRobot, LoginAfvist, LoginKraevet, RobotFejl
 
 log = logging.getLogger(__name__)
 
@@ -28,6 +28,8 @@ MAX_FORSOEG = 3
 HISTORIK_MAANEDER = 12
 HISTORIK_INTERVAL = timedelta(hours=2)
 AFHENT_SEKUNDER = 150
+LOGIN_IGEN = timedelta(minutes=30)  # et afvist login kan låse DDD-brugeren i 15 minutter
+MAX_LOGIN_AFVIST = 8                # pr. døgn; derefter skal nogen se på det
 
 
 class DddHentning:
@@ -57,6 +59,7 @@ class DddHentning:
             "kassebilag": self.ind.ddd_kassebilag,
             "kassebilag_findes": bool(self.ind.ddd_kassebilag and self.ind.ddd_kassebilag.is_dir()),
             "login_mangler": self.bd.indstilling("login_mangler") == "1",
+            "login_igen": self.bd.indstilling("login_igen"),
             "sidste_fejl": self.bd.indstilling("sidste_fejl"),
             "sidste_ok": self.bd.indstilling("sidste_ok"),
         }
@@ -91,9 +94,7 @@ class DddHentning:
                 hentet = self.robot.bestil_finansrapporter(datoer, modtaget)
                 self._tjek_log_af()
             except LoginKraevet as e:
-                self.bd.gem_indstilling("login_mangler", "1")
-                self._fejl(str(e), "login")
-                return str(e)
+                return self._login_fejl(e)
             except RobotFejl as e:
                 self._fejl(str(e), "fejl")
                 return str(e)
@@ -101,7 +102,7 @@ class DddHentning:
                 log.exception("DDD-robotten fejlede")
                 self._fejl(f"Uventet fejl: {e}", "fejl")
                 return f"Uventet fejl: {e}"
-            self.bd.gem_indstilling("login_mangler", "0")
+            self._login_ok()
             self.bd.gem_indstilling("sidste_fejl", "")
             self.bd.gem_indstilling("sidste_ok", nu_iso())
             tekst = "Hentet: " + ", ".join(d.strftime("%d-%m-%Y") for d in hentet) + "."
@@ -112,17 +113,47 @@ class DddHentning:
 
     def _tjek_log_af(self) -> None:
         if getattr(self.robot, "logget_ind", False):  # login virker, også selv om en rapport ikke kom frem
-            self.bd.gem_indstilling("login_mangler", "0")
+            self._login_ok()
         if getattr(self.robot, "logget_af", True) is False:
             self.bd.gem_indstilling("pause_til", (datetime.now(DK) + timedelta(minutes=20)).isoformat())
             self.bd.log("robot", "fejl", "Robotten kunne ikke logge af i DDD. Brugeren kan være låst i op til 15 minutter.")
 
-    def _fejl(self, besked: str, status: str) -> None:
+    # ---------- login ----------
+    def _login_ok(self) -> None:
+        for k, v in (("login_mangler", "0"), ("login_igen", ""), ("login_afvist", "")):
+            self.bd.gem_indstilling(k, v)
+
+    def _login_fejl(self, e: LoginKraevet) -> str:
+        """Et afvist login prøves igen af sig selv lidt senere. Alt andet, fx master-login, kræver et menneske."""
+        nu = datetime.now(DK)
+        dag, _, antal = self.bd.indstilling("login_afvist").partition("|")
+        antal = (int(antal) if dag == nu.date().isoformat() else 0) + 1
+        igen = nu + LOGIN_IGEN if isinstance(e, LoginAfvist) and antal < MAX_LOGIN_AFVIST else None
+        tekst = str(e)
+        if igen:
+            tekst += f" Robotten prøver selv igen kl. {igen:%H:%M}."
+        elif isinstance(e, LoginAfvist):
+            tekst += (f" Det er sket {antal} gange i dag, så robotten prøver ikke mere selv. Tjek DDD_BRUGER og DDD_KODE i .env, "
+                      "og tryk 'Hent manglende nu'.")
+        self._fejl(tekst, "login", mail=igen is None)
+        self.bd.gem_indstilling("login_afvist", f"{nu.date().isoformat()}|{antal}")
+        self.bd.gem_indstilling("login_igen", igen.isoformat() if igen else "")
+        self.bd.gem_indstilling("login_mangler", "1")
+        return tekst
+
+    def login_spaerrer(self, nu: datetime | None = None) -> bool:
+        """Om robotten skal lade være med at logge ind af sig selv lige nu."""
+        if self.bd.indstilling("login_mangler") != "1":
+            return False
+        igen = self.bd.indstilling("login_igen")
+        return not igen or (nu or datetime.now(DK)) < datetime.fromisoformat(igen)
+
+    def _fejl(self, besked: str, status: str, mail: bool = True) -> None:
         self._tjek_log_af()
         self.bd.log("robot", status, besked)
         self.bd.gem_indstilling("sidste_fejl", f"{nu_iso()}|{besked}")
         i_dag = datetime.now(DK).date().isoformat()
-        if self.ind.advarsel_mail and self.bd.indstilling("advaret_dato") != i_dag:
+        if mail and self.ind.advarsel_mail and self.bd.indstilling("advaret_dato") != i_dag:
             self.bd.gem_indstilling("advaret_dato", i_dag)
             self.afsender.mail(self.ind.advarsel_mail, "DDD-robotten kunne ikke hente rapporter",
                                f"<p>Robotten i Liv og Stiil Software kunne ikke hente DDD-rapporter i dag.</p>"
@@ -156,11 +187,10 @@ class DddHentning:
         try:
             self.robot.session(handlinger, faerdig, max_sekunder)
             self._tjek_log_af()
-            self.bd.gem_indstilling("login_mangler", "0")
+            self._login_ok()
             return True
         except LoginKraevet as e:
-            self.bd.gem_indstilling("login_mangler", "1")
-            self._fejl(str(e), "login")
+            self._login_fejl(e)
         except RobotFejl as e:
             self._fejl(str(e), "fejl")
         except Exception as e:  # noqa: BLE001
@@ -172,7 +202,7 @@ class DddHentning:
 
     def maa_arbejde(self) -> bool:
         """Om andre dele af appen må bruge DDD uden, at nogen har trykket på en knap."""
-        return self.robot_til and self.bd.indstilling("login_mangler") != "1" and not self._pause()
+        return self.robot_til and not self.login_spaerrer() and not self._pause()
 
     def koer_session(self, handlinger: list, faerdig, max_sekunder: int) -> bool:
         return self._session(handlinger, faerdig, max_sekunder)
@@ -182,8 +212,9 @@ class DddHentning:
         if getattr(robot, "logget_af", True) is False:
             self.bd.gem_indstilling("pause_til", (datetime.now(DK) + timedelta(minutes=20)).isoformat())
         if isinstance(fejl, LoginKraevet):
-            self._fejl(str(fejl), "login")
-            self.bd.gem_indstilling("login_mangler", "1")
+            self._login_fejl(fejl)
+        elif getattr(robot, "logget_ind", False):
+            self._login_ok()
 
     def bestil_artikel(self, fra: date, til: date) -> bool:
         def bestil(robot, page):
@@ -215,8 +246,8 @@ class DddHentning:
             log.exception("Scan af SaClient fejlede")
         if not self.robot_til or self.ind.er_test:
             return  # i testmiljøet kører robotten aldrig af sig selv (DDD-brugeren låses ved to samtidige logins)
-        if self.bd.indstilling("login_mangler") == "1":
-            return  # ingen automatiske loginforsøg, før nogen har trykket "Hent manglende nu" (undgår låst bruger)
+        if self.login_spaerrer(nu):
+            return  # prøver igen om lidt, eller venter på "Hent manglende nu" (undgår låst bruger)
         if (n := self.bd.udloeb_gamle(timer=3)):
             self.bd.log("robot", "fejl", f"{n} artikelrapport(er) kom ikke frem inden for 3 timer. De bestilles igen.")
         i_dag = nu.date()

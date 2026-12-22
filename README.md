@@ -93,7 +93,7 @@ Opsætning på MSI'en (én gang):
    så robotten selv kan logge ind, når DDD spørger efter bruger og password.
 5. Start appen, åbn **DDD Retail** og tryk **Slå til**. Sæt evt. `ADVARSEL_MAIL` i `.env`.
 
-Robotten kender aldrig adgangskoden. Beder DDD om login igen, viser siden en advarsel, og der sendes en mail.
+Robotten kender aldrig adgangskoden. Logger DDD robotten af, logger den selv ind igen. Afviser DDD loginet, prøver den igen hver halve time (højst 8 gange i døgnet). Først derefter, eller hvis DDD beder om master-login, viser siden en advarsel, og der sendes en mail.
 
 ## Butiksdata: varemodtagelse i DDD
 

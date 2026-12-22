@@ -5,7 +5,7 @@ import pytest
 
 from src.butiksdata.natkoersel import Natkoersel
 from src.butiksdata.produkter import Produkter
-from src.butiksdata.robot import LoginKraevet, RobotFejl
+from src.butiksdata.robot import LoginAfvist, LoginKraevet, RobotFejl
 from src.butiksdata.vareliste import ListeVare, ListeVariant, Vareliste
 from src.butiksdata.webshop_oprydning import WebshopOprydning
 from src.butiksdata.webshop_robot import Bevaegelser, Flueben
@@ -41,6 +41,7 @@ def n(tmp_path):
     p.indlaes(liste)
     ddd = SimpleNamespace(ind=SimpleNamespace(er_test=False, saclient_mappe=tmp_path / "sa"), sessioner=[], ok=True, robot_til=True)
     ddd.maa_arbejde = lambda: ddd.ok
+    ddd.login_spaerrer = lambda: not ddd.ok
     ddd.koer_session = lambda h, f, s: ddd.sessioner.append(s)
     ddd.efter_session = lambda r, f: setattr(ddd, "ok", not isinstance(f, LoginKraevet))
     n = Natkoersel(p, WebshopOprydning(tmp_path, Robot(), p), ddd)
@@ -140,3 +141,15 @@ def test_varer_der_ikke_kan_laeses_spaerrer_ikke(n):
     tik(n), tik(n)
     assert n.oprydning.robot.kald == [["1"], ("datoer", ["2", "3", "4"])]
     assert n.produkter.hent(1)["web"] == "fejl" and n._hent("tomme") == "0"
+
+
+def test_afvist_login_stopper_ikke_natten(n):
+    n.oprydning.robot.fejl = LoginAfvist("afvist")
+    for _ in range(5):
+        n.ddd.ok = True  # ventetiden er gået
+        tik(n)
+    assert len(n.oprydning.robot.kald) == 5 and n._hent("tomme") == "0"
+    n.oprydning.robot.fejl, n.ddd.ok = None, True
+    tik(n)
+    assert n.oprydning.robot.kald[-1] == n.oprydning.robot.kald[0]  # fortsætter med de samme varer
+    assert n.status()["status"] == 1
