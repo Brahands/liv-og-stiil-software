@@ -1,5 +1,6 @@
 {% extends "base.html" %}{% block titel %}Dashboard · Liv & Stiil{% endblock %}{% block kropklasse %}bred{% endblock %}
 {% block hoved %}<meta http-equiv="refresh" content="60">{% endblock %}
+{% block manifest %}<link rel="manifest" href="/dashboard.webmanifest">{% endblock %}{% block app_titel %}Dashboard{% endblock %}
 {% block indhold %}
 {% macro kr(oere) %}{{ "{:,.0f}".format(oere / 100).replace(",", ".") }} kr{% endmacro %}
 <div class="dash-top">
@@ -57,4 +58,5 @@
 </ol>
 {% else %}<p class="lille">Intet salg endnu i dag.</p>{% endif %}
 </div>
+{% set hjemmeskaerm_titel = "Læg Dashboard på hjemmeskærmen" %}{% set hjemmeskaerm_noegle = "hjemmeskaerm-dashboard-nej-tak" %}{% set hjemmeskaerm_tekst = "Så har du dagens omsætning ét tryk væk, uden at gå gennem portalen. Genvejen hedder Dashboard og har Liv & Stiil-ikonet." %}{% include "_hjemmeskaerm.html" %}
 {% endblock %}

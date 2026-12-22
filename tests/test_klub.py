@@ -472,12 +472,24 @@ def test_hjemmeskaerm_ikon_og_manifest(ind):
         assert c.get("/k/forkert-token/manifest.webmanifest").status_code == 404
         side = c.get(f"/k/{token}").text
         assert f'/k/{token}/manifest.webmanifest' in side and 'id="hjemmeskaerm"' in side
-        assert json.loads(c.get("/manifest.webmanifest").text)["start_url"] == "/"
+        mf = json.loads(c.get("/manifest.webmanifest").text)
+        assert mf["start_url"] == "/" and mf["name"] == mf["short_name"] == "Liv & Stiil Portal"
+        # kundernes genvej beholder navnet
+        assert json.loads(c.get(f"/k/{token}/manifest.webmanifest").text)["short_name"] == "Liv & Stiil"
+        assert 'apple-mobile-web-app-title" content="Liv &amp; Stiil"' in side
         r = c.get("/login")
         c.post("/login", data={"csrf": re.search(r'name="csrf" value="([^"]+)"', r.text).group(1),
                                "brugernavn": "brian", "kodeord": "hemmeligt-kodeord"})
         side = c.get("/indstillinger/billeder").text
         assert 'id="app-ikon"' in side
+        mf = json.loads(c.get("/dashboard.webmanifest").text)
+        assert mf["start_url"] == "/dashboard" and mf["short_name"] == "Dashboard" and mf["id"] != "/"
+        dash = c.get("/dashboard").text
+        assert 'href="/dashboard.webmanifest"' in dash and 'href="/manifest.webmanifest"' not in dash
+        assert 'apple-mobile-web-app-title" content="Dashboard"' in dash and "Læg Dashboard på hjemmeskærmen" in dash
+        konto = c.get("/konto").text
+        assert 'id="hjemmeskaerm" data-altid="1"' in konto and "Læg Liv &amp; Stiil Portal på hjemmeskærmen" in konto
+        assert 'apple-mobile-web-app-title" content="Liv &amp; Stiil Portal"' in konto
         csrf = re.search(r'name="csrf" value="([^"]+)"', side).group(1)
         buf = io.BytesIO()
         Image.new("RGB", (300, 200), (200, 0, 0)).save(buf, "PNG")

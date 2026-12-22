@@ -1,19 +1,18 @@
-{% extends "base.html" %}{% from "butiksdata/_varelinje.html" import varelinje, opslag_dialog %}{% from "butiksdata/_wo.html" import igang, spoerg_script, antalvalg, naeste_trin, valg_script %}{% block titel %}{{ levnavn }} · Oprydning i webshop{% endblock %}
+{% extends "base.html" %}{% from "butiksdata/_varelinje.html" import varelinje, opslag_dialog %}{% from "butiksdata/_wo.html" import igang, spoerg_script, antalvalg, valg_script %}{% block titel %}{{ levnavn }} · Oprydning i webshop{% endblock %}
 {% block indhold %}
-{% set sti = '/butiksdata/oprydning/webshop/leverandoer/' ~ levnr %}
 {{ igang(aktiv, koerer) }}
-<div class="kort"><h1>Ryd op i {{ levnavn }}</h1>
+<div class="kort"><h1>Ryd op hos {{ levnavn }}</h1>
 <ol class="trin"><li>Tryk på <b>Markér alle</b>, og fjern de flueben, du ikke vil have med. Eller sæt dem ét for ét.</li>
 <li>Tryk på den røde knap <b>Slet webshop-artikler i DDD</b>.</li>
 <li>Læs spørgsmålet, og svar ja. Først derefter går robotten i gang.</li></ol>
 <p>Kun webshop-fluebenene bliver fjernet. Varen, prisen og lageret bliver i DDD. Robotten gemmer altid en kopi først, så du kan fortryde.</p>
-{% if loft == 1 %}<p class="besked advarsel">Den første gang kan du kun vælge 1 vare. Vælg en, der har flueben i webshoppen. Når varen er fjernet og lagt tilbage, og du har set, at den stadig har tekst og billede i SUMOshop, kan du vælge flere.</p>{% endif %}{{ naeste_trin(naeste_trin_antal, naeste_loft, ALLE) }}</div>
+{% if loft == 1 %}<p class="besked advarsel">Den første gang kan du kun vælge 1 vare. Når robotten har fjernet den og kontrolleret det i DDD, kan du vælge frit.</p>{% endif %}
+<p><a class="knap sekundaer" href="/butiksdata/oprydning/webshop">Tilbage til oversigten</a></p></div>
 <div class="kort"><h2>Hvilke varer vil du se?</h2>
 <div class="knaprække">{% for v, t in (('nej', 'Alle udsolgte'), ('stille', 'Uden køb og salg i ' ~ maaneder ~ ' måneder'), ('alle', 'Også varer på lager')) %}<a href="?lager={{ v }}" class="knap{{ '' if lager == v else ' sekundaer' }}"{% if lager == v %} aria-current="page"{% endif %}>{{ t }}</a>{% endfor %}</div>
-<p>{{ varer|length }} {{ 'vare' if varer|length == 1 else 'varer' }}{% if lager == 'stille' %}, som er helt udsolgte og hverken er købt hjem eller solgt i {{ maaneder }} måneder{% elif lager == 'nej' %}, hvor alle farver og størrelser er udsolgt{% endif %}.{% if mangler_datoer %} {{ mangler_datoer }} udsolgte varer mangler købs- og salgsdatoer fra DDD. Robotten læser dem om natten, eller du kan hente dem nu.{% endif %}</p>
-<p>{% set nej = varer|selectattr('web', 'equalto', 'nej')|list|length %}{% set ulaest = varer|rejectattr('web', 'in', ('ja', 'delvis', 'nej'))|list|length %}<b>{{ varer|length - nej - ulaest }} af dem har webshop-flueben i DDD.</b>{% if nej %} {{ nej }} har ikke og kan ikke vælges.{% endif %}{% if ulaest %} {{ ulaest }} er ikke læst endnu.{% endif %}{% if lager == 'alle' %} Varer på lager bliver ikke taget med af Markér alle.{% endif %}</p>
-<div class="knaprække">{% if mangler_datoer %}<form method="post" action="{{ sti }}/laes-datoer"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer" {{ 'disabled' if koerer }}>Hent datoer for {{ [laes_antal, mangler_datoer]|min }} varer</button></form>{% endif %}
-<form method="post" action="{{ sti }}/laes-status"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer" {{ 'disabled' if koerer }}>Hent webshop-flueben og EAN fra DDD</button></form></div>
+<p>{% if varer %}<b>{{ varer|length }} {{ 'vare' if varer|length == 1 else 'varer' }} med webshop-flueben i DDD</b>{% else %}<b>Ingen varer med kendt webshop-flueben i DDD</b>{% endif %}{% if lager == 'stille' %}, som er helt udsolgte og hverken er købt hjem eller solgt i {{ maaneder }} måneder{% elif lager == 'nej' %}, hvor alle farver og størrelser er udsolgt{% endif %}. Varer uden flueben er ikke på listen.{% if lager == 'alle' %} Varer på lager bliver ikke taget med af Markér alle.{% endif %}</p>
+{% if ulaeste %}<p>Robotten har ikke læst fluebenene på {{ ulaeste }} andre udsolgte varer endnu, så de vises ikke her. Vil du have dem med, så gå til oversigten og sæt flueben ved hele leverandøren. Så læser robotten hver vare og fjerner fluebenet, hvis der er et.</p>
+{% if levnr is not none %}<form method="post" action="{{ sti }}/laes-status"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer" {{ 'disabled' if koerer }}>Læs flueben på {{ [laes_antal, ulaeste]|min }} varer nu</button></form>{% endif %}{% endif %}
 {% if status_besked %}<p class="lille">{{ status_besked }}</p>{% endif %}</div>
 {% if varer %}<form method="post" action="{{ sti }}/proev" class="kort" id="valg"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="antal" id="antal-felt" value="0">
 <h2>Vælg varer</h2>
@@ -21,7 +20,7 @@
 <div class="knaprække"><button type="button" class="fare" id="slet" data-spoerg="sikker" data-handling disabled>Slet webshop-artikler i DDD</button>
 <button class="sekundaer" name="handling" value="proev" data-handling disabled>Prøv uden at slette</button>
 <span id="valgt" role="status">Ingen varer valgt</span></div></div>
-{% for v in varer %}{% set note = 'Har intet webshop-flueben i DDD, så der er intet at fjerne' if v.web == 'nej' and v.sidst != 'fjernet' else 'Findes ' ~ v.ens ~ ' gange i DDD med samme navn, tages i hånden' if v.ens > 1 else vare_tekst.get(v.sidst, '') %}{{ varelinje(v, levnavn, web_tekst, True, note) }}{% endfor %}
+{% for v in varer %}{{ varelinje(v, navne.get(v.levnr, 'Leverandør ' ~ v.levnr), web_tekst, True, vare_tekst.get(v.sidst, '')) }}{% endfor %}
 <dialog id="sikker" aria-labelledby="sikker-titel"><h2 id="sikker-titel">Er du sikker?</h2>
 <p id="sikker-tekst"></p><ul id="sikker-liste"></ul><p class="besked fejl" id="sikker-lager" hidden></p><p class="lille" id="sikker-tid" hidden>Robotten tager én vare ad gangen, så mange varer kan tage flere timer. Du kan følge med imens.</p>
 <p class="lille">Varerne bliver i DDD, men sendes ikke længere til webshoppen. Robotten gemmer en kopi først, så du kan fortryde bagefter.</p>

@@ -1,16 +1,18 @@
 """Siderne til webshop-oprydning. Kun for ejere: her fjernes varer fra webshoppen."""
 from __future__ import annotations
 
+from collections import Counter
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse
 
 from ..liv_og_stiil.brugere import kraev_rolle
 from ..web import besked, tjek_csrf, vis
 from .produkter import STILLE_MAANEDER, WEB_TEKST, sorter
-from .webshop_oprydning import STATUS_TEKST, VARE_TEKST, OprydningFejl, WebshopOprydning, loft_visning
+from .webshop_oprydning import SEK_FJERN, SEK_LAES, STATUS_TEKST, VARE_TEKST, OprydningFejl, WebshopOprydning, loft_visning
 
 STI = "/butiksdata/oprydning/webshop"
-LAES_ANTAL = 50  # varer pr. tryk på "Læs webshop-status"
+LAES_ANTAL = 50  # varer pr. tryk på "Læs flueben"
 router = APIRouter(prefix=STI, dependencies=[Depends(kraev_rolle("ejer")), Depends(tjek_csrf)])
 
 
@@ -44,12 +46,60 @@ def levnavne(request: Request) -> dict[int, str]:
 
 @router.get("")
 def forside(request: Request):
-    w = wo(request)
-    return vis(request, "butiksdata/wo_oversigt.html", koerer=w.koerer, koersler=w.koersler(), navne=levnavne(request),
-               leverandoerer=sorted(w.produkter.leverandoerer(), key=lambda x: levnavne(request).get(x["levnr"], "Leverandør").lower()),
+    w, navne = wo(request), levnavne(request)
+    antal: dict[int, dict] = {}
+    for v in w.produkter.til_oprydning():
+        a = antal.setdefault(v["levnr"], {"levnr": v["levnr"], "navn": navne.get(v["levnr"], f"Leverandør {v['levnr']}"), "kendte": 0, "ulaeste": 0})
+        a["kendte" if v["kendt"] else "ulaeste"] += 1
+    return vis(request, "butiksdata/wo_oversigt.html", koerer=w.koerer, koersler=w.koersler(), navne=navne,
+               leverandoerer=sorted(antal.values(), key=lambda x: x["navn"].lower()), kendte=sum(a["kendte"] for a in antal.values()),
+               har_varer=bool(antal or w.produkter.leverandoerer()), sek=(SEK_FJERN, SEK_LAES),
                aktiv=w.aktiv(), **loft_visning(w.loft()), status_tekst=STATUS_TEKST, vare_tekst=VARE_TEKST,
                billeder=w.produkter.foerste_billeder(),
                nat=request.app.state.natkoersel.status())
+
+
+def _numre(vaerdier) -> list[int]:
+    return list(dict.fromkeys(int(x) for x in vaerdier if str(x).isdigit()))
+
+
+def _jobnavn(request: Request, levnre: list[int]) -> str:
+    navne = levnavne(request)
+    n = [navne.get(x, f"Leverandør {x}") for x in levnre]
+    return n[0] if len(n) == 1 else f"{len(n)} leverandører: {', '.join(n[:4])}" + (" med flere" if len(n) > 4 else "")
+
+
+def _ryd_op(request: Request, ids: list[int], antal: str, proev: bool, tilbage: str) -> RedirectResponse:
+    w = wo(request)
+    levnre = list(dict.fromkeys(v["levnr"] for v in w.produkter.liste(ider=ids))) if ids else []
+    arg = (levnre[0] if len(levnre) == 1 else 0, _jobnavn(request, levnre) if levnre else "", ids)
+    try:
+        kid = w.proev(*arg, _navn(request)) if proev else w.ryd_op(*arg, int(antal) if antal.isdigit() else -1, _navn(request))
+    except OprydningFejl as e:
+        besked(request, str(e), "fejl")
+        return RedirectResponse(tilbage, 303)
+    return RedirectResponse(f"{STI}/koersel/{kid}", 303)
+
+
+@router.post("/leverandoerer")
+async def leverandoerer(request: Request):
+    """Rydder op hos hele leverandører. Ejeren har sagt ja til leverandørerne og til antallet af varer."""
+    form = await request.form()
+    levnre = _numre(form.getlist("lev"))
+    ids = [v["id"] for v in wo(request).produkter.til_oprydning(levnre)] if levnre else []
+    return _ryd_op(request, ids, str(form.get("antal", "")), False, STI)
+
+
+@router.get("/varer")
+def varer(request: Request, lager: str = "nej"):
+    """Alle udsolgte varer med kendt flueben, på tværs af leverandører."""
+    return _varer(request, None, "alle leverandører", lager)
+
+
+@router.post("/varer/proev")
+async def varer_proev(request: Request):
+    form = await request.form()
+    return _ryd_op(request, _numre(form.getlist("vare")), str(form.get("antal", "")), form.get("handling") != "slet", f"{STI}/varer")
 
 
 @router.post("/natkoersel")
@@ -62,28 +112,25 @@ async def natkoersel(request: Request):
 
 @router.get("/leverandoer/{levnr}")
 def leverandoer(request: Request, levnr: int, lager: str = "nej"):
+    return _varer(request, levnr, levnavne(request).get(levnr, f"Leverandør {levnr}"), lager)
+
+
+def _varer(request: Request, levnr: int | None, navn: str, lager: str):
     """lager: 'nej' = helt udsolgte, 'stille' = udsolgte uden køb eller salg i 13 måneder, 'alle' = også dem på lager."""
-    w = wo(request)
-    alle = w.varer(levnr, "" if lager == "alle" else "nej")
-    return vis(request, "butiksdata/wo_leverandoer.html", levnr=levnr, levnavn=levnavne(request).get(levnr, f"Leverandør {levnr}"),
-               varer=[sorter(v) for v in alle if lager != "stille" or v["stille"]], lager=lager, maaneder=STILLE_MAANEDER,
-               mangler_datoer=len(w.produkter.naeste_uden_opslag(levnr, 100_000)), **loft_visning(w.loft()), koerer=w.koerer, aktiv=w.aktiv(),
+    w, levnre = wo(request), None if levnr is None else [levnr]
+    return vis(request, "butiksdata/wo_leverandoer.html", levnr=levnr, levnavn=navn, navne=levnavne(request),
+               sti=f"{STI}/varer" if levnr is None else f"{STI}/leverandoer/{levnr}",
+               varer=[sorter(v) for v in w.valgbare(levnre, lager == "alle") if lager != "stille" or v["stille"]], lager=lager, maaneder=STILLE_MAANEDER,
+               ulaeste=sum(not v["kendt"] for v in w.produkter.til_oprydning(levnre)), **loft_visning(w.loft()), koerer=w.koerer, aktiv=w.aktiv(),
                vare_tekst=VARE_TEKST, web_tekst=WEB_TEKST, laes_antal=LAES_ANTAL, status_besked=w.status_besked)
 
 
 @router.post("/leverandoer/{levnr}/laes-status")
 def laes_status(request: Request, levnr: int):
     w = wo(request)
-    if _proev(request, w.laes_status, w.produkter.naeste_uden_web(levnr, LAES_ANTAL)):
-        besked(request, "Robotten læser webshop-status. Den ændrer intet i DDD.")
-    return RedirectResponse(f"{STI}/leverandoer/{levnr}", 303)
-
-
-@router.post("/leverandoer/{levnr}/laes-datoer")
-def laes_datoer(request: Request, levnr: int):
-    w = wo(request)
-    if _proev(request, w.laes_datoer, w.produkter.naeste_uden_opslag(levnr, LAES_ANTAL)):
-        besked(request, "Robotten læser købs- og salgsdatoer. Den ændrer intet i DDD.")
+    ids = [v["id"] for v in w.produkter.til_oprydning([levnr]) if not v["kendt"]][:LAES_ANTAL]
+    if _proev(request, w.laes_status, w.produkter.liste(ider=ids)):
+        besked(request, "Robotten læser fluebenene. Den ændrer intet i DDD.")
     return RedirectResponse(f"{STI}/leverandoer/{levnr}", 303)
 
 
@@ -91,24 +138,16 @@ def laes_datoer(request: Request, levnr: int):
 async def proev(request: Request, levnr: int):
     """Prøvekørsel, eller den rigtige kørsel, når ejeren har svaret ja i sikkerhedsspørgsmålet."""
     form = await request.form()
-    ids = [int(x) for x in form.getlist("vare") if str(x).isdigit()]
-    antal, navn = str(form.get("antal", "")), levnavne(request).get(levnr, f"Leverandør {levnr}")
-    try:
-        if form.get("handling") == "slet":
-            kid = wo(request).ryd_op(levnr, navn, ids, int(antal) if antal.isdigit() else -1, _navn(request))
-        else:
-            kid = wo(request).proev(levnr, navn, ids, _navn(request))
-    except OprydningFejl as e:
-        besked(request, str(e), "fejl")
-        return RedirectResponse(f"{STI}/leverandoer/{levnr}", 303)
-    return RedirectResponse(f"{STI}/koersel/{kid}", 303)
+    return _ryd_op(request, _numre(form.getlist("vare")), str(form.get("antal", "")), form.get("handling") != "slet", f"{STI}/leverandoer/{levnr}")
 
 
 @router.get("/koersel/{kid}")
-def koersel(request: Request, kid: int):
+def koersel(request: Request, kid: int, alle: int = 0):
     k = _koersel(request, kid)
-    return vis(request, "butiksdata/wo_koersel.html", k=k, faerdige=sum(
-        v["status"] == ("fortrudt" if k["status"] == "fortryder" else "fjernet") for v in k["varer"]), koerer=wo(request).koerer, status_tekst=STATUS_TEKST,
+    antal = Counter(v["status"] for v in k["varer"])
+    return vis(request, "butiksdata/wo_koersel.html", k=k, antal=antal, alle=alle, navne=levnavne(request),
+               faerdige=antal["fortrudt"] if k["status"] == "fortryder" else len(k["varer"]) - antal["valgt"] - antal["kopieret"] - antal["i_gang"],
+               stopper=wo(request).stop, koerer=wo(request).koerer, status_tekst=STATUS_TEKST,
                vare_tekst=VARE_TEKST, tjek=wo(request).tjek_liste(kid), kan_tjekkes=wo(request).kan_tjekkes(k),
                billeder=request.app.state.produkter.foerste_billeder())
 
@@ -138,11 +177,11 @@ def tjek(request: Request, kid: int):
     return RedirectResponse(f"{STI}/koersel/{kid}", 303)
 
 
-@router.post("/koersel/{kid}/hjemmeside-ok")
-def hjemmeside_ok(request: Request, kid: int):
+@router.post("/koersel/{kid}/stop")
+def stop(request: Request, kid: int):
     _koersel(request, kid)
-    if _proev(request, wo(request).bekraeft_hjemmeside, kid):
-        besked(request, f"Tak. En kørsel må nu have op til {wo(request).loft()} varer.")
+    if _proev(request, wo(request).bed_om_stop, kid):
+        besked(request, "Robotten gør den vare færdig, den er i gang med, og stopper så.")
     return RedirectResponse(f"{STI}/koersel/{kid}", 303)
 
 

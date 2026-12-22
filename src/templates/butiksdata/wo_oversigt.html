@@ -3,22 +3,54 @@
 {{ igang(aktiv, koerer) }}
 <div class="kort"><h1>Oprydning i webshop</h1>
 <p>Her fjerner du varer fra webshoppen ved at slette deres webshop-flueben i DDD. Selve varen bliver i DDD, og du kan lægge den tilbage igen.</p>
-<ol class="trin"><li>Find leverandøren nedenfor, og tryk på <b>Ryd op</b>.</li><li>Vælg varerne, og tryk på den røde knap <b>Slet webshop-artikler i DDD</b>.</li>
-<li>Du bliver spurgt, om du er sikker, og kan se antallet og navnene. Der sker intet, før du svarer ja.</li><li>Robotten gemmer en kopi, fjerner fluebenene og viser, hvor langt den er. Bagefter kan du fortryde.</li></ol>
-{% if loft == 1 %}<p class="besked advarsel">Den første gang kan du kun vælge 1 vare. Når varen er fjernet og lagt tilbage, og du har set, at den stadig har tekst og billede i SUMOshop, kan du vælge flere.</p>{% elif loft < ALLE %}<p class="lille">Du kan højst tage {{ loft }} varer ad gangen.</p>{% endif %}</div>
+<ol class="trin"><li>Sæt flueben ved en eller flere leverandører nedenfor, eller tryk på <b>Se varer</b> og vælg varerne enkeltvis.</li><li>Tryk på den røde knap <b>Ryd op</b>.</li>
+<li>Du bliver spurgt, om du er sikker, og kan se antallet. Der sker intet, før du svarer ja.</li><li>Robotten gemmer en kopi af hver vare, før den fjerner noget, og viser, hvor langt den er. Du kan stoppe undervejs og lægge varerne tilbage bagefter.</li></ol>
+{% if loft == 1 and har_varer %}<p class="besked advarsel">Den første gang skal du vælge 1 vare. Når robotten har fjernet den og kontrolleret det i DDD, kan du vælge frit, også hele leverandører.</p>{% endif %}
+{% if kendte %}<a class="knap{{ '' if loft == 1 else ' sekundaer' }}" href="/butiksdata/oprydning/webshop/varer">Se de {{ kendte }} varer, der har flueben</a>{% endif %}</div>
+<div class="kort" id="leverandoerer"><h2>Leverandører</h2>
+{% if leverandoerer %}<p>Her er leverandører med udsolgte varer, der har eller kan have webshop-flueben i DDD. Varer på lager bliver ikke rørt.</p>
+<form method="post" action="/butiksdata/oprydning/webshop/leverandoerer" id="levvalg"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="antal" id="antal-felt" value="0">
+<div class="valglinje"><div class="knaprække"><label class="antalvalg" for="find">Find leverandør <input id="find" type="search" autocomplete="off"></label><button type="button" class="sekundaer" id="alle" {{ 'disabled' if loft == 1 }}>Markér alle viste</button><button type="button" class="sekundaer" id="ingen" disabled>Fjern alle markeringer</button></div>
+<div class="knaprække"><button type="button" class="fare" id="slet" data-spoerg="sikker" disabled>Ryd op</button><span id="valgt" role="status">Ingen leverandører valgt</span></div></div>
+{% for l in leverandoerer %}<div class="sletlinje" data-navn="{{ l.navn|lower }}"><input type="checkbox" name="lev" value="{{ l.levnr }}" id="lev{{ l.levnr }}" data-navn="{{ l.navn }}" data-kendte="{{ l.kendte }}" data-ulaeste="{{ l.ulaeste }}" {{ 'disabled' if loft == 1 }}>
+<label class="varetekst" for="lev{{ l.levnr }}"><b>{{ l.navn }}</b><span class="lille">{{ l.kendte }} med flueben{% if l.ulaeste %} · {{ l.ulaeste }} ikke læst endnu{% endif %}</span></label>
+<a class="knap sekundaer lille-knap" href="/butiksdata/oprydning/webshop/leverandoer/{{ l.levnr }}" aria-label="Se varer fra {{ l.navn }}">Se varer</a></div>{% endfor %}
+<dialog id="sikker" aria-labelledby="sikker-titel"><h2 id="sikker-titel">Er du sikker?</h2>
+<p id="sikker-tekst"></p><ul id="sikker-liste"></ul><p id="sikker-ulaest"></p><p id="sikker-tid"></p>
+<p class="lille">Varerne bliver i DDD, men sendes ikke længere til webshoppen. Robotten gemmer en kopi af hver vare først, så du kan fortryde bagefter.</p>
+<div class="knaprække"><button class="fare" id="ja"></button><button type="button" class="sekundaer" data-luk autofocus>Nej, gå tilbage</button></div></dialog></form>
+<script>(() => {
+  const id = x => document.getElementById(x), b = [...document.querySelectorAll('[name=lev]')], linje = x => x.closest('.sletlinje');
+  const optaget = {{ koerer|tojson }}, varer = n => n + (n == 1 ? ' vare' : ' varer'), lev = n => n + (n == 1 ? ' leverandør' : ' leverandører');
+  const tid = m => m < 90 ? `${Math.max(1, Math.round(m))} minutter` : m < 2880 ? `${Math.round(m / 60)} timer` : `${Math.round(m / 1440)} døgn`;
+  const tael = () => {
+    const v = b.filter(x => x.checked), sum = f => v.reduce((s, x) => s + +x.dataset[f], 0), k = sum('kendte'), u = sum('ulaeste'), n = k + u;
+    id('antal-felt').value = n;
+    id('valgt').textContent = v.length ? `${lev(v.length)} valgt med ${varer(n)}` : 'Ingen leverandører valgt';
+    id('slet').textContent = v.length ? `Ryd op hos ${lev(v.length)}` : 'Ryd op';
+    id('slet').disabled = optaget || !v.length; id('ingen').disabled = !v.length;
+    id('sikker-tekst').textContent = `Er du sikker på, at du vil slette webshop-fluebenene i DDD på alle udsolgte varer hos ${lev(v.length)}? Det er op til ${varer(n)}.`;
+    id('sikker-liste').replaceChildren(...v.map(x => Object.assign(document.createElement('li'), {textContent: `${x.dataset.navn}: ${varer(+x.dataset.kendte + +x.dataset.ulaeste)}`})));
+    id('sikker-ulaest').textContent = u ? `${varer(u)} er ikke læst endnu. Har en vare intet flueben, bliver den ikke ændret.` : '';
+    id('sikker-tid').textContent = `Det tager cirka ${tid(k * {{ sek[0] }} / 60 + 1)}${u ? ` til ${tid((k + u) * {{ sek[0] }} / 60 + 1)}, alt efter hvor mange der har flueben` : ''}.${n > 100 ? ' Du kan stoppe jobbet undervejs, men ikke starte andre oprydninger imens.' : ''}`;
+    id('ja').textContent = `Ja, ryd op hos ${lev(v.length)}`;
+  };
+  id('levvalg').addEventListener('change', tael);
+  id('find').addEventListener('input', e => b.forEach(x => linje(x).hidden = !linje(x).dataset.navn.includes(e.target.value.trim().toLowerCase())));
+  id('find').addEventListener('keydown', e => { if (e.key == 'Enter') e.preventDefault(); });
+  id('alle').addEventListener('click', () => { b.forEach(x => { if (!linje(x).hidden) x.checked = true; }); tael(); });
+  id('ingen').addEventListener('click', () => { b.forEach(x => x.checked = false); tael(); });
+  tael();
+})();</script>
+{% elif har_varer %}<p>Der er ingen udsolgte varer med webshop-flueben tilbage.</p>
+{% else %}<p>Indlæs først en vareliste under Produkter.</p><a class="knap" href="/butiksdata/produkter">Åbn Produkter</a>{% endif %}</div>
 <div class="kort"><h2>Job og oprydninger</h2>
 {% if koersler %}<p class="lille">Tryk på et job for at se produkterne og lægge dem tilbage.</p>
 {% for k in koersler %}<details class="job"><summary><span class="varetekst"><b>{{ k.levnavn }}</b><span class="lille">Job {{ k.id }} · {{ k.oprettet|tid }} · {{ k.oprettet_af }}</span></span>
 <span>{{ k.varer|length }} {{ 'vare' if k.varer|length == 1 else 'varer' }}</span><span class="maerke {{ 'aktiv' if k.status == 'fortrudt' else 'afventer' if k.status in ('klar', 'stoppet', 'laeser', 'koerer', 'fortryder') }}">{{ status_tekst[k.status] }}</span></summary>
-<div class="varefamilie">{{ jobvarer(k, billeder, vare_tekst, koerer) }}
+<div class="varefamilie">{% set aendret = k.varer|rejectattr('status', 'equalto', 'valgt')|list %}{{ jobvarer(k, billeder, vare_tekst, koerer, navne, aendret[:10] if k.varer|length > 10 else k.varer) }}{% if k.varer|length > 10 %}<p class="lille">Åbn jobbet for at se resten.</p>{% endif %}
 <div class="knaprække">{% if k.kan_tilbage and k.varer|length > 1 %}{{ tilbage_knap(k.id, 'alle varerne i jobbet', koerer, '', 'Læg alle tilbage') }}{% endif %}<a class="knap sekundaer" href="/butiksdata/oprydning/webshop/koersel/{{ k.id }}">Åbn jobbet</a></div></div></details>{% endfor %}
 {% else %}<p class="lille">Ingen job endnu.</p>{% endif %}</div>
-<div class="kort"><h2>Leverandører</h2>
-{% if leverandoerer %}<label for="find">Find leverandør</label><input id="find" type="search" autocomplete="off" style="max-width:22rem">
-<div class="tabelboks"><table id="lev"><tr><th>Leverandør</th><th class="tal">Varer</th><th class="tal">Helt udsolgt</th><th class="tal">Udsolgt med webshop-flueben</th><th>Vareliste fra</th><th></th></tr>
-{% for l in leverandoerer %}{% set navn = navne.get(l.levnr, 'Leverandør ' ~ l.levnr) %}<tr data-navn="{{ navn|lower }}"><td>{{ navn }}</td><td class="tal">{{ l.varer }}</td><td class="tal">{{ l.varer - l.paa_lager }}</td><td class="tal">{{ l.med_flueben }}{% if l.ulaest %}<br><span class="lille">{{ l.ulaest }} ikke læst</span>{% endif %}</td><td>{{ l.sidst_set|dkdato }}</td><td class="tal"><a class="knap lille-knap" href="/butiksdata/oprydning/webshop/leverandoer/{{ l.levnr }}" aria-label="Ryd op i {{ navn }}">Ryd op</a></td></tr>{% endfor %}</table></div>
-<script>document.getElementById('find').addEventListener('input', e => document.querySelectorAll('#lev tr[data-navn]').forEach(r => r.hidden = !r.dataset.navn.includes(e.target.value.trim().toLowerCase())));</script>
-{% else %}<p>Indlæs først en vareliste under Produkter.</p><a class="knap" href="/butiksdata/produkter">Åbn Produkter</a>{% endif %}</div>
 <div class="kort"><h2>Natkørsel</h2>
 <p>Om natten henter robotten varelisten og læser webshop-flueben, EAN og købs- og salgsdatoer i DDD. Den ændrer aldrig noget.</p>
 <p>Læst indtil nu: {{ nat.varer }} varer, {{ nat.status }} med webshop-status, {{ nat.datoer }} med datoer, {{ nat.billeder }} med billede.</p>
