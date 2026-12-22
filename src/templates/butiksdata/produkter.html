@@ -18,12 +18,9 @@
 <p>Appen henter selv nye billeder hver nat. Den læser kun i SUMOshop og ændrer ikke noget.</p>
 <form method="post" action="/butiksdata/produkter/hent-billeder"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer" {{ 'disabled' if billeder.arbejder.locked() }}>Hent billeder nu</button></form>
 {% if billeder.besked %}<p class="lille">{{ billeder.besked }}</p>{% endif %}</div>
-<div class="kort"><h2>Billeder fra DK Company</h2>
-<p>Find billeder til b.young, Kaffe og Pulz i DK Companys billedbank, og læg dem på varerne på én gang.</p>
-<p><a class="knap sekundaer" href="/butiksdata/produkter/billedbank">Hent billeder fra DK Company</a></p></div>
-<div class="kort"><h2>Leverandørernes billedsider</h2>
-<p>Skriv, hvor I finder billeder hos hver leverandør. Så åbner knappen på varen den rigtige side.</p>
-<p><a class="knap sekundaer" href="/butiksdata/produkter/billedsider">Ret billedsider</a></p></div>
+<div class="kort"><h2>Billedsteder</h2>
+<p>Her står, hvor billederne hentes hos hver leverandør.</p>
+<p><a class="knap sekundaer" href="/webshop/billedsteder">Åbn billedsteder</a></p></div>
 <div class="kort"><h2>Indlæs vareliste fra DDD</h2>
 <p>Bestil Udskrifter, Vareliste i DDD uden fluebenet Nulskip, og vælg PDF'en her. Varer, der ikke står på listen, bliver liggende.</p>
 <form method="post" action="/butiksdata/produkter/indlaes" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}">

@@ -1,16 +1,18 @@
-{% extends "base.html" %}{% from "butiksdata/_varelinje.html" import varelinje, opslag_dialog, billedskript %}{% from "webshop/_faelles.html" import leverandoervalg, laes_igen %}{% block titel %}Produkter uden billeder · Webshop{% endblock %}
+{% extends "base.html" %}{% from "butiksdata/_varelinje.html" import varelinje, opslag_dialog, billedskript %}{% from "webshop/_faelles.html" import billedfiltre %}{% block titel %}Produkter uden billeder · Webshop{% endblock %}
 {% block indhold %}
-<div class="kort"><h1>Produkter uden billeder</h1>
-<p>Varer, der er oprettet i SUMOshop, men mangler billede på mindst én farve. De nyeste står øverst. Fold en vare ud for at lægge billeder ind.</p>
-<form method="get" class="gitter">{{ leverandoervalg(leverandoerer, lev) }}
-<div><label for="lager">Lager</label><select id="lager" name="lager"><option value="ja" {{ 'selected' if lager == 'ja' }}>Farven er på lager</option><option value="alle" {{ 'selected' if lager != 'ja' }}>Alle varer</option></select></div>
-<div><label for="vises">I webshoppen</label><select id="vises" name="vises"><option value="">Alle</option><option value="ja" {{ 'selected' if vises == 'ja' }}>Vises for kunderne</option><option value="nej" {{ 'selected' if vises == 'nej' }}>Skjult</option></select></div>
-<div style="align-self:end"><button>Vis</button></div></form>
-<div class="knaprække"><a class="knap sekundaer" href="/butiksdata/produkter/billedbank">Hent billeder fra DK Company</a></div></div>
-{% if varer %}<div class="kort vareliste"><h2>{{ varer|length }} {{ 'vare' if varer|length == 1 else 'varer' }} mangler billede</h2>
+<div class="kort"><div class="knaprække"><a class="knap sekundaer lille-knap" href="/webshop/uden-billeder?lager={{ lager|urlencode }}&amp;vises={{ vises }}">Vælg en anden leverandør</a></div>
+<h1>{{ levnavn or 'Alle leverandører' }}</h1>
+<p><b>{{ varer|length }}</b> {{ 'vare' if varer|length == 1 else 'varer' }} mangler billede i SUMOshop.</p>
+<form method="get" class="gitter"><input type="hidden" name="lev" value="{{ lev }}">{{ billedfiltre(lager, vises) }}<div style="align-self:end"><button>Vis</button></div></form></div>
+{% if levnavn %}<div class="kort"><h2>Her henter du billeder til {{ levnavn }}</h2>
+{% if steder %}<div class="knaprække">{% for s in steder %}<a class="knap" href="{{ s.forside }}" target="_blank" rel="noopener noreferrer">Åbn {{ s.navn }}</a>{% endfor %}
+{% if zip %}<a class="knap" href="/butiksdata/produkter/billedbank?lev={{ nr }}">Hent til mange varer på én gang</a>{% endif %}
+<a class="knap sekundaer" href="/webshop/billedsteder/{{ nr }}">Ret billedsteder</a></div>
+{% for s in steder if s.note %}<p class="lille">{{ s.navn }}: {{ s.note }}</p>{% endfor %}
+{% else %}<p>Der er ikke sat et billedsted op. Indtil da kan du søge på nettet fra hver vare.</p><p><a class="knap" href="/webshop/billedsteder/{{ nr }}">Sæt billedsted op</a></p>{% endif %}</div>{% endif %}
+{% if varer %}<div class="kort vareliste"><h2>Varer</h2><p class="lille">Fold en vare ud for at finde billedet og lægge det på. De nyeste står øverst.</p>
 {% for v in varer[:maks] %}{{ varelinje(v, navne.get(v.levnr, 'Leverandør ' ~ v.levnr), web_tekst, note=v.note) }}{% endfor %}
-{% if varer|length > maks %}<p class="lille">Viser de første {{ maks }}. Vælg en leverandør for at se resten.</p>{% endif %}</div>
+{% if varer|length > maks %}<p class="lille">Viser de første {{ maks }}.</p>{% endif %}</div>
 {% else %}<div class="kort"><p>Ingen varer mangler billede med det valg.</p></div>{% endif %}
-{{ laes_igen(csrf, 'billeder', henter, hentebesked) }}
 {{ opslag_dialog() }}{{ billedskript(csrf) }}
 {% endblock %}

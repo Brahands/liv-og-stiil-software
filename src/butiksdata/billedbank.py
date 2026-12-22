@@ -37,12 +37,14 @@ class Billedbank:
 
     # ---------- hvad mangler ----------
     def leverandoerer(self, navne: dict[int, str]) -> set[int]:
-        return {nr for nr, a in self.egne.billedsider(navne).items() if urlsplit(a).hostname == VAERT}
+        return {nr for nr, steder in self.egne.billedsteder(navne).items() if any(urlsplit(s["adresse"]).hostname == VAERT for s in steder)}
 
-    def mangler(self, navne: dict[int, str]) -> list[dict]:
-        """Varer på lager, hvor mindst én farve på lager er uden billede."""
+    def mangler(self, navne: dict[int, str], kun: int | None = None) -> list[dict]:
+        """Varer på lager, hvor mindst én farve på lager er uden billede. kun: én leverandør."""
         ud = []
         for lev in sorted(self.leverandoerer(navne)):
+            if kun and lev != kun:
+                continue
             for p in self.produkter.liste(lev, lager="ja"):
                 uden = [f["farve"] for f in self.egne.pr_farve(p) if f["antal"] > 0 and not f["egne"] and not f["webshop"]]
                 if uden:
