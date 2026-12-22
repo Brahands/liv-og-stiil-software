@@ -49,6 +49,7 @@ class DddRobot:
         self.bruger = bruger    # DDD-bruger til brugerlogin (DDD_BRUGER i .env)
         self.kode = kode        # DDD_KODE i .env; Brian skriver den selv, den vises og logges aldrig
         self.logget_af = True
+        self.logget_ind = False  # om login lykkedes i den seneste session
 
     # ---------- browser ----------
     def _browser(self, p):
@@ -103,7 +104,8 @@ class DddRobot:
             if m is not None and self._er_logget_ind(m):
                 log.info("DDD: brugerlogin som %s", self.bruger)
                 return
-        raise LoginKraevet("DDD afviste brugerloginet. Tjek DDD_BRUGER og DDD_KODE i .env.")
+        raise LoginKraevet("DDD afviste brugerloginet. Er DDD åben i en anden browser på MSI'en, så log ud der, og tryk "
+                           "'Hent manglende nu'. Ellers tjek DDD_BRUGER og DDD_KODE i .env.")
 
     def _aabn_portal(self, page) -> None:
         """Åbner DDD via forsiden, som husker maskinen (master-login). Kommer DDD's brugerlogin, logger
@@ -242,11 +244,13 @@ class DddRobot:
         from playwright.sync_api import sync_playwright
 
         with PROFIL_LAAS, sync_playwright() as p:
+            self.logget_ind = False
             ctx = self._browser(p)
             try:
                 page = ctx.pages[0] if ctx.pages else ctx.new_page()
                 try:
                     self._aabn_portal(page)
+                    self.logget_ind = True
                     for h in handlinger:
                         h(self, page)
                     slut = time.time() + max_sekunder
