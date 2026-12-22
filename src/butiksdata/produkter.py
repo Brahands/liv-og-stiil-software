@@ -34,7 +34,11 @@ CREATE TABLE IF NOT EXISTS variant (
 CREATE INDEX IF NOT EXISTS variant_produkt ON variant (produkt_id);
 CREATE TABLE IF NOT EXISTS variant_ean (edbnr INTEGER PRIMARY KEY, ean TEXT NOT NULL, tid TEXT NOT NULL);  -- læst i DDD
 CREATE TABLE IF NOT EXISTS sumo_vare (  -- varer i SUMOshop, typisk én pr. farve (se produktbilleder.py)
-    id INTEGER PRIMARY KEY, titel TEXT NOT NULL, aktiv INTEGER NOT NULL, billede INTEGER NOT NULL DEFAULT 0, tjekket TEXT);
+    id INTEGER PRIMARY KEY, titel TEXT NOT NULL, aktiv INTEGER NOT NULL, billede INTEGER NOT NULL DEFAULT 0, tjekket TEXT,
+    oprettet TEXT,     -- oprettelsesdatoen i SUMOshop. '' = SUMOshop kender den ikke
+    set_foerst TEXT);  -- den dag, appen så varen første gang (NULL for dem fra før 22-12-2026)
+CREATE TABLE IF NOT EXISTS edb_log (  -- hvor langt oprettelserne i DDD er nået, dag for dag
+    dato TEXT PRIMARY KEY, hoejeste INTEGER NOT NULL, nye_varianter INTEGER NOT NULL, nye_varer INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sumo_variant (edbnr INTEGER PRIMARY KEY, sumo_id INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS sumo_variant_vare ON sumo_variant (sumo_id);
 CREATE TABLE IF NOT EXISTS eget_billede (  -- lagt op i appen (se egne_billeder.py). Laveste orden er hovedbilledet
@@ -149,6 +153,13 @@ class Produkter:
             for navn, art in (("tal", "TEXT"), ("aendret", "INTEGER NOT NULL DEFAULT 0"), ("orden", "TEXT")):  # kom til 22-12-2026
                 if navn not in har:
                     c.execute(f"ALTER TABLE produkt ADD COLUMN {navn} {art}")
+            har = {r["name"] for r in c.execute("PRAGMA table_info(sumo_vare)")}
+            for navn in ("oprettet", "set_foerst"):
+                if navn not in har:
+                    c.execute(f"ALTER TABLE sumo_vare ADD COLUMN {navn} TEXT")
+            # Loggen begynder ved den seneste vareliste, appen allerede har læst
+            c.execute("INSERT INTO edb_log SELECT (SELECT MAX(listedato) FROM indlaesning), MAX(edbnr), 0, 0 FROM variant "
+                      "WHERE NOT EXISTS (SELECT 1 FROM edb_log) HAVING MAX(edbnr) IS NOT NULL AND (SELECT MAX(listedato) FROM indlaesning) IS NOT NULL")
 
     def indlaes_pdf(self, data: bytes) -> dict:
         return self.indlaes(laes_pdf(data))
@@ -159,6 +170,7 @@ class Produkter:
         varer = [x for x in liste.varer if x.varianter]  # uden varianter er der hverken lager eller EDB-nr. at kende varen på
         dato, nye = liste.dato.isoformat(), 0
         with self.db.transaktion() as c:
+            hoejeste = c.execute("SELECT MAX(hoejeste) FROM edb_log").fetchone()[0]
             nyere = c.execute("SELECT MAX(listedato) FROM indlaesning").fetchone()[0]
             if nyere and nyere > dato:
                 raise IkkeVareliste(f"Listen er fra {dato}, men der er allerede indlæst en fra {nyere}.")
@@ -189,6 +201,11 @@ class Produkter:
                               [(v.edbnr, pid, i, v.tekst, v.kost_oere, v.salg_oere, v.antal)
                                for i, v in enumerate(x.varianter)])
             self._gem_tomme(c, liste, dato)
+            numre = [v.edbnr for x in varer for v in x.varianter]
+            nye_numre = sum(n > hoejeste for n in numre) if hoejeste is not None else 0  # den første liste er udgangspunktet
+            c.execute("INSERT INTO edb_log VALUES (?,?,?,?) ON CONFLICT(dato) DO UPDATE SET hoejeste=excluded.hoejeste, "
+                      "nye_varianter=nye_varianter+excluded.nye_varianter, nye_varer=nye_varer+excluded.nye_varer",
+                      (dato, max([hoejeste or 0, *numre]), nye_numre, nye if hoejeste is not None else 0))
             varianter = sum(len(x.varianter) for x in varer)
             c.execute("DELETE FROM produkt WHERE id NOT IN (SELECT produkt_id FROM variant)")
             c.execute("INSERT INTO indlaesning (tid, listedato, varer, varianter, nye, leverandoerer) VALUES (?,?,?,?,?,?)",
@@ -332,7 +349,7 @@ class Produkter:
              " AND d.dessin=p.dessin) AS ens "
              "FROM produkt p LEFT JOIN variant v ON v.produkt_id=p.id ")
 
-    _VARIANT = ("SELECT v.*, a.ean AS laest_ean, s.id AS sumo_id, s.aktiv AS sumo_aktiv, COALESCE(s.billede,0) AS har_billede FROM variant v "
+    _VARIANT = ("SELECT v.*, a.ean AS laest_ean, s.id AS sumo_id, s.aktiv AS sumo_aktiv, s.tjekket AS sumo_tjekket, COALESCE(s.billede,0) AS har_billede FROM variant v "
                 "LEFT JOIN sumo_variant k ON k.edbnr=v.edbnr LEFT JOIN sumo_vare s ON s.id=k.sumo_id "
                 "LEFT JOIN variant_ean a ON a.edbnr=v.edbnr ")
 
@@ -386,9 +403,13 @@ class Produkter:
                 "AS paa_lager, SUM(web IN ('ja','delvis') AND NOT EXISTS (SELECT 1 FROM variant v WHERE v.produkt_id=p.id AND v.antal>0)) AS med_flueben, "
                 "SUM(web IN ('','fejl') AND NOT EXISTS (SELECT 1 FROM variant v WHERE v.produkt_id=p.id AND v.antal>0)) AS ulaest, MAX(sidst_set) AS sidst_set FROM produkt p GROUP BY levnr ORDER BY levnr")]
 
-    def liste(self, levnr: int | None = None, soeg: str = "", lager: str = "", web: str = "", maks: int | None = None, billede: str = "") -> list[dict]:
+    def liste(self, levnr: int | None = None, soeg: str = "", lager: str = "", web: str = "", maks: int | None = None, billede: str = "", ider: list[int] | None = None) -> list[dict]:
         """lager: 'ja' = mindst én farve/størrelse på lager, 'nej' = hele familien er udsolgt. billede: 'mangler' = varen har slet intet billede."""
         hvor, arg = [], []
+        kun = json.dumps(ider) if ider is not None else None
+        if kun is not None:
+            hvor.append("p.id IN (SELECT value FROM json_each(?))")
+            arg.append(kun)
         if levnr is not None:
             hvor.append("p.levnr=?")
             arg.append(levnr)
@@ -415,7 +436,8 @@ class Produkter:
             sql += f" LIMIT {int(maks)}"
         with self.db.forbindelse() as c:
             varer = {r["id"]: {**dict(r), "variantliste": []} for r in c.execute(sql, arg)}
-            for r in c.execute(self._VARIANT + "ORDER BY v.produkt_id, v.nr"):
+            for r in c.execute(self._VARIANT + ("WHERE v.produkt_id IN (SELECT value FROM json_each(?)) " if kun is not None else "")
+                               + "ORDER BY v.produkt_id, v.nr", (kun,) if kun is not None else ()):
                 if r["produkt_id"] in varer:
                     varer[r["produkt_id"]]["variantliste"].append(dict(r))
             egne = self._egne(c)

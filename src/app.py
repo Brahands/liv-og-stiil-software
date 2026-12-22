@@ -28,6 +28,7 @@ from .integrationer.sumoshop import SumoShop
 from .rapporter import web as rapporter_web
 from .finans import web as finans_web
 from .finans.el import ElAfregninger
+from .webshop import web as webshop_omraade
 from .liv_og_stiil import billeder, brugere
 from .loyalitet import kunde, personale
 from .loyalitet import kundeaften, wallet_web
@@ -166,6 +167,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.include_router(varesletning_web.router)
     app.include_router(webshop_web.router)
     app.include_router(produkter_web.router)
+    app.include_router(webshop_omraade.router)
     app.include_router(butiksdata_web.router)
     app.include_router(rapporter_web.router)
     return app

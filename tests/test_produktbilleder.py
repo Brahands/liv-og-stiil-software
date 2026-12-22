@@ -92,7 +92,7 @@ def test_halv_liste_afvises(b):
 
 def test_fejl_proeves_igen_efter_en_time(b, monkeypatch):
     from datetime import datetime, timedelta, timezone
-    tid = [datetime(2026, 12, 22, 3, 0, tzinfo=timezone.utc)]
+    tid = [datetime(2026, 12, 22, 5, 0, tzinfo=timezone.utc)]
     monkeypatch.setattr("src.butiksdata.produktbilleder.nu", lambda: tid[0])
 
     def tik():
