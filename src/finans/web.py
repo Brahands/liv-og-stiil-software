@@ -2,6 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse, Response
 
+from ..integrationer.economic import Economic, EconomicFejl
 from ..liv_og_stiil.brugere import kraev_rolle
 from ..web import besked, tjek_csrf, vis
 from .el import Dublet
@@ -120,3 +121,27 @@ async def gem_indstillinger(request: Request):
             e.gem_maalernavn(k.removeprefix("maaler_"), str(v))
     besked(request, "Indstillingerne er gemt.")
     return RedirectResponse("/finans/el-indstillinger", 303)
+
+
+# ---------- e-conomic ----------
+
+def economic(request: Request) -> Economic:
+    ind = request.app.state.ind
+    return Economic(ind.economic_app_token, ind.economic_aftale_token)
+
+
+@router.get("/economic")
+def economic_side(request: Request):
+    e = economic(request)
+    return vis(request, "finans/economic.html", klar=e.klar, aftale=None, fejl=None)
+
+
+@router.post("/economic/test")
+def economic_test(request: Request):
+    e = economic(request)
+    aftale, fejl = None, None
+    try:
+        aftale = e.om_aftalen()
+    except EconomicFejl as ex:
+        fejl = str(ex)
+    return vis(request, "finans/economic.html", klar=e.klar, aftale=aftale, fejl=fejl)

@@ -61,7 +61,8 @@ OMRAADER = [
         "noegle": "finans", "navn": "Finans",
         "tekst": "Fakturaer, el-afregninger, kontoudtog og bogføring. Kun for ejere.",
         "start": "/finans/el", "roller": ("ejer",), "stier": ("/finans",),
-        "menu": [("El (Verdo)", "/finans/el"), ("Konti og målere", "/finans/el-indstillinger")],
+        "menu": [("El (Verdo)", "/finans/el"), ("Konti og målere", "/finans/el-indstillinger"),
+                 ("e-conomic", "/finans/economic")],
     },
     {
         "noegle": "liv-og-stiil", "navn": "Liv og Stiil",
