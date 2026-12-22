@@ -408,6 +408,15 @@ def test_robot_slaar_datoer_op(ddd):
     assert ud[varer[0]] == Bevaegelser(0, date(2022, 9, 30), date(2022, 9, 30), date(2022, 10, 21), date(2024, 2, 20))
     assert ud[varer[2]] == Bevaegelser(0, date(2025, 2, 1), date(2025, 4, 3), None, None)
     assert varer[3] in ud and fejl == ["9999"] and not sider.slettet
+    # DDD skriver nogle gange "-" i stedet for en tom dato. Er kun den ene af to datoer udfyldt, gemmes intet.
+    sider.varer[21]["datoer"] = ["01/02/2025", "03/04/2025", "-", "-"]
+    ud.clear()
+    robot.slaa_op([varer[2]], ud.__setitem__, lambda v, b: fejl.append(b))
+    assert ud[varer[2]] == Bevaegelser(0, date(2025, 2, 1), date(2025, 4, 3), None, None)
+    sider.varer[21]["datoer"] = ["01/02/2025", "03/04/2025", "21/10/2022", "-"]
+    ud.clear()
+    robot.slaa_op([varer[2]], ud.__setitem__, lambda v, b: fejl.append(b))
+    assert not ud and "kun den ene" in fejl[-1]
 
 
 def test_kun_stille_varer_er_klar(w):

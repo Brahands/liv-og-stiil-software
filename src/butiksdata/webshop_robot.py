@@ -303,7 +303,9 @@ class WebshopRobot(VareRobot):
         if [n for n, _ in datoer] != ["Første", "Seneste"] * 2:
             raise RobotFejl(f"{vare.navn}: datoerne står ikke som ventet i DDD's opslag.")
         try:
-            tal = [datetime.strptime(v, "%d/%m/%Y").date() if v else None for _, v in datoer]
+            tal = [datetime.strptime(v, "%d/%m/%Y").date() if v not in ("", "-") else None for _, v in datoer]  # "-" = ingen dato
+            if (tal[0] is None) != (tal[1] is None) or (tal[2] is None) != (tal[3] is None):
+                raise ValueError("kun den ene af datoerne Første og Seneste er udfyldt")
             return Bevaegelser(int(felter["Lagerantal"].replace(".", "")), *tal)
         except ValueError as e:
             raise RobotFejl(f"{vare.navn}: DDD's opslag har en værdi, der ikke kan læses ({e}).") from e
