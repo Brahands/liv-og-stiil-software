@@ -358,3 +358,21 @@ def test_kvittering_paa_mail_i_stedet_for_sms(klub):
     sendt = klub.udbakke()
     assert [b["kanal"] for b in sendt] == ["mail"]
     assert "750 kr" in sendt[0]["tekst"] and "bon 4711" in sendt[0]["tekst"] and "2 af 10" in sendt[0]["tekst"]
+
+
+def test_soegning_fra_3_tegn_i_navn_mobil_og_email(klub):
+    aktivt_medlem(klub, "Anette Rasmussen", "41817277", "anette@livogstiil.dk")
+    aktivt_medlem(klub, "Brian Rasmussen", "40457277")
+    aktivt_medlem(klub, "Helle Jensen", "20304050")
+    navne = lambda q: [m["navn"] for m in klub.soeg(q)]  # noqa: E731
+    assert navne("") == [] and navne("an") == []
+    assert navne("ras") == ["Anette Rasmussen", "Brian Rasmussen"]
+    assert navne("sen") == ["Anette Rasmussen", "Brian Rasmussen", "Helle Jensen"]
+    assert navne("tte") == ["Anette Rasmussen"]
+    assert navne("an ras") == ["Anette Rasmussen", "Brian Rasmussen"]
+    assert navne("ane ras") == ["Anette Rasmussen"]
+    assert navne("40 45") == ["Brian Rasmussen"]
+    assert navne("7277") == ["Anette Rasmussen", "Brian Rasmussen"]
+    assert navne("livogstiil") == ["Anette Rasmussen"]
+    with pytest.raises(KlubFejl):
+        klub.opret_testkunder()  # kun i testmiljøet

@@ -222,17 +222,45 @@ class Klub:
             return c.execute("SELECT * FROM medlemmer WHERE email=? COLLATE NOCASE ORDER BY sidst_aktiv DESC LIMIT 1",
                              ((email or "").strip().lower(),)).fetchone()
 
-    def soeg(self, q: str, graense: int = 50):
+    MIN_SOEG = 3
+
+    def soeg(self, q: str, graense: int = 200):
+        """Søger først fra 3 tegn, så personalet ikke ser hele kundelisten på én gang.
+        Bogstaver findes hvor som helst i navnet eller e-mailen ("ras" finder Rasmussen, "sen" alle -sen).
+        Flere ord skal alle passe ("an ras" finder Anette Rasmussen). Tal søges i mobilnummeret."""
         q = (q or "").strip()
+        if len(q.replace(" ", "")) < self.MIN_SOEG:
+            return []
         with self.db.forbindelse() as c:
-            if not q:
-                return c.execute("SELECT * FROM medlemmer ORDER BY sidst_aktiv DESC LIMIT ?", (graense,)).fetchall()
             cifre = re.sub(r"\D", "", q)
-            if len(cifre) >= 3:
+            if len(cifre) >= self.MIN_SOEG and not re.search(r"[^\d\s+]", q):
                 return c.execute("SELECT * FROM medlemmer WHERE mobil LIKE ? ORDER BY navn LIMIT ?",
                                  (f"%{cifre}%", graense)).fetchall()
-            return c.execute("SELECT * FROM medlemmer WHERE navn LIKE ? OR email LIKE ? ORDER BY navn LIMIT ?",
-                             (f"%{q}%", f"%{q}%", graense)).fetchall()
+            ord_ = q.lower().split()
+            where = " AND ".join(["(lower(navn) LIKE ? OR lower(COALESCE(email,'')) LIKE ?)"] * len(ord_))
+            args = [a for o in ord_ for a in (f"%{o}%", f"%{o}%")]
+            return c.execute(f"SELECT * FROM medlemmer WHERE {where} ORDER BY navn LIMIT ?", (*args, graense)).fetchall()
+
+    def opret_testkunder(self) -> int:
+        """Kun i testmiljøet: opretter opdigtede kunder med forskellige klip, så søgning og lister kan prøves."""
+        if not self.ind.er_test:
+            raise KlubFejl("Testkunder kan kun oprettes i testmiljøet.")
+        fornavne = ["Anette", "Brian", "Helle", "Mette", "Susanne", "Hanne", "Lone", "Pia", "Tina", "Karin",
+                    "Lene", "Charlotte", "Annette", "Bente", "Dorthe", "Jane", "Maria", "Louise", "Camilla", "Rikke"]
+        efternavne = ["Rasmussen", "Jensen", "Nielsen", "Hansen", "Pedersen", "Andersen", "Christensen", "Larsen",
+                      "Sørensen", "Madsen", "Kristensen", "Olsen", "Thomsen", "Poulsen", "Johansen", "Møller"]
+        antal = 0
+        for i in range(60):
+            navn = f"{fornavne[i % len(fornavne)]} {efternavne[(i * 7) % len(efternavne)]}"
+            mobil = f"4599{i:06d}"
+            if self.hent_via_mobil(mobil):
+                continue
+            mid = self.opret_medlem(navn, mobil, None, status="afventer", oprettet_af="testkunde")
+            self.aktiver(mid, {"medlem": True}, "testkunde")
+            for _ in range(i % 7):
+                self.registrer_koeb(mid, 40000, "testkunde")
+            antal += 1
+        return antal
 
     def opret_medlem(self, navn: str, mobil: str, email: str | None, *, status: str, oprettet_af: str) -> int:
         navn = (navn or "").strip()

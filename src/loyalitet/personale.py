@@ -27,11 +27,22 @@ def hent_medlem(request: Request, medlem_id: int):
     return m
 
 
+def _resultater(request: Request, q: str):
+    k = klub(request)
+    return [(m, k.status(m["id"])) for m in k.soeg(q)]
+
+
 @router.get("")
 def forside(request: Request, q: str = ""):
-    k = klub(request)
-    resultater = [(m, k.status(m["id"])) for m in k.soeg(q)]
-    return vis(request, "loyalitet/forside.html", q=q, resultater=resultater, vis_mobil=vis_mobil)
+    return vis(request, "loyalitet/forside.html", q=q, resultater=_resultater(request, q), vis_mobil=vis_mobil,
+               min_soeg=klub(request).MIN_SOEG)
+
+
+@router.get("/soeg")
+def soeg(request: Request, q: str = ""):
+    """Bruges af søgefeltet, mens man skriver: kun resultatlisten."""
+    return vis(request, "loyalitet/_resultater.html", q=q, resultater=_resultater(request, q), vis_mobil=vis_mobil,
+               min_soeg=klub(request).MIN_SOEG)
 
 
 @router.post("/kunde")
@@ -218,7 +229,27 @@ def opsaetning(request: Request):
     if request.state.bruger["rolle"] == "ejer":
         undersider.append({"navn": "Wallet", "href": "/loyalitet/opsaetning/wallet",
                            "tekst": "Klippekortet i Apple Wallet og Google Wallet, og beskeder til kortene."})
+    if request.state.bruger["rolle"] == "ejer" and request.app.state.ind.er_test:
+        undersider.append({"navn": "Opret testkunder", "href": "/loyalitet/opsaetning/testkunder",
+                           "tekst": "Kun på testsiden: 60 opdigtede kunder med forskellige klip, så søgningen kan prøves."})
     return vis(request, "omraade_forside.html", omraade={"noegle": "loyalitet", "navn": "Opsætning", "undersider": undersider})
+
+
+@router.get("/opsaetning/testkunder", dependencies=[Depends(kraev_rolle("ejer"))])
+def testkunder_side(request: Request):
+    if not request.app.state.ind.er_test:
+        raise HTTPException(404)
+    return vis(request, "loyalitet/testkunder.html")
+
+
+@router.post("/opsaetning/testkunder", dependencies=[Depends(kraev_rolle("ejer"))])
+def testkunder(request: Request):
+    try:
+        n = klub(request).opret_testkunder()
+        besked(request, f"{n} testkunder er oprettet. Prøv at søge efter fx 'ras' eller 'sen'.")
+    except KlubFejl as e:
+        besked(request, str(e), "fejl")
+    return RedirectResponse("/loyalitet", 303)
 
 
 @router.get("/udbakke")
