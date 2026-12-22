@@ -133,6 +133,12 @@ def personale_manifest(request: Request):
     return manifest("Liv & Stiil Portal", "/", "/", _ikon(request).version(), kort_navn="Liv & Stiil Portal")
 
 
+@router.get("/dashboard.webmanifest")
+def dashboard_manifest(request: Request):
+    """Egen genvej, der åbner Dashboard direkte (dagens omsætning). Ligger uden for /dashboard, så den kan hentes uden login."""
+    return manifest("Liv & Stiil Dashboard", "/dashboard", "/", _ikon(request).version(), kort_navn="Dashboard")
+
+
 @router.post("/indstillinger/billeder/app-ikon", dependencies=[Depends(tjek_csrf)])
 async def upload(request: Request, bruger=Depends(kraev_rolle("ejer"))):
     fil = (await request.form()).get("billede")

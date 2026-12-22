@@ -482,6 +482,11 @@ def test_hjemmeskaerm_ikon_og_manifest(ind):
                                "brugernavn": "brian", "kodeord": "hemmeligt-kodeord"})
         side = c.get("/indstillinger/billeder").text
         assert 'id="app-ikon"' in side
+        mf = json.loads(c.get("/dashboard.webmanifest").text)
+        assert mf["start_url"] == "/dashboard" and mf["short_name"] == "Dashboard" and mf["id"] != "/"
+        dash = c.get("/dashboard").text
+        assert 'href="/dashboard.webmanifest"' in dash and 'href="/manifest.webmanifest"' not in dash
+        assert 'apple-mobile-web-app-title" content="Dashboard"' in dash and "Læg Dashboard på hjemmeskærmen" in dash
         konto = c.get("/konto").text
         assert 'id="hjemmeskaerm" data-altid="1"' in konto and "Læg Liv &amp; Stiil Portal på hjemmeskærmen" in konto
         assert 'apple-mobile-web-app-title" content="Liv &amp; Stiil Portal"' in konto

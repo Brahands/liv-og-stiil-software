@@ -3,7 +3,7 @@
 (function () {
   var boks = document.getElementById("hjemmeskaerm");
   if (!boks) return;
-  var NOEGLE = "hjemmeskaerm-nej-tak";
+  var NOEGLE = boks.dataset.noegle || "hjemmeskaerm-nej-tak";
   var fraHjemmeskaerm = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
   // data-altid (Min konto): vises, selv om man har sagt "Nej tak" et andet sted
   var altid = boks.dataset.altid === "1";
