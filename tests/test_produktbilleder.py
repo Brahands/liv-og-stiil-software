@@ -33,6 +33,8 @@ class Shop:
             assert r.headers["authorization"].startswith("Basic ")
             if r.headers["accept"] != "application/json":
                 return httpx.Response(200, text="<results><result></result></results>", headers={"content-type": "text/xml"})
+            if "ids" in r.url.params:
+                return httpx.Response(200, json=[{**v, "cost": 5} for v in self.varer if str(v["id"]) == r.url.params["ids"]])
             o, l = int(r.url.params["offset"]), int(r.url.params["limit"])
             return httpx.Response(200, json=self.varer[o:o + l])
         assert "authorization" not in r.headers  # nøglen sendes kun til API'et
@@ -114,3 +116,9 @@ def test_filter_flueben_men_skjult_i_webshoppen(b):
     assert [v["id"] for v in b.produkter.liste(web="skjult")] == [1]
     b.produkter.saet_web(1, "nej")
     assert b.produkter.liste(web="skjult") == []
+
+
+def test_en_vare_hentes_paa_id(b):
+    v = b.sumo.vare(101)
+    assert v["title"] == "vare 101" and v["enabled"] is False and "cost" not in v
+    assert b.sumo.vare(999) is None

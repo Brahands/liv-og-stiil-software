@@ -1,18 +1,29 @@
-{% extends "base.html" %}{% block titel %}Kørsel {{ k.id }} · Webshop-oprydning{% endblock %}
+{% extends "base.html" %}{% from "butiksdata/_wo.html" import spoerg_script, tilbage_knap, tilbage_dialog, jobvarer %}{% block titel %}Job {{ k.id }} · Webshop-oprydning{% endblock %}
 {% block indhold %}
-{% set sti = '/butiksdata/webshop-oprydning/koersel/' ~ k.id %}
-<div class="kort"><h1>{{ k.levnavn }}, kørsel {{ k.id }}</h1>
-<p><b>{{ status_tekst[k.status] }}.</b> {{ k.besked }}</p>
+{% set sti = '/butiksdata/webshop-oprydning/koersel/' ~ k.id %}{% set n = k.varer|length %}{% set ting = '1 vare' if n == 1 else n ~ ' varer' %}{% set i_gang = k.status in ('laeser', 'koerer', 'fortryder') %}
+<div class="kort"><h1>{{ k.levnavn }}, job {{ k.id }}</h1>
+{% if i_gang %}<div class="besked advarsel jobigang"><span class="snurre" aria-hidden="true"></span><p role="status"><b>Jobbet er påbegyndt. Du skal ikke trykke igen.</b><br>
+{% if k.status == 'laeser' %}Robotten læser {{ ting }} i DDD og gemmer en kopi.{{ ' Bagefter fjerner den fluebenene.' if k.godkendt else ' Den ændrer intet.' }}{% elif k.status == 'koerer' %}Kopien er gemt. Robotten fjerner webshop-fluebenene: {{ faerdige }} af {{ n }} er færdige.{% else %}Robotten sætter fluebenene tilbage: {{ faerdige }} færdige.{% endif %} Siden opdaterer sig selv.</p></div>
+<script>setTimeout(() => location.reload(), 4000);</script><noscript><a class="knap sekundaer" href="">Opdatér siden</a></noscript>
+{% else %}<div class="besked {{ 'fejl' if k.status in ('stoppet', 'fejl') else 'advarsel' if k.status == 'klar' else '' }}"><b>{{ status_tekst[k.status] }}.</b> {{ k.besked }}</div>{% endif %}
 <p class="lille">Oprettet {{ k.oprettet|tid }} af {{ k.oprettet_af }}.{% if k.godkendt %} Godkendt {{ k.godkendt|tid }} af {{ k.godkendt_af }}.{% endif %}{% if k.fortrudt %} Fortrudt {{ k.fortrudt|tid }} af {{ k.fortrudt_af }}.{% endif %}</p>
-{% if k.status in ('laeser', 'koerer', 'fortryder') %}<p><a href="">Opdatér siden</a></p>{% endif %}
-{% if k.status == 'klar' %}<form method="post" action="{{ sti }}/godkend"><input type="hidden" name="csrf" value="{{ csrf }}">
-<label for="antal">Skriv {{ k.varer|length }} for at fjerne {{ 'varen' if k.varer|length == 1 else 'varerne' }} nedenfor fra webshoppen</label><input name="antal" id="antal" inputmode="numeric" autocomplete="off" required style="max-width:8rem">
-<p><button class="fare" {{ 'disabled' if koerer }}>Fjern fra webshoppen</button></p></form>{% endif %}
-{% if kan_fortrydes %}<form method="post" action="{{ sti }}/fortryd"><input type="hidden" name="csrf" value="{{ csrf }}"><p>Fortryd sætter hvert flueben tilbage, som det stod i kopien.</p><button {{ 'disabled' if koerer }}>Fortryd kørsel</button></form>{% endif %}
-{% if k.status == 'fortrudt' and not k.hjemmeside_ok %}<form method="post" action="{{ sti }}/hjemmeside-ok"><input type="hidden" name="csrf" value="{{ csrf }}"><p>Se efter på livogstiil.dk, om varen er tilbage med tekst, billeder og kategori.</p><button>Ja, varen er tilbage på hjemmesiden</button></form>{% endif %}
+{% if k.status == 'klar' %}<p>Prøven er færdig, og intet er slettet. Vil du fjerne {{ 'varen' if n == 1 else 'varerne' }} fra webshoppen, så tryk her:</p>
+<button type="button" class="fare" data-spoerg="sikker" {{ 'disabled' if koerer }}>Slet {{ n }} {{ 'webshop-artikel' if n == 1 else 'webshop-artikler' }} i DDD</button>
+<dialog id="sikker" aria-labelledby="sikker-titel"><form method="post" action="{{ sti }}/godkend"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="antal" value="{{ n }}"><h2 id="sikker-titel">Er du sikker?</h2>
+<p>Er du sikker på, at du vil slette webshop-fluebenene i DDD på {{ 'denne ene vare' if n == 1 else 'disse ' ~ n ~ ' varer' }}?</p><ul>{% for v in k.varer %}<li>{{ v.varenr }} {{ v.dessin }}{{ ' (er på lager)' if v.paa_lager }}</li>{% endfor %}</ul>
+<div class="knaprække"><button class="fare">Ja, slet {{ n }} {{ 'webshop-artikel' if n == 1 else 'webshop-artikler' }} i DDD</button><button type="button" class="sekundaer" data-luk autofocus>Nej, gå tilbage</button></div></form></dialog>{% endif %}
+{% if k.kan_tilbage %}<p>Vil du have {{ 'varen' if n == 1 else 'alle varerne' }} tilbage i webshoppen? Robotten sætter hvert flueben, som det stod før.</p>
+{{ tilbage_knap(k.id, 'varen' if n == 1 else 'alle varerne i jobbet', koerer, '', 'Læg varen tilbage' if n == 1 else 'Læg alle tilbage') }}{% endif %}
+{% if k.status == 'fortrudt' and not k.hjemmeside_ok %}<form method="post" action="{{ sti }}/hjemmeside-ok"><input type="hidden" name="csrf" value="{{ csrf }}"><p>Tjek varen i SUMOshop nedenfor. Er den tilbage med tekst, billede og kategori? Først når du siger ja her, kan du tage flere varer ad gangen.</p><button>Ja, varen er tilbage med tekst og billede</button></form>{% endif %}
 </div>
-<div class="kort"><h2>{{ 'Det bliver fjernet' if k.status == 'klar' else 'Varer' }}</h2>
-<div class="tabelboks"><table><tr><th>Vare</th><th>Flueben i kopien</th><th>Status</th></tr>
-{% for v in k.varer %}<tr><td>{{ v.varenr }}<br>{{ v.dessin }}{% if v.paa_lager %}<br><b>Er på lager</b>{% endif %}</td><td>{% if v.kopi %}Katalogvare: {{ 'ja' if v.kopi.kat else 'nej' }}<br><span class="lille">{% for f, s, til in v.kopi.varianter %}{{ f }} {{ s }}: {{ 'ja' if til else 'nej' }}{{ ', ' if not loop.last }}{% else %}Ingen varianter{% endfor %}</span>{% endif %}</td><td>{{ vare_tekst[v.status] }}</td></tr>{% endfor %}</table></div>
-{% if k.status not in ('laeser', 'fejl') %}<p><a href="{{ sti }}/kopi">Hent kopien som fil</a></p>{% endif %}</div>
+<div class="kort"><h2>Varer i jobbet</h2>
+{{ jobvarer(k, billeder, vare_tekst, koerer) }}
+<div class="knaprække">{% if k.status not in ('laeser', 'fejl') %}<a class="knap sekundaer" href="{{ sti }}/kopi">Hent kopien som fil</a>{% endif %}<a class="knap sekundaer" href="/butiksdata/webshop-oprydning/leverandoer/{{ k.levnr }}">Tilbage til {{ k.levnavn }}</a></div></div>
+{% if tjek or kan_tjekkes %}<div class="kort"><h2>Sådan står varen i SUMOshop</h2>
+<p>Her kan du se, om varen stadig ligger i SUMOshop med tekst og billede. Vi kigger kun og ændrer intet. SUMOshop henter ændringer fra DDD med forsinkelse, så tjek igen dagen efter.</p>
+{% if kan_tjekkes %}<form method="post" action="{{ sti }}/tjek"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Tjek i SUMOshop nu</button></form>{% endif %}
+{% for t in tjek|reverse %}<h3>{{ t.tekst }}, {{ t.tid|tid }}</h3>
+<div class="tabelboks"><table><tr><th>Vare</th><th>Findes</th><th>Vises i webshoppen</th><th>Billede</th>{% if t.fase != 'foer' %}<th>I forhold til før</th>{% endif %}</tr>
+{% for l in t.linjer %}<tr><td>{{ l.titel }}<br><a class="knap sekundaer lille-knap" href="https://www.livogstiil.dk/vare/{{ l.id }}" target="_blank" rel="noopener">Se varens side</a></td><td>{{ 'Ja' if l.findes else 'Nej' }}</td><td>{{ 'Ja' if l.vises else 'Nej' }}</td><td>{{ 'Ja' if l.billede else 'Nej' }}</td>{% if t.fase != 'foer' %}<td>{% if not l.findes %}Varen er væk fra SUMOshop{% elif l.ens %}Tekst og billede er uændret{% else %}{% if l.billede_foer and not l.billede %}Billedet er væk. {% endif %}{% if l.aendret %}Ændret: {{ l.aendret|join(', ') }}{% elif l.billede %}Billedet er et andet{% endif %}{% endif %}</td>{% endif %}</tr>{% endfor %}</table></div>{% endfor %}</div>{% endif %}
+{{ tilbage_dialog(csrf) }}{{ spoerg_script() }}
 {% endblock %}

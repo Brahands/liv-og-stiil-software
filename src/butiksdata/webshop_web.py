@@ -46,7 +46,9 @@ def levnavne(request: Request) -> dict[int, str]:
 def forside(request: Request):
     w = wo(request)
     return vis(request, "butiksdata/wo_oversigt.html", koerer=w.koerer, koersler=w.koersler(), navne=levnavne(request),
-               leverandoerer=w.produkter.leverandoerer(), loft=w.loft(), status_tekst=STATUS_TEKST,
+               leverandoerer=sorted(w.produkter.leverandoerer(), key=lambda x: levnavne(request).get(x["levnr"], "Leverandør").lower()),
+               aktiv=w.aktiv(), loft=w.loft(), status_tekst=STATUS_TEKST, vare_tekst=VARE_TEKST,
+               billeder=w.produkter.foerste_billeder(),
                nat=request.app.state.natkoersel.status())
 
 
@@ -65,7 +67,7 @@ def leverandoer(request: Request, levnr: int, lager: str = "nej"):
     alle = w.varer(levnr, "" if lager == "alle" else "nej")
     return vis(request, "butiksdata/wo_leverandoer.html", levnr=levnr, levnavn=levnavne(request).get(levnr, f"Leverandør {levnr}"),
                varer=[v for v in alle if lager != "stille" or v["stille"]], lager=lager, maaneder=STILLE_MAANEDER,
-               mangler_datoer=len(w.produkter.naeste_uden_opslag(levnr, 100_000)), loft=w.loft(), koerer=w.koerer,
+               mangler_datoer=len(w.produkter.naeste_uden_opslag(levnr, 100_000)), loft=w.loft(), koerer=w.koerer, aktiv=w.aktiv(),
                vare_tekst=VARE_TEKST, web_tekst=WEB_TEKST, laes_antal=LAES_ANTAL, status_besked=w.status_besked)
 
 
@@ -87,10 +89,15 @@ def laes_datoer(request: Request, levnr: int):
 
 @router.post("/leverandoer/{levnr}/proev")
 async def proev(request: Request, levnr: int):
+    """Prøvekørsel, eller den rigtige kørsel, når ejeren har svaret ja i sikkerhedsspørgsmålet."""
     form = await request.form()
     ids = [int(x) for x in form.getlist("vare") if str(x).isdigit()]
+    antal, navn = str(form.get("antal", "")), levnavne(request).get(levnr, f"Leverandør {levnr}")
     try:
-        kid = wo(request).proev(levnr, levnavne(request).get(levnr, f"Leverandør {levnr}"), ids, _navn(request))
+        if form.get("handling") == "slet":
+            kid = wo(request).ryd_op(levnr, navn, ids, int(antal) if antal.isdigit() else -1, _navn(request))
+        else:
+            kid = wo(request).proev(levnr, navn, ids, _navn(request))
     except OprydningFejl as e:
         besked(request, str(e), "fejl")
         return RedirectResponse(f"{STI}/leverandoer/{levnr}", 303)
@@ -100,9 +107,10 @@ async def proev(request: Request, levnr: int):
 @router.get("/koersel/{kid}")
 def koersel(request: Request, kid: int):
     k = _koersel(request, kid)
-    return vis(request, "butiksdata/wo_koersel.html", k=k, koerer=wo(request).koerer, status_tekst=STATUS_TEKST,
-               vare_tekst=VARE_TEKST, kan_fortrydes=k["status"] in ("faerdig", "stoppet") and any(
-                   v["status"] in ("fjernet", "i_gang") for v in k["varer"]))
+    return vis(request, "butiksdata/wo_koersel.html", k=k, faerdige=sum(
+        v["status"] == ("fortrudt" if k["status"] == "fortryder" else "fjernet") for v in k["varer"]), koerer=wo(request).koerer, status_tekst=STATUS_TEKST,
+               vare_tekst=VARE_TEKST, tjek=wo(request).tjek_liste(kid), kan_tjekkes=wo(request).kan_tjekkes(k),
+               billeder=request.app.state.produkter.foerste_billeder())
 
 
 @router.post("/koersel/{kid}/godkend")
@@ -115,9 +123,18 @@ async def godkend(request: Request, kid: int):
 
 
 @router.post("/koersel/{kid}/fortryd")
-def fortryd(request: Request, kid: int):
+async def fortryd(request: Request, kid: int):
+    vare = str((await request.form()).get("vare", ""))  # tom = alle varer i jobbet
     _koersel(request, kid)
-    _proev(request, wo(request).fortryd, kid, _navn(request))
+    _proev(request, wo(request).fortryd, kid, _navn(request), int(vare) if vare.isdigit() else None)
+    return RedirectResponse(f"{STI}/koersel/{kid}", 303)
+
+
+@router.post("/koersel/{kid}/tjek")
+def tjek(request: Request, kid: int):
+    _koersel(request, kid)
+    if _proev(request, wo(request).tjek_webshop, kid):
+        besked(request, "Varen er slået op i SUMOshop. Se resultatet nedenfor.")
     return RedirectResponse(f"{STI}/koersel/{kid}", 303)
 
 

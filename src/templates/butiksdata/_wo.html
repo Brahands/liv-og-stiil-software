@@ -1,0 +1,32 @@
+{# Fælles for siderne i webshop-oprydning. #}
+{% macro igang(aktiv, koerer) %}{% if aktiv %}<div class="besked advarsel jobigang"><span class="snurre" aria-hidden="true"></span><p><b>Jobbet er i gang</b> på {{ aktiv.levnavn }}. Vent, til det er færdigt, før du starter et nyt.</p><a class="knap" href="/butiksdata/webshop-oprydning/koersel/{{ aktiv.id }}">Følg jobbet</a></div>
+{% elif koerer %}<div class="besked advarsel jobigang"><span class="snurre" aria-hidden="true"></span><p><b>Robotten læser i DDD lige nu.</b> Den ændrer intet. Du kan starte et job, når den er færdig.</p><a class="knap sekundaer" href="">Opdatér siden</a></div>{% endif %}{% endmacro %}
+{# Knappen, der lægger ét produkt eller hele jobbet tilbage. Åbner tilbage_dialog. #}
+{% macro tilbage_knap(kid, navn, koerer, vare="", tekst="Læg tilbage") %}<button type="button" class="{{ 'lille-knap' if vare else '' }}" data-spoerg="tilbage" data-kid="{{ kid }}" data-vare="{{ vare }}" data-tekst="{{ navn }}" {{ 'disabled' if koerer }}>{{ tekst }}</button>{% endmacro %}
+{% macro tilbage_dialog(csrf) %}<dialog id="tilbage" aria-labelledby="tilbage-titel"><form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="vare"><h2 id="tilbage-titel">Læg tilbage i webshoppen?</h2>
+<p>Er du sikker på, at du vil lægge <b id="tilbage-navn"></b> tilbage? Robotten sætter webshop-fluebenene i DDD, som de stod før.</p>
+<div class="knaprække"><button>Ja, læg tilbage</button><button type="button" class="sekundaer" data-luk autofocus>Nej, gå tilbage</button></div></form></dialog>
+<script>document.querySelectorAll('[data-spoerg=tilbage]').forEach(k => k.addEventListener('click', () => {
+  const d = document.getElementById('tilbage');
+  d.querySelector('form').action = `/butiksdata/webshop-oprydning/koersel/${k.dataset.kid}/fortryd`;
+  d.querySelector('[name=vare]').value = k.dataset.vare;
+  document.getElementById('tilbage-navn').textContent = k.dataset.tekst;
+}));</script>{% endmacro %}
+{# Produkterne i et job med billede, status og knap til at lægge hvert enkelt tilbage. #}
+{% macro jobvarer(k, billeder, vare_tekst, koerer) %}{% for v in k.varer %}<div class="jobvare">
+{% if billeder.get(v.produkt_id) %}<img src="/butiksdata/produkter/billede/{{ billeder[v.produkt_id] }}" alt="" loading="lazy">{% else %}<span class="varebillede-tom" aria-hidden="true"></span>{% endif %}
+<span class="varetekst"><b>{{ v.dessin or v.varenr }}</b><span class="lille">{{ v.varenr }}{% if v.paa_lager %} · var på lager{% endif %}</span>
+{% if v.kopi %}<span class="lille">Flueben før: hele varen {{ 'ja' if v.kopi.kat else 'nej' }}{% for f, s, til in v.kopi.varianter %}, {{ f }}{{ ' ' ~ s if s }} {{ 'ja' if til else 'nej' }}{% endfor %}</span>{% endif %}</span>
+<span class="maerke {{ 'aktiv' if v.status == 'fortrudt' else 'afventer' if v.status == 'i_gang' }}">{{ vare_tekst[v.status] }}</span>
+{% if k.kan_tilbage and v.status in ('fjernet', 'i_gang') %}{{ tilbage_knap(k.id, v.varenr ~ ' ' ~ v.dessin, koerer, v.id) }}{% endif %}</div>{% endfor %}{% endmacro %}
+{# Et sikkerhedsspørgsmål. Knappen, der åbner det, har data-spoerg="id". Ja-knappen kan kun trykkes én gang. #}
+{% macro spoerg_script() %}<script>(() => {
+  document.querySelectorAll('[data-spoerg]').forEach(k => k.addEventListener('click', () => document.getElementById(k.dataset.spoerg).showModal()));
+  document.querySelectorAll('dialog [data-luk]').forEach(k => k.addEventListener('click', () => k.closest('dialog').close()));
+  document.querySelectorAll('form').forEach(f => f.addEventListener('submit', e => {
+    if (f.dataset.sendt) { e.preventDefault(); return; }
+    f.dataset.sendt = 1;
+    setTimeout(() => { f.querySelectorAll('button').forEach(b => b.disabled = true); if (e.submitter) e.submitter.textContent = 'Jobbet er startet …'; });
+  }));
+  addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+})();</script>{% endmacro %}

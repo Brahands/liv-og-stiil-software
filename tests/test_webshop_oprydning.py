@@ -8,6 +8,7 @@ import time
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -187,7 +188,7 @@ def test_siderne(tmp_path, monkeypatch):
     with TestClient(app) as c:
         log_ind(c, "brian")
         r = c.get(sti)
-        assert "højst have 1 vare" in r.text
+        assert "kun vælge 1 vare" in r.text
         assert "Bubetti" in r.text
         r = c.get(sti + "/leverandoer/4")
         assert "60 varer" in r.text
@@ -196,11 +197,12 @@ def test_siderne(tmp_path, monkeypatch):
         c.post(sti + "/leverandoer/4/proev", data={"csrf": csrf(r), "vare": vid})
         vent(wo)
         r = c.get(sti + "/koersel/1")
-        assert "Skriv 1 for at fjerne" in r.text and "SORT 37: nej" in r.text
+        assert "på denne ene vare?" in r.text and "SORT 37 nej" in r.text and "Ja, slet 1 webshop-artikel" in r.text
         c.post(sti + "/koersel/1/godkend", data={"csrf": csrf(r), "antal": "1"})
         vent(wo)
         r = c.get(sti + "/koersel/1")
-        assert "Fortryd kørsel" in r.text
+        assert "Læg varen tilbage" in r.text
+        assert "Læg tilbage" in c.get(sti).text and "sko 0" in c.get(sti).text  # listen over job viser produkterne
         assert c.get(sti + "/koersel/1/kopi").json()["leverandoer"] == "Bubetti"
         c.post(sti + "/koersel/1/fortryd", data={"csrf": csrf(r)})
         vent(wo)
@@ -476,3 +478,64 @@ def test_robot_logger_ind_igen_og_fortsaetter(ddd, monkeypatch):
     monkeypatch.setattr(robot, "_aabn_portal", lambda page: (setattr(robot, "_side", page), aabn(page)))
     robot.laes_flueben(varer, modtag, lambda v, b: fejl.append(b))
     assert list(ud) == varer and not fejl and len(logins) == 2
+
+
+def test_ryd_op_med_ja_paa_forhaand(w):
+    """Knappen "Slet webshop-artikler i DDD": ét ja, og så kopi, kontrol og sletning i samme job."""
+    laas_op(w)
+    ids = [v["id"] for v in w.varer(4)[:3]]
+    with pytest.raises(OprydningFejl):
+        w.ryd_op(4, "Bubetti", ids, 2, "Brian")  # ikke det antal, der blev sagt ja til
+    kid = w.ryd_op(4, "Bubetti", ids, 3, "Brian")
+    vent(w)
+    k = w.koersel(kid)
+    assert k["status"] == "faerdig" and k["godkendt_af"] == "Brian" and all(v["kopi"] for v in k["varer"])
+    assert sum(not f.i_webshop for f in w.robot.ddd.values()) == 3 and w.kopifil(kid).exists() and w.aktiv() is None
+    # Én vare lægges tilbage, de andre bliver væk
+    w.fortryd(kid, "Brian", k["varer"][1]["id"])
+    vent(w)
+    k = w.koersel(kid)
+    assert [v["status"] for v in k["varer"]] == ["fjernet", "fortrudt", "fjernet"] and k["status"] == "faerdig" and k["kan_tilbage"]
+    with pytest.raises(OprydningFejl):
+        w.fortryd(kid, "Brian", k["varer"][1]["id"])
+    w.fortryd(kid, "Brian")
+    vent(w)
+    assert w.koersel(kid)["status"] == "fortrudt" and all(f.i_webshop for f in w.robot.ddd.values())
+
+
+def test_intet_slettes_uden_kopi(w, monkeypatch):
+    monkeypatch.setattr(w, "_gem_kopifil", lambda kid: None)  # kopifilen bliver ikke skrevet
+    kid = w.ryd_op(4, "Bubetti", [w.varer(4)[0]["id"]], 1, "Brian")
+    vent(w)
+    assert w.koersel(kid)["status"] == "fejl" and all(f.i_webshop for f in w.robot.ddd.values())
+
+
+def test_varen_foelges_i_sumoshop(w):
+    from src.integrationer.sumoshop import SumoFejl
+    vare = {"id": 77, "title": "Sko", "description": "Fin sko", "enabled": True, "updated": "1"}
+    sumo = SimpleNamespace(vare=lambda i: vare, billedsti=lambda i: "/shared/a.jpg")
+    w.sumo = sumo
+    with w.produkter.db.forbindelse() as c:
+        c.execute("INSERT INTO sumo_vare (id, titel, aktiv, billede) VALUES (77, 'Sko', 1, 1)")
+        c.executemany("INSERT INTO sumo_variant VALUES (?, 77)", [(1000,), (1001,)])
+    pid = next(v["id"] for v in w.varer(4) if v["varenr"] == "0")
+
+    def nede(i):
+        raise SumoFejl("Webshoppen svarer ikke.")
+    sumo.vare = nede
+    kid = w.ryd_op(4, "Bubetti", [pid], 1, "Brian")
+    vent(w)
+    assert w.koersel(kid)["status"] == "stoppet" and all(f.i_webshop for f in w.robot.ddd.values())  # intet er slettet
+    sumo.vare = lambda i: dict(vare)
+    kid = w.ryd_op(4, "Bubetti", [pid], 1, "Brian")
+    vent(w)
+    vare.update(enabled=False, updated="2")
+    w.tjek_webshop(kid)
+    w.fortryd(kid, "Brian")
+    vent(w)
+    vare.update(enabled=True, description="")
+    sumo.billedsti = lambda i: ""
+    w.tjek_webshop(kid)
+    foer, slettet, tilbage = (t["linjer"][0] for t in w.tjek_liste(kid))
+    assert foer["vises"] and not slettet["vises"] and slettet["ens"]
+    assert tilbage["vises"] and not tilbage["ens"] and tilbage["aendret"] == ["tekst"] and not tilbage["billede"]

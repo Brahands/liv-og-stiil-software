@@ -1,19 +1,28 @@
-{% extends "base.html" %}{% block titel %}Webshop-oprydning · DDD Retail{% endblock %}
+{% extends "base.html" %}{% from "butiksdata/_wo.html" import igang, tilbage_knap, tilbage_dialog, jobvarer, spoerg_script %}{% block titel %}Webshop-oprydning · DDD Retail{% endblock %}
 {% block indhold %}
+{{ igang(aktiv, koerer) }}
 <div class="kort"><h1>Webshop-oprydning</h1>
-<p>Fjern webshop-fluebenene i DDD på varer, der ikke længere skal være på livogstiil.dk. Selve varen slettes ikke i DDD. Prøvekørslen ændrer intet, og der gemmes altid en kopi, så en kørsel kan fortrydes.</p>
-<p class="besked advarsel">En kørsel må lige nu højst have {{ loft }} {{ 'vare' if loft == 1 else 'varer' }}.{% if loft == 1 %} Grænsen hæves, når én vare er fjernet og ført tilbage, og du har set, at den er tilbage på hjemmesiden.{% endif %}</p>
-{% if koerer %}<p class="lille">Robotten arbejder. <a href="">Opdatér siden</a></p>{% endif %}
-{% if leverandoerer %}<table><tr><th>Leverandør</th><th class="tal">Varer</th><th class="tal">Helt udsolgt</th><th>Vareliste fra</th></tr>
-{% for l in leverandoerer %}<tr><td><a href="/butiksdata/webshop-oprydning/leverandoer/{{ l.levnr }}">{{ navne.get(l.levnr, 'Leverandør ' ~ l.levnr) }}</a></td><td class="tal">{{ l.varer }}</td><td class="tal">{{ l.varer - l.paa_lager }}</td><td>{{ l.sidst_set|dkdato }}</td></tr>{% endfor %}</table>
-{% else %}<p>Indlæs først en vareliste under <a href="/butiksdata/produkter">Produkter</a>.</p>{% endif %}</div>
+<p>Her fjerner du varer fra livogstiil.dk ved at slette deres webshop-flueben i DDD. Selve varen bliver i DDD.</p>
+<ol class="trin"><li>Find leverandøren nedenfor, og tryk på <b>Ryd op</b>.</li><li>Vælg varerne, og tryk på den røde knap <b>Slet webshop-artikler i DDD</b>.</li>
+<li>Du bliver spurgt, om du er sikker, og kan se antallet og navnene. Der sker intet, før du svarer ja.</li><li>Robotten gemmer en kopi, fjerner fluebenene og viser, hvor langt den er. Bagefter kan du fortryde.</li></ol>
+{% if loft == 1 %}<p class="besked advarsel">Den første gang kan du kun vælge 1 vare. Når varen er fjernet, ført tilbage, og du har set den på hjemmesiden igen, kan du vælge flere.</p>{% else %}<p class="lille">Du kan højst tage {{ loft }} varer ad gangen.</p>{% endif %}</div>
+<div class="kort"><h2>Det har vi ryddet op i</h2>
+{% if koersler %}<p class="lille">Tryk på et job for at se produkterne og lægge dem tilbage.</p>
+{% for k in koersler %}<details class="job"><summary><span class="varetekst"><b>{{ k.levnavn }}</b><span class="lille">Job {{ k.id }} · {{ k.oprettet|tid }} · {{ k.oprettet_af }}</span></span>
+<span>{{ k.varer|length }} {{ 'vare' if k.varer|length == 1 else 'varer' }}</span><span class="maerke {{ 'aktiv' if k.status == 'fortrudt' else 'afventer' if k.status in ('klar', 'stoppet', 'laeser', 'koerer', 'fortryder') }}">{{ status_tekst[k.status] }}</span></summary>
+<div class="varefamilie">{{ jobvarer(k, billeder, vare_tekst, koerer) }}
+<div class="knaprække">{% if k.kan_tilbage and k.varer|length > 1 %}{{ tilbage_knap(k.id, 'alle varerne i jobbet', koerer, '', 'Læg alle tilbage') }}{% endif %}<a class="knap sekundaer" href="/butiksdata/webshop-oprydning/koersel/{{ k.id }}">Åbn jobbet</a></div></div></details>{% endfor %}
+{% else %}<p class="lille">Ingen job endnu.</p>{% endif %}</div>
+<div class="kort"><h2>Leverandører</h2>
+{% if leverandoerer %}<label for="find">Find leverandør</label><input id="find" type="search" autocomplete="off" style="max-width:22rem">
+<div class="tabelboks"><table id="lev"><tr><th>Leverandør</th><th class="tal">Varer</th><th class="tal">Helt udsolgt</th><th>Vareliste fra</th><th></th></tr>
+{% for l in leverandoerer %}{% set navn = navne.get(l.levnr, 'Leverandør ' ~ l.levnr) %}<tr data-navn="{{ navn|lower }}"><td>{{ navn }}</td><td class="tal">{{ l.varer }}</td><td class="tal">{{ l.varer - l.paa_lager }}</td><td>{{ l.sidst_set|dkdato }}</td><td class="tal"><a class="knap lille-knap" href="/butiksdata/webshop-oprydning/leverandoer/{{ l.levnr }}" aria-label="Ryd op i {{ navn }}">Ryd op</a></td></tr>{% endfor %}</table></div>
+<script>document.getElementById('find').addEventListener('input', e => document.querySelectorAll('#lev tr[data-navn]').forEach(r => r.hidden = !r.dataset.navn.includes(e.target.value.trim().toLowerCase())));</script>
+{% else %}<p>Indlæs først en vareliste under Produkter.</p><a class="knap" href="/butiksdata/produkter">Åbn Produkter</a>{% endif %}</div>
 <div class="kort"><h2>Natkørsel</h2>
 <p>Om natten henter robotten varelisten og læser webshop-flueben, EAN og købs- og salgsdatoer i DDD. Den ændrer aldrig noget.</p>
 <p>Læst indtil nu: {{ nat.varer }} varer, {{ nat.status }} med webshop-status, {{ nat.datoer }} med datoer, {{ nat.billeder }} med billede.</p>
 {% if nat.besked %}<p class="lille">Senest: {{ nat.besked }}</p>{% endif %}{% if not nat.robot_til %}<p class="lille">DDD-robotten er slået fra under DDD-rapporter, så natkørslen venter.</p>{% endif %}
 <form method="post" action="/butiksdata/webshop-oprydning/natkoersel"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="til" value="{{ 0 if nat.til else 1 }}"><button class="sekundaer">{{ 'Slå natkørslen fra' if nat.til else 'Slå natkørslen til' }}</button></form></div>
-<div class="kort"><h2>Kørsler</h2>
-{% if koersler %}<table><tr><th>Kørsel</th><th>Leverandør</th><th class="tal">Varer</th><th>Status</th></tr>
-{% for k in koersler %}<tr><td><a href="/butiksdata/webshop-oprydning/koersel/{{ k.id }}">Nr. {{ k.id }}</a> <span class="lille">{{ k.oprettet|tid }}, {{ k.oprettet_af }}</span></td><td>{{ k.levnavn }}</td><td class="tal">{{ k.antal }}</td><td>{{ status_tekst[k.status] }}</td></tr>{% endfor %}</table>
-{% else %}<p class="lille">Ingen kørsler endnu.</p>{% endif %}</div>
+{{ tilbage_dialog(csrf) }}{{ spoerg_script() }}
 {% endblock %}

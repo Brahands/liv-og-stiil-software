@@ -4,7 +4,8 @@ Reglerne (Brian 21-12-2026): Der køres aldrig bare en stor kørsel. Webshoppen 
   1. Varerne vælges fra kataloget (DDD's vareliste). Det ændrer intet i DDD.
   2. En prøvekørsel læser fluebenene på de valgte varer og gemmer dem som kopi, både i databasen og som fil.
      Filen læses igen, før kørslen kan godkendes.
-  3. Ejeren godkender netop de varer. Lige før en vare ændres, skal DDD stadig passe med kopien.
+  3. Ejeren godkender netop de varer: enten før kopien tages ("Slet webshop-artikler i DDD") eller efter en prøvekørsel.
+     Uden en kontrolleret kopi ændres intet. Lige før en vare ændres, skal DDD stadig passe med kopien.
   4. Efter hver vare læses DDD igen. Ved den første afvigelse stopper robotten.
   5. "Fortryd kørsel" sætter hvert flueben tilbage, som det stod i kopien.
 Loftet over antal varer pr. kørsel er 1, indtil én vare er fjernet og ført tilbage igen, og ejeren har set på
@@ -18,6 +19,7 @@ import threading
 from pathlib import Path
 
 from ..db import Database, nu_iso
+from ..integrationer.sumoshop import SumoFejl, SumoShop
 from .produkter import Produkter
 from .robot import RobotFejl
 from .webshop_robot import Flueben, KatalogVare, WebshopRobot
@@ -34,14 +36,21 @@ CREATE TABLE IF NOT EXISTS koersel_vare (
     id INTEGER PRIMARY KEY, koersel_id INTEGER NOT NULL REFERENCES koersel(id), vgr INTEGER NOT NULL,
     varenr TEXT NOT NULL, dessin TEXT NOT NULL, produkt_id INTEGER NOT NULL, paa_lager INTEGER NOT NULL,
     varianter TEXT NOT NULL, kopi TEXT, kopi_tid TEXT, status TEXT NOT NULL DEFAULT 'valgt', aendret TEXT);
+CREATE TABLE IF NOT EXISTS webshop_tjek (  -- varerne, som de stod i SUMOshop før sletningen og ved hvert senere tjek
+    id INTEGER PRIMARY KEY, koersel_id INTEGER NOT NULL REFERENCES koersel(id), tid TEXT NOT NULL,
+    fase TEXT NOT NULL, indhold TEXT NOT NULL);
 """
 
-STATUS_TEKST = {"laeser": "Prøvekørsel i gang", "klar": "Klar til godkendelse", "koerer": "Robotten fjerner",
-                "faerdig": "Fjernet fra webshoppen", "stoppet": "Stoppet", "fortryder": "Robotten fører tilbage",
-                "fortrudt": "Ført tilbage", "fejl": "Prøvekørsel fejlede"}
-VARE_TEKST = {"valgt": "Ikke læst", "kopieret": "Kopi gemt, ikke ændret", "i_gang": "Usikker: tjek varen i DDD",
-              "fjernet": "Fjernet", "fortrudt": "Ført tilbage"}
+STATUS_TEKST = {"laeser": "Prøvekørsel i gang", "klar": "Prøven er færdig, intet er slettet", "koerer": "Robotten fjerner",
+                "faerdig": "Fjernet fra webshoppen", "stoppet": "Stoppet", "fortryder": "Robotten lægger tilbage",
+                "fortrudt": "Lagt tilbage i webshoppen", "fejl": "Stoppet, intet er slettet"}
+VARE_TEKST = {"valgt": "Ikke læst", "kopieret": "Kopi gemt, ikke slettet", "i_gang": "Usikker: tjek varen i DDD",
+              "fjernet": "Fjernet fra webshoppen", "fortrudt": "Lagt tilbage"}
 LOFT_TRIN = (1, 5, 50)
+FASE_TEKST = {"foer": "Før sletning", "slettet": "Efter sletning", "tilbage": "Efter tilbagelægning"}
+TJEK_FELTER = {"title": "navn", "description": "tekst", "metatitle": "søgetitel", "metadescription": "søgetekst",
+               "sections_id": "sektion", "categories_id": "kategori", "brand_id": "mærke", "price": "pris"}
+MAKS_TJEK = 25  # varer i SUMOshop pr. tryk på "Tjek i SUMOshop"
 
 
 class OprydningFejl(ValueError):
@@ -49,11 +58,12 @@ class OprydningFejl(ValueError):
 
 
 class WebshopOprydning:
-    def __init__(self, data_dir: Path, robot: WebshopRobot, produkter: Produkter):
+    def __init__(self, data_dir: Path, robot: WebshopRobot, produkter: Produkter, sumo: SumoShop | None = None):
         self.db = Database(Path(data_dir) / "webshop_oprydning.db", SKEMA)
         self.kopier = Path(data_dir) / "webshop-kopier"
         self.robot = robot
         self.produkter = produkter
+        self.sumo = sumo if sumo and sumo.klar else None
         self.arbejder = threading.Lock()
         self.status_besked = ""  # fra seneste læsning i DDD
         self.efter_session = None  # sættes af natkørslen: (robot, fejl) efter hver læsning
@@ -174,8 +184,16 @@ class WebshopOprydning:
                 raise OprydningFejl("Kørslen er ikke ført tilbage endnu.")
 
     # ---------- prøvekørsel ----------
-    def proev(self, levnr: int, levnavn: str, produkt_id: list[int], af: str) -> int:
-        """Opretter en kørsel med de valgte varer, læser fluebenene og gemmer kopien. Ændrer intet i DDD."""
+    def ryd_op(self, levnr: int, levnavn: str, produkt_id: list[int], antal: int, af: str) -> int:
+        """Ejeren har sagt ja til at fjerne fluebenene på netop de varer. antal er det tal, ejeren sagde ja til.
+        Robotten gemmer og kontrollerer kopien først og fjerner derefter fluebenene i samme job."""
+        if antal != len(set(produkt_id)):
+            raise OprydningFejl("Antallet af varer passer ikke med det, du sagde ja til. Intet er ændret i DDD. Vælg varerne igen.")
+        return self.proev(levnr, levnavn, produkt_id, af, godkendt=True)
+
+    def proev(self, levnr: int, levnavn: str, produkt_id: list[int], af: str, godkendt: bool = False) -> int:
+        """Opretter en kørsel med de valgte varer, læser fluebenene og gemmer kopien. Ændrer intet i DDD,
+        medmindre kørslen er godkendt på forhånd (se ryd_op)."""
         varer = [p for p in (self.produkter.hent(i) for i in dict.fromkeys(produkt_id)) if p and p["levnr"] == levnr]
         if not varer or len(varer) != len(set(produkt_id)):
             raise OprydningFejl("Vælg mindst én vare fra listen.")
@@ -187,8 +205,9 @@ class WebshopOprydning:
         self._tag_laas()
         try:
             with self.db.transaktion() as c:
-                kid = c.execute("INSERT INTO koersel (levnr, levnavn, status, oprettet, oprettet_af) VALUES (?,?,?,?,?)",
-                                (levnr, levnavn, "laeser", nu_iso(), af)).lastrowid
+                kid = c.execute("INSERT INTO koersel (levnr, levnavn, status, oprettet, oprettet_af, godkendt, godkendt_af) "
+                                "VALUES (?,?,?,?,?,?,?)", (levnr, levnavn, "laeser", nu_iso(), af, nu_iso() if godkendt else None,
+                                                           af if godkendt else None)).lastrowid
                 c.executemany("INSERT INTO koersel_vare (koersel_id, vgr, varenr, dessin, produkt_id, paa_lager, varianter) "
                               "VALUES (?,?,?,?,?,?,?)",
                               [(kid, p["vgr"], p["varenr"], p["dessin"], p["id"], int(p["paa_lager"]),
@@ -220,9 +239,20 @@ class WebshopOprydning:
             self._gem_kopifil(kid)
             self._tjek_kopi(kid)
         except Exception as e:  # noqa: BLE001
-            self._status(kid, "fejl", self._fejltekst(e))
+            self._status(kid, "fejl", f"{self._fejltekst(e)} Intet er ændret i DDD.")
+            self._meld(e)
+            return
+        self._meld(None)
+        if k["godkendt"]:
+            self._status(kid, "koerer", "Kopien er gemt og kontrolleret.")
+            self._udfoer(kid, False)
             return
         self._status(kid, "klar", "Kopien er gemt og læst igen. Intet er ændret i DDD endnu.")
+
+    def _meld(self, fejl: Exception | None) -> None:
+        """Fortæller DDD-tjenesten, hvordan login og log af gik, så DDD-brugeren ikke låses af nye forsøg."""
+        if self.efter_session:
+            self.efter_session(self.robot, fejl)
 
     # ---------- kopi ----------
     def kopifil(self, kid: int) -> Path:
@@ -277,12 +307,13 @@ class WebshopOprydning:
             raise
         self._i_baggrund(self._udfoer, kid, False)
 
-    def fortryd(self, kid: int, af: str) -> None:
+    def fortryd(self, kid: int, af: str, vid: int | None = None) -> None:
+        """Lægger alle kørslens varer tilbage, eller kun én af dem (vid)."""
         self._tag_laas()
         try:
             k = self.koersel(kid)
             if not k or k["status"] not in ("faerdig", "stoppet") or not any(
-                    v["status"] in ("fjernet", "i_gang") for v in k["varer"]):
+                    v["status"] in ("fjernet", "i_gang") and vid in (None, v["id"]) for v in k["varer"]):
                 raise OprydningFejl("Der er intet at føre tilbage i denne kørsel.")
             with self.db.forbindelse() as c:
                 c.execute("UPDATE koersel SET status='fortryder', besked='', fortrudt=?, fortrudt_af=? WHERE id=?",
@@ -290,14 +321,14 @@ class WebshopOprydning:
         except Exception:
             self.arbejder.release()
             raise
-        self._i_baggrund(self._udfoer, kid, True)
+        self._i_baggrund(self._udfoer, kid, True, vid)
 
-    def _udfoer(self, kid: int, tilbage: bool) -> None:
+    def _udfoer(self, kid: int, tilbage: bool, kun: int | None = None) -> None:
         k = self.koersel(kid)
         vaelg = ("fjernet", "i_gang") if tilbage else ("kopieret",)
         ids, maal, opgaver = {}, {}, []
         for v in k["varer"]:
-            if v["status"] not in vaelg:
+            if v["status"] not in vaelg or kun not in (None, v["id"]):
                 continue
             vare, kopi = self._som_vare(k, v), Flueben.fra_dict(v["kopi"])
             ids[vare] = v
@@ -311,6 +342,11 @@ class WebshopOprydning:
             self._varestatus(ids[vare]["id"], "fortrudt" if tilbage else "fjernet")
             self.produkter.saet_web(ids[vare]["produkt_id"], maal[vare].status)
         try:
+            if not tilbage:
+                try:
+                    self._gem_tjek(kid, "foer")
+                except SumoFejl as e:
+                    raise OprydningFejl(f"Varens tekst og billede kunne ikke gemmes fra SUMOshop: {e} Intet er ændret i DDD.") from e
             if tilbage:
                 # En vare, robotten stoppede midt i, kan stå halvt ændret. Den føres tilbage uden krav om, hvordan den står.
                 self.robot.saet_flueben([(v, None if ids[v]["status"] == "i_gang" else f, m) for v, f, m in opgaver],
@@ -319,9 +355,13 @@ class WebshopOprydning:
                 self.robot.saet_flueben(opgaver, foer, efter)
         except Exception as e:  # noqa: BLE001
             self._status(kid, "stoppet", self._fejltekst(e))
+            self._meld(e)
             return
-        self._status(kid, "fortrudt" if tilbage else "faerdig",
-                     f"{len(opgaver)} vare(r) er {'ført tilbage, som de stod i kopien' if tilbage else 'fjernet'} og kontrolleret i DDD.")
+        self._meld(None)
+        rest = any(v["status"] in ("fjernet", "i_gang") for v in self.koersel(kid)["varer"])
+        self._status(kid, "fortrudt" if tilbage and not rest else "faerdig",
+                     f"{len(opgaver)} {'vare' if len(opgaver) == 1 else 'varer'} er "
+                     f"{'lagt tilbage, som de stod i kopien,' if tilbage else 'fjernet fra webshoppen'} og kontrolleret i DDD.")
 
     def _varestatus(self, vid: int, status: str) -> None:
         with self.db.forbindelse() as c:
@@ -331,7 +371,61 @@ class WebshopOprydning:
         with self.db.forbindelse() as c:
             c.execute("UPDATE koersel SET status=?, besked=?, faerdig=? WHERE id=?", (status, besked, nu_iso(), kid))
 
+    # ---------- tjek i SUMOshop (læser kun) ----------
+    def _sumo_id(self, k: dict) -> list[int]:
+        return list(dict.fromkeys(i for v in k["varer"] for i in self.produkter.sumo_varer(v["produkt_id"])))
+
+    def kan_tjekkes(self, k: dict) -> bool:
+        return bool(self.sumo and k["status"] in ("faerdig", "stoppet", "fortrudt") and self._sumo_id(k))
+
+    def _gem_tjek(self, kid: int, fase: str, maks: int | None = None) -> None:
+        if not self.sumo:
+            return
+        ud = {}
+        for i in self._sumo_id(self.koersel(kid))[:maks]:
+            vare = self.sumo.vare(i)
+            ud[i] = {"vare": vare, "billede": self.sumo.billedsti(i) if vare else ""}
+        with self.db.forbindelse() as c:
+            c.execute("INSERT INTO webshop_tjek (koersel_id, tid, fase, indhold) VALUES (?,?,?,?)",
+                      (kid, nu_iso(), fase, json.dumps(ud, ensure_ascii=False)))
+
+    def tjek_webshop(self, kid: int) -> None:
+        """Slår varerne op i SUMOshop, så det kan ses, om tekst og billede stadig er der."""
+        k = self.koersel(kid)
+        if not k or not self.kan_tjekkes(k):
+            raise OprydningFejl("Varen findes ikke i SUMOshop, eller jobbet er ikke færdigt.")
+        try:
+            self._gem_tjek(kid, "tilbage" if k["status"] == "fortrudt" else "slettet", MAKS_TJEK)
+        except SumoFejl as e:
+            raise OprydningFejl(str(e)) from e
+
+    def tjek_liste(self, kid: int) -> list[dict]:
+        """Hvert tjek sammenlignet med, hvordan varen stod i SUMOshop før sletningen."""
+        with self.db.forbindelse() as c:
+            alle = [(r["tid"], r["fase"], json.loads(r["indhold"])) for r in c.execute(
+                "SELECT * FROM webshop_tjek WHERE koersel_id=? ORDER BY id", (kid,))]
+        ud, foer = [], {}
+        for tid, fase, indhold in alle:
+            if fase == "foer":
+                foer = indhold
+            linjer = []
+            for i, x in indhold.items():
+                v, f = x["vare"], foer.get(i) or {"vare": None, "billede": ""}
+                aendret = [t for n, t in TJEK_FELTER.items() if v and f["vare"] and (v.get(n) or "") != (f["vare"].get(n) or "")]
+                linjer.append({"id": int(i), "findes": bool(v), "vises": bool(v) and v.get("enabled") in (True, 1, "true", "1"),
+                               "titel": (v or f["vare"] or {}).get("title") or f"Vare {i}", "billede": bool(x["billede"]),
+                               "ens": bool(v and f["vare"]) and not aendret and x["billede"] == f["billede"], "aendret": aendret,
+                               "billede_foer": bool(f["billede"])})
+            ud.append({"tid": tid, "fase": fase, "tekst": FASE_TEKST[fase], "linjer": linjer})
+        return ud
+
     # ---------- visning ----------
+    def aktiv(self) -> dict | None:
+        """Den kørsel, robotten arbejder på lige nu."""
+        with self.db.forbindelse() as c:
+            r = c.execute("SELECT id FROM koersel WHERE status IN ('laeser','koerer','fortryder') ORDER BY id DESC").fetchone()
+        return self.koersel(r["id"]) if r else None
+
     def koersel(self, kid: int) -> dict | None:
         with self.db.forbindelse() as c:
             k = c.execute("SELECT * FROM koersel WHERE id=?", (kid,)).fetchone()
@@ -340,9 +434,10 @@ class WebshopOprydning:
             varer = [dict(v) for v in c.execute("SELECT * FROM koersel_vare WHERE koersel_id=? ORDER BY id", (kid,))]
         for v in varer:
             v["kopi"] = json.loads(v["kopi"]) if v["kopi"] else None
-        return {**dict(k), "varer": varer}
+        return {**dict(k), "varer": varer, "kan_tilbage": k["status"] in ("faerdig", "stoppet") and any(
+            v["status"] in ("fjernet", "i_gang") for v in varer)}
 
     def koersler(self) -> list[dict]:
         with self.db.forbindelse() as c:
-            return [dict(r) for r in c.execute("SELECT k.*, (SELECT COUNT(*) FROM koersel_vare v WHERE v.koersel_id=k.id) "
-                                               "AS antal FROM koersel k ORDER BY id DESC LIMIT 50")]
+            ids = [r["id"] for r in c.execute("SELECT id FROM koersel ORDER BY id DESC LIMIT 50")]
+        return [self.koersel(i) for i in ids]
