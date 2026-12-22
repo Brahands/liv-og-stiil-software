@@ -1,7 +1,38 @@
 {% extends "base.html" %}{% block titel %}Excel-import · Varemodtagelse{% endblock %}{% block kropklasse %}bred{% endblock %}
 {% block indhold %}
 {% with fane = 'excel' %}{% include 'butiksdata/_vm_faner.html' %}{% endwith %}
-<div class="kort"><h2 class="sektion">Excel-import</h2>
-<p>Her kommer import af varer og antal fra leverandørens Excel-ark: appen genkender kolonnerne (varenr., navn, farve, størrelse, antal, kostpris, vejl. udsalgspris, EAN) og husker opsætningen pr. leverandør, så næste ark fra samme leverandør læses af sig selv.</p>
-<p class="lille">Er under udvikling. Indtil da kan du bruge PDF-faktura eller søge varerne frem under Varemodtagelse.</p></div>
+<div class="kort"><h2 class="sektion">Upload Excel-ark</h2>
+<form method="post" action="/butiksdata/varemodtagelse/excel" enctype="multipart/form-data" class="uploadlinje"><input type="hidden" name="csrf" value="{{ csrf }}">
+<div><label>Leverandør</label><select name="levnr" class="soeg"><option value="">Søg leverandør ...</option>{% for l in leverandoerer %}<option value="{{ l.nr }}" {{ 'selected' if ark and ark.levnr == l.nr }}>{{ l.navn }}</option>{% endfor %}</select></div>
+<label class="filfelt"><input type="file" name="fil" accept=".xlsx,.xlsm,.csv" required><span>Vælg arket (.xlsx eller .csv)</span></label>
+<button>Læs arket</button></form>
+<p class="lille">Appen finder selv overskriftsrækken og gætter kolonnerne. Ret dem, hvis gættet er forkert. Valget huskes pr. leverandør, så næste ark læses af sig selv. Både én række pr. farve/størrelse og én kolonne pr. størrelse (34, 36 ... / XS, S ...) kan læses.</p></div>
+
+{% if ark %}<form class="kort" method="post" action="/butiksdata/varemodtagelse/excel/{{ token }}" id="kort"><input type="hidden" name="csrf" value="{{ csrf }}">
+<h2 class="sektion">{{ ark.filnavn }}</h2>
+{% if fejl %}<p class="besked fejl">{{ fejl }}</p>{% endif %}
+{% if hoved %}<p class="lille">Vælg, hvilken kolonne der er hvad. Felter uden kolonne bruges ikke.{% if matrix %} Arket har en kolonne pr. størrelse ({{ matrix|join(', ') }}), så Størrelse og Antal læses derfra.{% endif %}</p>
+<div class="kortgitter">{% for f, (navn, _) in felter.items() %}<div><label>{{ navn }}</label><select name="k_{{ f }}" onchange="this.form.submit()"><option value="">(bruges ikke)</option>{% for h in hoved %}<option value="{{ loop.index0 }}" {{ 'selected' if kort.get(f) == loop.index0 }}>{{ h or ('Kolonne ' ~ loop.index) }}</option>{% endfor %}</select></div>{% endfor %}</div>
+<div class="tabelboks" style="margin-top:1rem"><table class="fstr eksempel"><tr>{% for h in hoved %}<th>{{ h }}</th>{% endfor %}</tr>
+{% for r in eksempel %}<tr>{% for c in r %}<td>{{ c }}</td>{% endfor %}</tr>{% endfor %}</table></div>
+<p class="lille">De første rækker i arket.</p>{% endif %}
+
+{% if varer %}<h3 style="margin-top:1.5rem">{{ varer|length }} varer, {{ stk }} stk.</h3>
+{% if advarsler %}<div class="besked advarsel">{% for a in advarsler %}{{ a }}<br>{% endfor %}</div>{% endif %}
+<div class="tabelboks"><table class="kladde"><tr><th>Lev. varenr.</th><th>Produktnavn</th><th>Farver</th><th>Størrelser</th><th class="tal">Stk.</th><th class="tal">Kost</th><th class="tal">Salg</th><th>I DDD</th></tr>
+{% for v in varer %}{% set n = v.levvarenr|lower or 'd:' ~ v.dessin|lower %}<tr><td>{{ v.levvarenr }}</td><td>{{ v.dessin }}</td>
+<td class="lille">{{ v.antal.keys()|map(attribute=0)|unique|join(', ') }}</td><td class="lille">{{ v.antal.keys()|map(attribute=1)|unique|join(', ') }}</td>
+<td class="tal">{{ v.stk }}</td><td class="tal">{{ v.kost_oere|kr2 }}</td><td class="tal">{{ v.salg_oere|kr2 }}</td>
+<td>{% if n in fundet %}<span class="maerke aktiv">Findes</span>{% elif katalog_klar and ark.levnr %}<span class="maerke ny">Ny vare</span>{% endif %}</td></tr>{% endfor %}</table></div>
+
+<h2 class="sektion" style="margin-top:1.5rem" id="indlaes">Lav varemodtagelse</h2>
+<div class="leverance">
+<div><label>Leverandør</label><select name="levnr" class="soeg"><option value="">Søg leverandør ...</option>{% for l in leverandoerer %}<option value="{{ l.nr }}" {{ 'selected' if ark.levnr == l.nr }}>{{ l.navn }}</option>{% endfor %}</select></div>
+<div><label>Følgeseddel- / fakturanr.</label><input name="fakturanr" maxlength="30"></div>
+<div><label>Levering</label><input type="date" name="dato" value="{{ i_dag }}"></div>
+<div><label>Ajourføres på maskine</label><select name="maskine">{% if maskiner and standard_maskine not in maskiner|map(attribute='navn')|list %}<option value="" selected>Vælg maskine ...</option>{% endif %}{% for mk in maskiner %}<option {{ 'selected' if mk.navn == standard_maskine }}>{{ mk.navn }}</option>{% else %}<option>{{ standard_maskine }}</option>{% endfor %}</select></div>
+<div><button name="handling" value="indlaes" style="height:2.9rem">Læg i kladden</button></div>
+</div>
+<p class="lille">Varerne lægges i en ny varemodtagelse. Der kan du rette dem, sætte flueben ved de nye varer, der skal oprettes i DDD, og sende kladden.</p>
+{% endif %}</form>{% endif %}
 {% endblock %}
