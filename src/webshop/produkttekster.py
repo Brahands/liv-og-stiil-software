@@ -66,14 +66,20 @@ AI_SKEMA = {
 SYSTEM = """Du skriver produkttekster til webshoppen livogstiil.dk for Liv & Stiil, en butik med dametøj i Randers.
 Du får varens data fra webshoppen som JSON. Skriv på dansk.
 
+Under "fra_kassesystemet" står leverandøren fra butikkens kassesystem. Det er som regel mærket (fx Kaffe, b.young),
+men ikke hvis det er et samlenavn som "Multi brand". "farve_og_stoerrelse" er skrevet som FARVE/STØRRELSE.
+
 Regler:
 - Brug KUN fakta, der står i dataene: navn, mærke, farve, materiale, størrelser, kategori og den beskrivelse,
   der står der i forvejen. Opfind aldrig pasform, længde, ærmer, halsudskæring, detaljer, vaskeanvisning eller
   materialer. Er noget uklart eller mangler, så skriv det i "usikkerheder" i stedet for at gætte.
+- Teksterne må ALDRIG nævne, at oplysninger mangler, eller bede kunden spørge i butikken. Det hører kun til i
+  "usikkerheder". Er der kun navn, mærke og farve, så skriv en kort beskrivelse med det, der er kendt.
 - Tonen er varm, enkel og konkret, som en dygtig ekspedient. Ingen overdrivelser, ingen udråbstegn, ingen emojis.
 - description: HTML med 2-3 korte afsnit i <p>. Første afsnit siger, hvad varen er. Andet giver et enkelt forslag
   til, hvad den kan styles med. Til sidst et afsnit med de kendte fakta, fx
   "<p>Farve: Dark Sapphire<br>Materiale: 95 % bomuld, 5 % elastan<br>Størrelser: S-XXL</p>".
+  Faktaafsnittet har kun de linjer, der er kendt.
   Kun tags: p, br, strong.
 - metatitle: højst 60 tegn. Form: "<varens navn> – <farve> | Liv & Stiil". Udelad farven, hvis den ikke er kendt,
   eller hvis titlen ellers bliver for lang.
@@ -132,20 +138,53 @@ def advarsler(felter: dict) -> list[str]:
     return ud
 
 
-def _til_ai(vare: dict) -> str:
-    """Varens tekstdata. Priser, lager og alt, der ligner billeder, sendes ikke med."""
-    ud_af = re.compile(r"cost|price|pris|stock|lager|image|picture|billede|photo|url", re.I)
-
-    def skrael(x):
-        if isinstance(x, dict):
-            return {k: skrael(v) for k, v in x.items() if not ud_af.search(str(k))}
-        if isinstance(x, list):
-            return [skrael(v) for v in x[:60]]
-        return til_tekst(ren(x)) if isinstance(x, str) and "<" in x else x
-    return json.dumps(skrael(vare), ensure_ascii=False)[:12000]
+_VARE_FELTER = ("title", "description", "metatitle", "metakeywords")
+_VARIANT = re.compile(r"colou?r|farve|size|str", re.I)
+_NAVNE = re.compile(r"categor|section|sektion|kategori|brand|maerke|mærke", re.I)
 
 
-def ai_forslag(vare: dict, noegle: str) -> dict:
+def _til_ai(vare: dict, ddd: dict | None = None) -> str:
+    """Kun varens tekstdata: navn, tekster, farver/størrelser (uden antal) og navne på mærke, kategorier og sektioner.
+    Priser, lager, datoer, id'er og billeder kommer aldrig med (felterne er valgt ud, ikke sorteret fra)."""
+    ud: dict = {}
+    for f in _VARE_FELTER:
+        if str(vare.get(f) or "").strip():
+            ud[f] = til_tekst(ren(vare[f]))
+    for k, v in vare.items():  # navne, aldrig id'er
+        if _NAVNE.search(str(k)) and not re.search(r"id$|_id|ids", str(k), re.I):
+            navne = [x for x in (v if isinstance(v, list) else [v]) if isinstance(x, str) and x.strip()]
+            navne += [str(x.get("title") or x.get("name") or "") for x in (v if isinstance(v, list) else [v]) if isinstance(x, dict)]
+            if navne := [n.strip() for n in navne if n.strip()]:
+                ud[k] = navne
+    varianter = []
+    for i in vare.get("items") or []:
+        if isinstance(i, dict):
+            v = {k: str(x).strip() for k, x in i.items() if _VARIANT.search(str(k)) and isinstance(x, str) and x.strip()}
+            if v and v not in varianter:
+                varianter.append(v)
+    if varianter:
+        ud["varianter"] = varianter[:60]
+    if ddd:
+        ud["fra_kassesystemet"] = ddd
+    return json.dumps(ud, ensure_ascii=False)[:12000]
+
+
+def ddd_opslag(produkter, leverandoernavne: Callable[[], dict]) -> Callable[[int], dict]:
+    """sumo_id -> fakta fra DDD: leverandør (som regel mærket), leverandørens varenr., navn og farver/størrelser."""
+    def opslag(sumo_id: int) -> dict:
+        with produkter.db.forbindelse() as c:
+            rs = c.execute("SELECT p.levnr, p.varenr, p.dessin, v.tekst FROM sumo_variant k JOIN variant v ON v.edbnr=k.edbnr "
+                           "JOIN produkt p ON p.id=v.produkt_id WHERE k.sumo_id=? ORDER BY v.nr", (int(sumo_id),)).fetchall()
+        if not rs:
+            return {}
+        navne = leverandoernavne()
+        ud = {"leverandoer": navne.get(rs[0]["levnr"], ""), "leverandoerens_varenr": rs[0]["varenr"], "navn": rs[0]["dessin"],
+              "farve_og_stoerrelse": list(dict.fromkeys(r["tekst"] for r in rs))}
+        return {k: v for k, v in ud.items() if v}
+    return opslag
+
+
+def ai_forslag(vare: dict, noegle: str, ddd: dict | None = None) -> dict:
     try:
         import anthropic
     except ImportError as e:
@@ -161,7 +200,7 @@ def ai_forslag(vare: dict, noegle: str) -> dict:
             fallbacks="default",
             system=SYSTEM,
             output_config={"effort": "medium", "format": {"type": "json_schema", "schema": AI_SKEMA}},
-            messages=[{"role": "user", "content": "Varens data:\n" + _til_ai(vare) + "\n\nSkriv teksterne."}],
+            messages=[{"role": "user", "content": "Varens data:\n" + _til_ai(vare, ddd) + "\n\nSkriv teksterne."}],
         ) as s:
             svar = s.get_final_message()
     except anthropic.AuthenticationError as e:
@@ -212,9 +251,9 @@ class SumoSkriv:
 
 class Produkttekster:
     def __init__(self, data_dir, sumo: SumoShop, skriv: SumoSkriv | None, noegle: str = "",
-                 ai: Callable[[dict, str], dict] = ai_forslag):
+                 ai: Callable[..., dict] = ai_forslag, ddd: Callable[[int], dict] | None = None):
         self.db = Database(data_dir / "produkttekster.db", SKEMA_DB)
-        self.sumo, self.skriv, self.noegle, self.ai = sumo, skriv, noegle, ai
+        self.sumo, self.skriv, self.noegle, self.ai, self.ddd = sumo, skriv, noegle, ai, ddd
 
     @property
     def kan_skrive(self) -> bool:
@@ -258,7 +297,7 @@ class Produkttekster:
     # --- skriv ---
     def lav_forslag(self, sumo_id: int) -> dict:
         vare = self.vare(sumo_id)
-        r = self.ai(vare, self.noegle)
+        r = self.ai(vare, self.noegle, self.ddd(sumo_id) if self.ddd else None)
         felter = {"description": rens_html(str(r.get("description") or "")),
                   "metatitle": " ".join(str(r.get("metatitle") or "").split()),
                   "metadescription": " ".join(str(r.get("metadescription") or "").split())}
@@ -331,4 +370,4 @@ class Produkttekster:
         return r["sumo_id"]
 
 
-__all__ = ["Produkttekster", "SumoSkriv", "TeksterFejl", "SumoFejl", "FELTER", "NAVNE", "advarsler", "ren", "rens_html"]
+__all__ = ["ddd_opslag", "Produkttekster", "SumoSkriv", "TeksterFejl", "SumoFejl", "FELTER", "NAVNE", "advarsler", "ren", "rens_html"]

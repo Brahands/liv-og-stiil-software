@@ -30,7 +30,7 @@ from .finans import web as finans_web
 from .finans.el import ElAfregninger
 from .webshop import web as webshop_omraade
 from .webshop import produkttekster_web
-from .webshop.produkttekster import Produkttekster, SumoSkriv
+from .webshop.produkttekster import Produkttekster, SumoSkriv, ddd_opslag
 from .liv_og_stiil import billeder, brugere
 from .loyalitet import kunde, personale
 from .loyalitet import kundeaften, wallet_web
@@ -130,7 +130,8 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     skriv = ind.sumoshop_bruger and ind.sumoshop_noegle and (not ind.er_test or ind.sumoshop_skriv_i_test)
     app.state.produkttekster = Produkttekster(ind.data_dir, app.state.produktbilleder.sumo,
                                               SumoSkriv(ind.sumoshop_bruger, ind.sumoshop_noegle) if skriv else None,
-                                              ind.anthropic_noegle)
+                                              ind.anthropic_noegle, ddd=ddd_opslag(app.state.produkter, lambda: {
+                                                  l["nr"]: l["navn"] for l in app.state.varemodtagelse.vm.leverandoerer()}))
     app.state.webshop_oprydning = WebshopOprydning(ind.data_dir, WebshopRobot(
         ind.ddd_chrome_profil, ind.ddd_butik_id, bruger=ind.ddd_bruger, kode=ind.ddd_kode,
         tilladt=not ind.er_test or ind.ddd_i_test, url=url_kilde(ind)), app.state.produkter, app.state.produktbilleder.sumo)
