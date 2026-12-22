@@ -8,9 +8,9 @@
 {% if levnavn %}<div class="kort"><h2>Her henter du billeder til {{ levnavn }}</h2>
 {% if steder %}<div class="knaprække">{% for s in steder %}<a class="knap" href="{{ s.forside }}" target="_blank" rel="noopener noreferrer">Åbn {{ s.navn }}</a>{% endfor %}
 {% if zip %}<a class="knap" href="/butiksdata/produkter/billedbank?lev={{ nr }}">Hent til mange varer på én gang</a>{% endif %}
-<a class="knap sekundaer" href="/webshop/billedsteder/{{ nr }}">Ret billedsteder</a></div>
+<a class="knap sekundaer" href="/webshop/billedsteder/{{ nr }}">Ret stederne</a></div>
 {% for s in steder if s.note %}<p class="lille">{{ s.navn }}: {{ s.note }}</p>{% endfor %}
-{% else %}<p>Der er ikke sat et billedsted op. Indtil da kan du søge på nettet fra hver vare.</p><p><a class="knap" href="/webshop/billedsteder/{{ nr }}">Sæt billedsted op</a></p>{% endif %}</div>{% endif %}
+{% else %}<p>Der er ikke angivet, hvor billederne ligger. Indtil da kan du søge på nettet fra hver vare.</p><p><a class="knap" href="/webshop/billedsteder/{{ nr }}">Angiv stedet</a></p>{% endif %}</div>{% endif %}
 {% if varer %}<div class="kort vareliste"><h2>Varer</h2><p class="lille">Fold en vare ud for at finde billedet og lægge det på. De nyeste står øverst.</p>
 {% for v in varer[:maks] %}{{ varelinje(v, navne.get(v.levnr, 'Leverandør ' ~ v.levnr), web_tekst, note=v.note) }}{% endfor %}
 {% if varer|length > maks %}<p class="lille">Viser de første {{ maks }}.</p>{% endif %}</div>

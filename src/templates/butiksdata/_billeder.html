@@ -1,6 +1,18 @@
 {# Varens billeder pr. farve. Hentes af billedskript i _varelinje.html, når varen foldes ud. #}
 {% if fejl %}<p class="besked fejl" role="alert">{{ fejl }}</p>{% endif %}
 {% if fjernet %}<p class="besked ok">Billedet er fjernet. <button type="button" class="sekundaer lille-knap" data-handling="{{ fjernet }}/fortryd">Fortryd</button></p>{% endif %}
+{% if gemt %}<p class="besked ok" role="status">{{ gemt }}</p>{% endif %}
+{% set maa_rette = kan('/webshop/billedsteder') %}
+<section class="billedkilde"><p><b>Her søger appen efter billeder fra {{ levnavn }}:</b></p>
+{% macro stedfelt(knap, erstat='', navn='', adresse='') %}{# erstat er stedets id, når det rettes #}<details class="stedfelt"><summary class="knap {{ 'sekundaer ' if steder }}lille-knap">{{ knap }}</summary><div>
+<label>Adressen på leverandørens billedbank<input type="url" data-felt="adresse" maxlength="500" placeholder="https://" autocomplete="off" value="{{ adresse }}"></label>
+<label>Navn på knappen<input data-felt="navn" maxlength="60" placeholder="{{ levnavn }} billedbank" value="{{ navn }}"></label>
+<p class="lille">Søg efter {{ p.varenr }} i billedbanken, og kopiér adressen øverst i browseren hertil. Så åbner knappen den rigtige vare hver gang. Du kan også nøjes med billedbankens forside.</p>
+<button type="button" class="lille-knap" data-gemsted="{{ erstat }}">Gem for alle varer fra {{ levnavn }}</button></div></details>{% endmacro %}
+{% for s in steder %}<div class="stedlinje"><span><b>{{ s.navn }}</b> <span class="lille">{{ s.adresse|replace('{varenr}', '(varenummer)')|replace('{navn}', '(navn)')|replace('{farve}', '(farve)') }}</span>{% if s.note %} <span class="lille">{{ s.note }}</span>{% endif %}</span>
+{% if maa_rette %}{{ stedfelt('Ret', s.id, s.navn, s.adresse) }}{% endif %}</div>
+{% else %}<p>Der er ikke angivet et sted endnu, så du kan kun søge på nettet.</p>{% endfor %}
+{% if maa_rette %}{{ stedfelt('Tilføj et sted mere' if steder else 'Angiv, hvor billederne ligger') }}{% elif not steder %}<p class="lille">En administrator kan angive stedet.</p>{% endif %}</section>
 {% for f in farver %}<section class="farvefelt" data-farve="{{ f.farve }}">
 <p><b>{{ f.farve or 'Varen' }}</b> <span class="lille">{{ f.antal }} på lager · {{ {'ja': 'Vises i SUMOshop', 'nej': 'Skjult i SUMOshop', '': 'Findes ikke i SUMOshop'}[f.sumo] }}</span>
 {% for s in f.soeg.steder %}<a class="knap sekundaer lille-knap" href="{{ s.adresse }}" target="_blank" rel="noopener noreferrer" title="{{ s.note or ('Åbner varen' if s.direkte else 'Åbner forsiden. Søg efter ' ~ p.varenr) }}">Find hos {{ s.navn }}</a> {% endfor %}
@@ -18,5 +30,4 @@
 <button type="button" class="sekundaer lille-knap" data-handling="{{ b.id }}/fjern">Fjern</button></figcaption></figure>{% endfor %}
 {% for s in f.webshop %}<figure><img src="/butiksdata/produkter/billede/{{ s }}" alt="Webshoppens billede af {{ f.farve or p.dessin }}"><figcaption><span class="lille">Fra webshoppen</span></figcaption></figure>{% endfor %}
 </div></section>{% endfor %}
-{% if not farver[0].soeg.steder %}<p class="lille">{{ levnavn }} har ikke et billedsted endnu. <a href="/webshop/billedsteder/{{ p.levnr }}">Sæt det op</a></p>{% endif %}
 <p class="lille">Billederne gemmes her i appen. De sendes ikke til SUMOshop endnu, og en skjult vare bliver ved med at være skjult.</p>

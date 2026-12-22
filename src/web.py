@@ -21,8 +21,11 @@ skabeloner.env.globals["tilbage"] = omraader.tilbage
 @pass_context
 def _kan(ctx, href: str) -> bool:
     """Må den indloggede bruger åbne adressen? Bruges til at skjule menupunkter og knapper."""
+    return maa(ctx.get("request"), href)
+
+
+def maa(request, href: str) -> bool:
     from .liv_og_stiil import adgang
-    request = ctx.get("request")
     st = getattr(request, "state", None)
     if not href or st is None or not hasattr(st, "punkter"):
         return True

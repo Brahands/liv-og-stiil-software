@@ -1,11 +1,9 @@
-{% extends "base.html" %}{% block titel %}Billedsteder · Webshop{% endblock %}
-{% macro tabel(liste) %}<div class="tabelboks"><table><tr><th>Leverandør</th><th class="tal">Mangler billede</th><th>Billedsted</th><th></th></tr>
-{% for l in liste %}<tr><td><b>{{ l.navn }}</b></td><td class="tal">{{ l.antal or '' }}</td><td>{{ l.steder|map(attribute='navn')|join(', ') }}</td>
-<td><a class="knap sekundaer lille-knap" href="/webshop/billedsteder/{{ l.nr }}" aria-label="{{ 'Ret' if l.steder else 'Sæt op' }} billedsteder for {{ l.navn }}">{{ 'Ret' if l.steder else 'Sæt op' }}</a></td></tr>{% endfor %}</table></div>{% endmacro %}
+{% extends "base.html" %}{% block titel %}Leverandører · Webshop{% endblock %}
 {% block indhold %}
-<div class="kort"><h1>Billedsteder</h1><p>Vælg en leverandør, og skriv, hvor dens billeder ligger. Så får leverandørens varer en knap, der åbner stedet.</p></div>
-{% if sat %}<div class="kort"><h2>Sat op</h2>{{ tabel(sat) }}</div>{% endif %}
-{% if mangler %}<div class="kort"><h2>Mangler et billedsted</h2>{{ tabel(mangler) }}</div>{% endif %}
-{% if andre %}<details class="kort"><summary><b>Andre leverandører</b> ({{ andre|length }})</summary>{{ tabel(andre) }}</details>{% endif %}
-{% if not (sat or mangler or andre) %}<div class="kort"><p>Leverandørerne kommer frem, når varelisten er indlæst.</p></div>{% endif %}
+<div class="kort"><h1>Leverandører</h1><p>Her angiver du, hvor hver leverandørs billeder ligger. Så får alle leverandørens varer en knap, der åbner stedet. Det samme kan gøres direkte på en vare under Nye varer og Find billeder.</p>
+{% if alle %}<label for="find">Find leverandør</label><input id="find" type="search" autocomplete="off" style="max-width:22rem">{% else %}<p>Leverandørerne kommer frem, når varelisten er indlæst.</p>{% endif %}</div>
+{% if alle %}<div class="kort"><div class="tabelboks"><table id="lev"><tr><th>Leverandør</th><th>Billederne ligger hos</th><th class="tal">Mangler billede</th><th></th></tr>
+{% for l in alle %}<tr data-navn="{{ l.navn|lower }}"><td><b>{{ l.navn }}</b></td><td>{% if l.steder %}{{ l.steder|map(attribute='navn')|join(', ') }}{% else %}<span class="lille">Ikke angivet</span>{% endif %}</td><td class="tal">{% if l.antal %}<a href="/webshop/uden-billeder?lev={{ l.nr }}">{{ l.antal }}</a>{% endif %}</td>
+<td><a class="knap {{ 'sekundaer ' if l.steder or not l.antal }}lille-knap" href="/webshop/billedsteder/{{ l.nr }}" aria-label="{{ 'Ret' if l.steder else 'Angiv sted for' }} {{ l.navn }}">{{ 'Ret' if l.steder else 'Angiv sted' }}</a></td></tr>{% endfor %}</table></div></div>
+<script>document.getElementById('find').addEventListener('input', e => document.querySelectorAll('#lev tr[data-navn]').forEach(r => r.hidden = !r.dataset.navn.includes(e.target.value.trim().toLowerCase())));</script>{% endif %}
 {% endblock %}

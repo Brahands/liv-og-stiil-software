@@ -25,7 +25,7 @@ VIS_SIDE = 1000
 WEBSHOP_SIDE = 1160  # webshoppens billeder er 1160 x 1160
 
 
-# Mærker, Brian har peget på som DK Company. De er sat op fra start. Resten sættes op under Webshop, Billedsteder
+# Mærker, Brian har peget på som DK Company. De er sat op fra start. Resten sættes op på varen eller under Webshop, Leverandører
 DK_COMPANY = {"b.young", "kaffe", "pulz"}
 DK_STED = {"id": 0, "navn": "DK Company", "adresse": "https://assets.dkcompany.com/?styleCodes={varenr}", "note": ""}
 
@@ -131,8 +131,9 @@ class EgneBilleder:
         if c.execute("INSERT OR IGNORE INTO billedsted_valgt VALUES (?)", (levnr,)).rowcount and levnavn.strip().lower() in DK_COMPANY:
             c.execute("INSERT INTO billedsted (levnr, navn, adresse) VALUES (?,?,?)", (levnr, DK_STED["navn"], DK_STED["adresse"]))
 
-    def tilfoej_sted(self, levnr: int, levnavn: str, navn: str, adresse: str, note: str = "") -> bool:
+    def tilfoej_sted(self, levnr: int, levnavn: str, navn: str, adresse: str, note: str = "", erstat: int | None = None) -> bool:
         """Gemmer et sted. Står et af leverandørens varenumre i adressen, bliver det skiftet ud med varens eget hver gang.
+        erstat: id på det sted, det nye afløser (0 er det forudfyldte). Dets note følger med.
         Returnerer, om adressen fører direkte til varen."""
         adresse = adresse.strip()
         if adresse and "://" not in adresse:
@@ -154,9 +155,19 @@ class EgneBilleder:
                         adresse = adresse[:start + m.start()] + "{varenr}" + adresse[start + m.end():]
                         break
             self._ret_steder(c, levnr, levnavn)
+            if erstat is not None:
+                hvor, v = ("id=?", erstat) if erstat else ("adresse=?", DK_STED["adresse"])
+                gammelt = c.execute(f"SELECT note FROM billedsted WHERE levnr=? AND {hvor}", (levnr, v)).fetchone()
+                note = note or (gammelt[0] if gammelt else "")
+                c.execute(f"DELETE FROM billedsted WHERE levnr=? AND {hvor}", (levnr, v))
             c.execute("INSERT INTO billedsted (levnr, navn, adresse, note) VALUES (?,?,?,?)",
                       (levnr, navn.strip()[:60] or d.hostname.removeprefix("www."), adresse, note.strip()[:200]))
         return "{" in adresse
+
+    @staticmethod
+    def sted_besked(direkte: bool) -> str:
+        return ("Billedstedet er gemt. Appen fandt varenummeret i adressen, så knappen åbner den rigtige vare hver gang." if direkte else
+                "Billedstedet er gemt. Der var ikke et varenummer i adressen, så knappen åbner den samme side hver gang, og du søger selv videre.")
 
     def fjern_sted(self, levnr: int, levnavn: str, sted: int) -> bool:
         """sted 0 er det forudfyldte."""

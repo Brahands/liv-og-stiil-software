@@ -158,6 +158,8 @@ def test_ejerprofil_kan_alt_undtagen_opsaetning(app):
                 "/loyalitet/opsaetning/wallet", "/butiksdata/oprydning", "/finans/el-indstillinger",
                 f"/brugere/{brian}", f"/brugere/{aid}"):
         assert c.get(sti, follow_redirects=False).status_code == 403, sti
+    sted = {"csrf": csrf, "adresse": "https://billeder.dk/"}
+    assert c.post("/butiksdata/produkter/1/billeder/sted", data=sted).status_code == 403
     # Anette kan oprette brugere, men ikke administratorer, og kan ikke ændre sig selv eller Brian
     liste = c.get("/brugere").text
     assert "Administrator (alt)" not in liste and 'href="/brugere/profiler"' not in liste

@@ -68,11 +68,20 @@
     if (d?.open) hent();
     const vaelg = e => felt(e).parentElement.querySelector('input[type=file]').click();
     boks.addEventListener('click', async e => {
+      const gem = e.target.closest('[data-gemsted]');
+      if (gem) {
+        const v = n => gem.parentElement.querySelector(`[data-felt=${n}]`).value;
+        gem.disabled = true;
+        if (await kald(boks, `${sti(boks.dataset.billeder)}/sted`, formular([['adresse', v('adresse')], ['navn', v('navn')], ['erstat', gem.dataset.gemsted]])))
+          document.querySelectorAll('[data-billeder]').forEach(x => { if (x.closest('details') && !x.closest('details').open) x.innerHTML = ''; });  // hentes igen med det nye sted
+        return;
+      }
       const k = e.target.closest('[data-handling]');
       if (k) { k.disabled = true; await kald(boks, `${sti(boks.dataset.billeder)}/${k.dataset.handling}`, formular([])); }
       else if (felt(e) && !e.target.closest('.indsaet')) vaelg(e);
     });
     boks.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && e.target.matches('[data-felt]')) { e.preventDefault(); e.target.closest('.stedfelt').querySelector('[data-gemsted]').click(); }
       if (e.target.matches('.billedfelt') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); vaelg(e); }
     });
     boks.addEventListener('beforeinput', e => { if (e.target.closest('.indsaet')) e.preventDefault(); });
