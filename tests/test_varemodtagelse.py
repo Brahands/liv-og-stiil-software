@@ -361,3 +361,43 @@ def test_maskine_omdoebt(ind):
     with pytest.raises(Fejl, match="findes ikke længere"):
         vm.ny(67, "F2", "2026-12-22", "test", "Back office Kontor")
     assert vm.hent(vm.ny(67, "F3", "2026-12-22", "test"))["maskine"] == "Claude"
+
+
+def test_webshop_flueben_paa_nye_varer(ind):
+    from src.butiksdata.varemodtagelse_web import VaremodtagelseTjeneste
+    from src.butiksdata.robot import RobotFejl
+
+    class Robot(FalskRobot):
+        def modtag(self, levnr, fakturanr, dato, varer, maskine, fremdrift):
+            ud = [VareResultat(v, "oprettet" if v.levvarenr == "NY1" else "ok", "ok", []) for v in varer]
+            for r in ud:
+                fremdrift(r)
+            return ud
+
+    class Web:
+        def __init__(self, fejl=False):
+            self.fejl, self.varer = fejl, None
+
+        def saet_alle_til(self, varer, efter):
+            self.varer = varer
+            if self.fejl:
+                raise RobotFejl("DDD gemte ikke webshop-fluebenene som ventet.")
+            for v in varer:
+                efter(v, None)
+
+    t = VaremodtagelseTjeneste(ind, robot=Robot())
+    t.vm.gem_leverandoerer([(67, "b.young")])
+    t.vm.gem_liste("maskine", [(3, "Claude")])
+    for web in (Web(), Web(fejl=True)):
+        t.webshop = web
+        mid = t.vm.ny(67, "F1", "2026-12-22", "test", "Claude")
+        for nr, navn in (("NY1", "ny kjole"), ("GL1", "gammel")):
+            t.vm.tilfoej_linjer(mid, levvarenr=nr, dessin=navn, farver=["RED"], stoerrelser=["M"], antal={("RED", "M"): 1},
+                                kost="100", salg="250", varegruppe=212, sortiment=None)
+        t.send(mid)
+        m = t.vm.hent(mid)
+        assert [(v.levnr, v.vgr, v.varenr, v.dessin) for v in web.varer] == [(67, 212, "NY1", "ny kjole")]
+        if web.fejl:
+            assert "webshop-fluebenene mangler på 1 ny(e) vare(r)" in m["besked"]
+        else:
+            assert m["status"] == "i_ddd" and "Webshop-fluebenene er sat på 1 ny(e) vare(r)." in m["besked"]
