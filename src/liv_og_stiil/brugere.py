@@ -199,6 +199,10 @@ class Brugere:
             c.execute("UPDATE brugere SET sidst_logget_ind=? WHERE id=?", (nu_iso(), r["id"]))
             return r
 
+    def marker_login(self, bruger_id: int) -> None:
+        with self.db.forbindelse() as c:
+            c.execute("UPDATE brugere SET sidst_logget_ind=? WHERE id=?", (nu_iso(), bruger_id))
+
     def deaktiver(self, bruger_id: int) -> None:
         with self.db.forbindelse() as c:
             c.execute("UPDATE brugere SET aktiv=0 WHERE id=?", (bruger_id,))
@@ -262,7 +266,9 @@ def logout(request: Request):
 
 @router.get("/")
 def forside(request: Request, bruger=Depends(kraev_rolle())):
-    return vis(request, "velkommen.html", omraader=omraader.synlige(bruger, request.state.punkter, request.state.admin))
+    an = getattr(request.app.state, "adgangsnoegler", None)
+    return vis(request, "velkommen.html", omraader=omraader.synlige(bruger, request.state.punkter, request.state.admin),
+               uden_face_id=bool(an) and not an.for_bruger(bruger["id"]))
 
 
 def _profilvalg(request: Request) -> list[dict]:
@@ -272,13 +278,10 @@ def _profilvalg(request: Request) -> list[dict]:
 
 
 def _maa_rette(request: Request, den) -> None:
-    """En bruger med punktet Brugere, der ikke er administrator, må ikke rette administratorer eller sig selv."""
-    if request.state.admin:
-        return
-    if not den or request.app.state.brugere.er_admin(den):
-        raise HTTPException(403, "Kun en administrator kan rette en administrator.")
-    if den["id"] == request.state.bruger["id"]:
-        raise HTTPException(403, "Du kan ikke rette din egen adgang. Spørg en administrator.")
+    """Kun administratorer må rette, deaktivere eller slå Face ID fra for en bruger.
+    Punktet Brugere giver kun lov til at se listen og oprette nye brugere (Brian, 22-12-2026)."""
+    if not request.state.admin:
+        raise HTTPException(403, "Kun en administrator kan rette brugere.")
 
 
 def _flueben(form) -> list[str]:
@@ -301,6 +304,9 @@ async def opret_bruger(request: Request, bruger=Depends(kraev_rolle("ejer"))):
     try:
         ny = b.opret(str(f["brugernavn"]), str(f["navn"]), "ejer" if profil == adgang.ADMIN else "personale",
                      str(f["kodeord"]), int(profil) if profil.isdigit() else None)
+        if not request.state.admin:
+            besked(request, f"Brugeren {f['navn']} er oprettet.")
+            return RedirectResponse("/brugere", 303)
         besked(request, f"Brugeren {f['navn']} er oprettet. Du kan give eller fjerne enkelte punkter herunder.")
         return RedirectResponse(f"/brugere/{ny}", 303)
     except Exception as e:  # noqa: BLE001
@@ -364,8 +370,19 @@ def ret_bruger_side(bruger_id: int, request: Request, bruger=Depends(kraev_rolle
         raise HTTPException(404)
     _maa_rette(request, den)
     profil = adgang.ADMIN if b.er_admin(den) else den["profil_id"]
+    an = getattr(request.app.state, "adgangsnoegler", None)
     return vis(request, "fundament/bruger.html", den=den, valgt_profil=profil, profiler=_profilvalg(request),
-               punkter=b.punkter(den), grupper=adgang.grupperet())
+               punkter=b.punkter(den), grupper=adgang.grupperet(),
+               face_id=an.for_bruger(bruger_id) if an else [])
+
+
+@router.post("/brugere/{bruger_id}/face-id/slet", dependencies=[Depends(tjek_csrf)])
+def slet_face_id(bruger_id: int, request: Request, bruger=Depends(kraev_rolle("ejer"))):
+    """Fx hvis en telefon er blevet væk: ingen af brugerens enheder kan længere logge ind med Face ID."""
+    _maa_rette(request, request.app.state.brugere.hent_inkl_inaktive(bruger_id))
+    request.app.state.adgangsnoegler.slet_alle(bruger_id)
+    besked(request, "Face ID er slået fra på alle brugerens enheder.")
+    return RedirectResponse(f"/brugere/{bruger_id}", 303)
 
 
 @router.post("/brugere/{bruger_id}", dependencies=[Depends(tjek_csrf)])

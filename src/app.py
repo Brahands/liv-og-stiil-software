@@ -34,7 +34,7 @@ from .finans.el import ElAfregninger
 from .webshop import web as webshop_omraade
 from .webshop import produkttekster_web
 from .webshop.produkttekster import Produkttekster, SumoSkriv, ddd_opslag
-from .liv_og_stiil import billeder, brugere
+from .liv_og_stiil import adgangsnoegler, billeder, brugere
 from .loyalitet import kunde, personale
 from .loyalitet import kundeaften, wallet_web
 from .loyalitet.wallet import Wallet
@@ -127,6 +127,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app = FastAPI(title="Liv & Stiil", docs_url=None, redoc_url=None, openapi_url=None, lifespan=livsforloeb)
     app.state.ind = ind
     app.state.brugere = brugere.Brugere(Database(ind.data_dir / "fundament.db", brugere.SKEMA))
+    app.state.adgangsnoegler = adgangsnoegler.Adgangsnoegler(app.state.brugere.db, ind.base_url)
     app.state.klub = Klub(ind)
     app.state.kundeaftener = kundeaften.Kundeaftener(app.state.klub)
     app.state.wallet = Wallet(app.state.klub)
@@ -175,6 +176,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
                             status_code=exc.status_code)
 
     app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
+    app.include_router(adgangsnoegler.router)
     app.include_router(brugere.router)
     app.include_router(billeder.router)
     app.include_router(personale.router)
