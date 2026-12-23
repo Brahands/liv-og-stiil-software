@@ -1,7 +1,8 @@
 """SUMOshop (webshoppen livogstiil.dk). Læser kun: her er med vilje ingen funktioner, der kan ændre noget.
 
-API'et giver varerne med DDD's EDB-nummer på hver farve/størrelse (items[].externalid), men ingen billeder.
-Billedet læses derfor fra varens side, hvor hovedbilledet er det første i størrelsen 580x580c.
+API'et giver varerne med DDD's EDB-nummer på hver farve/størrelse (items[].externalid) og siden 23-12-2026 adresserne på
+varens billeder i fuld størrelse (images, mangler på varer uden). Står der ingen, ses der efter på varens side, hvor
+hovedbilledet er det første i størrelsen 580x580c.
 """
 import re
 import time
@@ -32,6 +33,9 @@ class SumoShop:
     def _hent(self, url: str, **kw) -> httpx.Response:
         try:
             r = self._klient.get(url, **kw)
+            if r.status_code >= 500:  # sker af og til på en enkelt side af varelisten
+                time.sleep(self.pause * 20)
+                r = self._klient.get(url, **kw)
         except httpx.HTTPError as e:
             raise SumoFejl(f"Webshoppen svarer ikke ({type(e).__name__}).") from e
         if r.status_code in (401, 403):
@@ -88,7 +92,16 @@ class SumoShop:
             return ""
         return fundet.group(0) if fundet else ""
 
-    def billede(self, vare_id: int) -> bytes | None:
-        """Varens hovedbillede, eller None hvis varen ikke har et."""
-        sti = self.billedsti(vare_id)
+    @staticmethod
+    def foerste_billede(vare: dict) -> str:
+        """Stien til varens første billede i API'et, eller '' hvis der ikke står et."""
+        for adr in vare.get("images") or []:
+            u = httpx.URL(str(adr))
+            if u.host == httpx.URL(SHOP).host and u.path.startswith("/shared/"):
+                return u.path
+        return ""
+
+    def billede(self, vare_id: int, sti: str = "") -> bytes | None:
+        """Varens hovedbillede, eller None hvis varen ikke har et. sti: fra foerste_billede, hvis den er kendt."""
+        sti = sti or self.billedsti(vare_id)
         return self._hent(SHOP + sti).content if sti else None

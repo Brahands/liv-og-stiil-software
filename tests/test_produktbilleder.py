@@ -45,6 +45,8 @@ class Shop:
             if i in self.med_billede:
                 html += f'<img src="https://www.livogstiil.dk/shared/3/{i}/b.young-vare_580x580c.jpg">'
             return httpx.Response(200, text=html)
+        if r.url.path == "/shared/9/1/image_u.jpg":
+            return httpx.Response(200, content=jpg())
         assert r.url.path == "/shared/3/100/b.young-vare_580x580c.jpg" or "/shared/3/101/" in r.url.path
         return httpx.Response(200, content=jpg())
 
@@ -72,6 +74,23 @@ def test_billeder_kobles_paa_edb_nummeret(b):
         c.execute("UPDATE sumo_vare SET tjekket='2020-01-01T00:00:00+00:00' WHERE id=101")
     b.shop.med_billede.add(101)
     assert b.hent_billeder() == (1, 0) and b.produkter.liste()[0]["billeder"] == [100, 101]
+
+
+def test_billedet_i_api_et_bruges_uden_at_aabne_siden(b):
+    """SUMOshop sender billedernes adresser med fra 23-12-2026. Varer uden billede har slet ikke feltet."""
+    b.hent_varer(), b.hent_billeder()
+    b.shop.sider.clear()
+    b.shop.varer[1]["images"] = ["https://andet.dk/shared/1.jpg", "https://www.livogstiil.dk/shared/9/1/image_u.jpg"]
+    b.hent_varer()
+    assert b.hent_billeder() == (1, 0) and b.fil(101).is_file() and not b.shop.sider  # hentes samme dag, billedet kommer
+    b.fil(101).unlink()
+    assert b.tjek(101) and b.fil(101).is_file() and not b.shop.sider
+
+
+def test_en_enkelt_fejl_500_proeves_igen(b):
+    svar = [500, 200]
+    k = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(svar.pop(0), json=[])))
+    assert SumoShop("b", "n", k, pause=0).vare(1) is None and not svar
 
 
 def test_billedet_bliver_naar_varen_forsvinder_fra_webshoppen(b):

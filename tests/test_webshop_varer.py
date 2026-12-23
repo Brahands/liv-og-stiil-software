@@ -35,6 +35,8 @@ class Shop:
     def __call__(self, r):
         assert r.method == "GET"
         if r.url.path == "/restapi/commodities":
+            if "ids" in r.url.params:
+                return httpx.Response(200, json=[v for v in self.varer if str(v["id"]) == r.url.params["ids"]])
             return httpx.Response(200, json=self.varer if r.url.params["offset"] == "0" else [])
         return httpx.Response(200, text='<img src="/shared/1/1/x_580x580c.jpg">' if r.url.path == "/vare/1" else "") if r.url.path.startswith("/vare/") \
             else httpx.Response(200, content=billede(str_=(20, 20)))
@@ -70,7 +72,7 @@ def test_uden_billeder(w):
     assert (k["sumo_id"], k["farve"], k["antal"], k["vises"], len(k["billeder"])) == (100, "SORT", 1, True, 1)
     assert not w.b.tjek(100) and w.klar()
     assert 100 not in w.b.mangler(9)
-    w.b.sumo.billede = lambda sid: billede()
+    w.b.sumo.billede = lambda sid, sti="": billede()
     assert w.b.tjek(100) and not w.klar() and w.b.fil(100).is_file()
 
 
@@ -183,7 +185,7 @@ def test_siderne_i_browseren(side, monkeypatch):  # noqa: F811
         s.goto("/webshop/klar")
     s.get_by_role("button", name="Tjek igen").click()
     s.get_by_text("Billedet er ikke i webshoppen endnu").wait_for()
-    b.sumo.billede = lambda sid: billede()
+    b.sumo.billede = lambda sid, sti="": billede()
     s.get_by_role("button", name="Tjek igen").click()
     s.get_by_text("Der er ingen billeder, der venter").wait_for()
     s.goto("/webshop/uden-billeder")
