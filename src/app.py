@@ -23,6 +23,7 @@ from .butiksdata.egne_billeder import EgneBilleder
 from .butiksdata.produktbilleder import Produktbilleder
 from .butiksdata.produkter import Produkter
 from .butiksdata.varesletning import VareSletning
+from .butiksdata.oprydning_bestilling import Bestillinger
 from .butiksdata.webshop_oprydning import WebshopOprydning
 from .butiksdata.robot import live_robot, url_kilde
 from .butiksdata.webshop_robot import WebshopRobot
@@ -110,6 +111,10 @@ async def natkoersel(app: FastAPI):
     while True:
         await asyncio.sleep(120)
         try:
+            await asyncio.to_thread(app.state.oprydning_bestilling.tik)  # først, så en bestilt oprydning ikke venter på nattens læsning
+        except Exception:  # noqa: BLE001
+            log.exception("Den bestilte oprydning fejlede")
+        try:
             await asyncio.to_thread(app.state.natkoersel.tik)
         except Exception:  # noqa: BLE001
             log.exception("Natkørslen fejlede")
@@ -168,6 +173,8 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.state.varemodtagelse.webshop = app.state.webshop_oprydning.robot
     app.state.varesletning = VareSletning(ind.data_dir, app.state.webshop_oprydning, app.state.varemodtagelse.vm.varer_paa_vej)
     app.state.natkoersel = Natkoersel(app.state.produkter, app.state.webshop_oprydning, app.state.ddd)
+    app.state.oprydning_bestilling = Bestillinger(ind.data_dir, app.state.produkter, app.state.webshop_oprydning,
+                                                  lambda: not ind.er_test and app.state.ddd.maa_arbejde())
     app.state.livesalg = Livesalg(app.state.ddd, app.state.produkter, lambda: getattr(app.state, "live", None))
     app.state.webshop_oprydning.natrobot = live_robot(ind, klasse=WebshopRobot, laas=app.state.livesalg.robot.laas)
     app.state.webshop_oprydning.natrobot_klar = app.state.livesalg.ledig

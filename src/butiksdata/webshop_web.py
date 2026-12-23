@@ -56,7 +56,7 @@ def forside(request: Request):
                maaneder=STILLE_MAANEDER, har_varer=bool(antal or w.produkter.leverandoerer()), sek=(SEK_FJERN, SEK_LAES),
                aktiv=w.aktiv(), **loft_visning(w.loft()), status_tekst=STATUS_TEKST, vare_tekst=VARE_TEKST,
                billeder=w.produkter.foerste_billeder(),
-               nat=request.app.state.natkoersel.status())
+               nat=request.app.state.natkoersel.status(), bestilling=request.app.state.oprydning_bestilling.seneste())
 
 
 def _numre(vaerdier) -> list[int]:
@@ -88,6 +88,13 @@ async def leverandoerer(request: Request):
     levnre = _numre(form.getlist("lev"))
     ids = [v["id"] for v in wo(request).produkter.til_oprydning(levnre)] if levnre else []
     return _ryd_op(request, ids, str(form.get("antal", "")), False, STI)
+
+
+@router.post("/bestilling/stop")
+def bestilling_stop(request: Request):
+    request.app.state.oprydning_bestilling.stop()
+    besked(request, "Oprydningen er stoppet. Er robotten i gang med en vare, gør den den færdig først.")
+    return RedirectResponse(STI, 303)
 
 
 @router.get("/varer")
