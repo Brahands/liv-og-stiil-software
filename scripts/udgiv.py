@@ -80,7 +80,7 @@ def start(mappe: Path, port: int) -> None:
     """Starter appen igen. Kører autostart.bat-løkken, starter den selv appen ca. 15 sekunder efter, at den
     er stoppet: det ses på, at data\\autostart.aktiv bliver skrevet igen, og så venter vi bare på den.
     Sker der intet inden for 25 sekunder, startes appen med Windows-opgaven i APP_OPGAVE (.env) eller
-    med start.bat i et nyt vindue."""
+    skjult med autostart_skjult.vbs (ingen vinduer, der kan lukkes ved et uheld; løkken starter appen igen)."""
     t0 = time.time()
     while time.time() - t0 < 25:
         if port_svarer(port):
@@ -96,12 +96,12 @@ def start(mappe: Path, port: int) -> None:
     if opgave:
         subprocess.run(["schtasks", "/Run", "/TN", opgave], capture_output=True)
     else:
-        subprocess.Popen(["cmd", "/c", "start", "", str(mappe / "start.bat")], cwd=mappe)
+        subprocess.Popen(["wscript.exe", str(mappe / "autostart_skjult.vbs")], cwd=mappe)
     for _ in range(90):
         if port_svarer(port):
             return
         time.sleep(1)
-    raise SystemExit(f"Appen på port {port} startede ikke inden for 1½ minut. Se appens vindue for fejlen.")
+    raise SystemExit(f"Appen på port {port} startede ikke inden for 1½ minut. Se data\\app.log.")
 
 
 def kopier_databaser(fra: Path, til: Path) -> list[str]:
