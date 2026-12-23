@@ -1,0 +1,10 @@
+{% extends "kunde_base.html" %}{% block titel %}Glemt kodeord - Liv & Stiil{% endblock %}
+{% block indhold %}<div class="kort"><h1>Glemt kodeord</h1>
+{% if sendt %}<p>Hvis det hører til et medlem af kundeklubben, har vi nu sendt et link, hvor du kan lave et nyt kodeord. Skrev du en e-mail, kommer linket på mail. Skrev du et mobilnummer, kommer det på sms.</p>
+<p class="lille">Linket virker i 1 time. Kig også i uønsket post, hvis mailen ikke er kommet efter et par minutter.</p>
+<div class="knaprække"><a class="knap sekundaer" href="/k/login">Tilbage til log ind</a></div>
+{% else %}<p>Skriv den e-mail eller det mobilnummer, du er medlem med. Så sender vi et link, hvor du kan lave et nyt kodeord.</p>
+<form method="post" action="/k/glemt"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>E-mail eller mobilnummer</label><input name="login" autocomplete="username" required>
+<div class="knaprække"><button>Send link</button><a class="knap sekundaer" href="/k/login">Fortryd</a></div></form>
+{% endif %}</div>{% endblock %}

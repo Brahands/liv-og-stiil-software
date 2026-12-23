@@ -556,3 +556,30 @@ def test_min_side_kundeaftener_kommende_og_tilmeldte(ind, klub):
         assert [t["antal"] for t in ka.for_mobil(m["mobil"])] == [2]
         side = c.get(f"/k/{m['side_token']}").text
         assert f"/kundeaften/tilmeld/{aid}" not in side and "&#10003; Forårsnyheder" in side
+
+
+def test_glemt_kodeord_link_paa_mail_og_sms(ind):
+    from src.app import lav_app
+    app = lav_app(ind)
+    k = app.state.klub
+    m = k.hent(aktivt_medlem(k, email="helle@example.com"))
+    k.saet_kodeord(m["id"], "gammeltkode1")
+    with TestClient(app) as c:
+        side = c.get("/k/login").text
+        assert 'href="/k/glemt"' in side
+        csrf = re.search(r'name="csrf" value="([^"]+)"', side).group(1)
+        # Ukendt e-mail: samme svar, intet sendt
+        foer = len(k.udbakke())
+        assert "Hvis det hører til et medlem" in c.post("/k/glemt", data={"csrf": csrf, "login": "ukendt@example.com"}).text
+        assert len(k.udbakke()) == foer
+        for login in ("Helle@Example.com", "20 30 40 50"):
+            c.post("/k/glemt", data={"csrf": csrf, "login": login})
+        nyeste = k.udbakke()[:2]
+        assert {b["kanal"] for b in nyeste} == {"mail", "sms"}
+        link = re.search(r"/k/nulstil/([\w-]+)", nyeste[0]["tekst"]).group(1)
+        assert "Lav et nyt kodeord" in c.get(f"/k/nulstil/{link}").text
+        r = c.post(f"/k/nulstil/{link}", data={"csrf": csrf, "kodeord": "nytkodeord9", "kodeord2": "nytkodeord9"}, follow_redirects=False)
+        assert r.headers["location"] == f"/k/{m['side_token']}"
+        assert k.log_ind_kodeord("20304050", "nytkodeord9") and not k.log_ind_kodeord("20304050", "gammeltkode1")
+        # Begge links er nu brugt
+        assert "udløbet eller allerede brugt" in c.get(f"/k/nulstil/{link}").text
