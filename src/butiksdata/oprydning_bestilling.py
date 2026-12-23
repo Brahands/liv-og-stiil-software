@@ -5,7 +5,8 @@ Hvert skridt er et almindeligt job med kopi, kontrol i DDD og Læg tilbage:
   1. proeve:  fluebenene fjernes på én vare.
   2. tilbage: de sættes på igen og kontrolleres. Så er det vist, at en vare kan komme tilbage.
   3. alt:     resten af leverandørernes varer, de udsolgte først.
-Går noget anderledes end ventet, stopper bestillingen. Kun hvis appen blev genstartet under skridt 3, fortsætter den selv.
+En bestilling er hele leverandører eller en fast liste af varer, som Brian har set igennem. Er der flere, tages de én ad gangen.
+Går noget anderledes end ventet, stopper bestillingen og dem, der venter bag den. Kun hvis appen blev genstartet under skridt 3, fortsætter den selv.
 """
 from __future__ import annotations
 
@@ -24,7 +25,8 @@ MAKS_IGEN = 3  # så mange gange prøves det store job igen, hvis det stoppede, 
 SKEMA = """
 CREATE TABLE IF NOT EXISTS bestilling (
     id INTEGER PRIMARY KEY, levnre TEXT NOT NULL, levnavn TEXT NOT NULL, krav TEXT NOT NULL, af TEXT NOT NULL,
-    oprettet TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'venter', besked TEXT NOT NULL DEFAULT '', job TEXT NOT NULL DEFAULT '[]');
+    oprettet TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'venter', besked TEXT NOT NULL DEFAULT '', job TEXT NOT NULL DEFAULT '[]',
+    produkter TEXT NOT NULL DEFAULT '');  -- de faste varers id, eller tom: alle leverandørernes varer
 """
 AABEN = ("venter", "proeve", "tilbage", "alt")
 
@@ -36,6 +38,10 @@ class Bestillinger:
         self.produkter, self.oprydning, self.klar = produkter, oprydning, klar
 
     # ---------- bestil, se og stop ----------
+    def _mulige(self, levnre: list[int], krav: str, ider: list[int]) -> list[dict]:
+        varer, kun = self.produkter.til_oprydning(levnre or None, krav), set(ider)
+        return [v for v in varer if v["id"] in kun] if ider else varer if levnre else []
+
     def antal(self, levnre: list[int], krav: str) -> dict[int, int]:
         """Hvor mange varer det højst drejer sig om pr. leverandør."""
         ud = dict.fromkeys(levnre, 0)
@@ -43,25 +49,39 @@ class Bestillinger:
             ud[v["levnr"]] += 1
         return ud
 
-    def bestil(self, navne: dict[int, str], krav: str, antal: int, af: str) -> int:
-        """navne: {leverandørnummer: navn}. antal er det tal, der er vist på forhånd."""
-        findes = sum(self.antal(list(navne), krav).values())
+    def antal_af(self, ider: list[int], krav: str) -> int:
+        return len(self._mulige([], krav, ider))
+
+    def bestil(self, navne: dict[int, str], krav: str, antal: int, af: str, ider: list[int] | None = None) -> int:
+        """navne: {leverandørnummer: navn}, eller ider: de faste varer. antal er det tal, der er vist på forhånd."""
+        findes, ider = len(self._mulige(list(navne), krav, ider or [])), sorted(set(ider or []))
         if not findes or findes != antal:
-            raise OprydningFejl(f"Der er {findes} varer hos leverandørerne, ikke {antal}. Intet er bestilt.")
+            raise OprydningFejl(f"Der er {findes} varer, der kan ryddes op, ikke {antal}. Intet er bestilt.")
+        hvad = (json.dumps(list(navne)), json.dumps(ider) if ider else "")
         with self.db.transaktion() as c:
-            if c.execute(f"SELECT 1 FROM bestilling WHERE status IN {AABEN}").fetchone():
-                raise OprydningFejl("Der er allerede en oprydning i gang.")
-            return c.execute("INSERT INTO bestilling (levnre, levnavn, krav, af, oprettet, besked) VALUES (?,?,?,?,?,?)", (
-                json.dumps(list(navne)), ", ".join(navne.values()), krav, af, nu_iso(),
+            if c.execute(f"SELECT 1 FROM bestilling WHERE status IN {AABEN} AND levnre=? AND produkter=?", hvad).fetchone():
+                raise OprydningFejl("Den oprydning er allerede bestilt.")
+            return c.execute("INSERT INTO bestilling (levnre, produkter, levnavn, krav, af, oprettet, besked) VALUES (?,?,?,?,?,?,?)", (
+                *hvad, ", ".join(navne.values()) or f"Liste med {antal} varer", krav, af, nu_iso(),
                 f"Venter på robotten. Det drejer sig om op til {antal} varer.")).lastrowid
 
-    def seneste(self) -> dict | None:
+    def liste(self) -> list[dict]:
+        """Bestillingerne, den nyeste først."""
         with self.db.forbindelse() as c:
-            r = c.execute("SELECT * FROM bestilling ORDER BY id DESC LIMIT 1").fetchone()
-        return {**dict(r), "levnre": json.loads(r["levnre"]), "job": json.loads(r["job"]), "aaben": r["status"] in AABEN} if r else None
+            return [{**dict(r), "levnre": json.loads(r["levnre"]), "job": json.loads(r["job"]), "produkter": json.loads(r["produkter"] or "[]"),
+                     "aaben": r["status"] in AABEN} for r in c.execute("SELECT * FROM bestilling ORDER BY id DESC LIMIT 20")]
+
+    def vis(self) -> list[dict]:
+        """Dem, der er i gang eller venter, i den rækkefølge de tages. Er der ingen, den seneste."""
+        alle = self.liste()
+        return [b for b in reversed(alle) if b["aaben"]] or alle[:1]
+
+    def seneste(self) -> dict | None:
+        """Den, der er i gang, eller ellers den seneste."""
+        return next(iter(self.vis()), None)
 
     def stop(self) -> bool:
-        """Stopper bestillingen. Kører der et job for den, gør robotten den vare færdig, den er i gang med."""
+        """Stopper alle bestillinger. Kører der et job, gør robotten den vare færdig, den er i gang med."""
         b = self.seneste()
         if not b or not b["aaben"]:
             return False
@@ -82,14 +102,17 @@ class Bestillinger:
         with self.db.forbindelse() as c:  # en bestilling, der er stoppet imens, må ikke gå i gang igen
             c.execute(f"UPDATE bestilling SET status=?, besked=?, job=? WHERE id=? AND status IN {AABEN}",
                       (status, besked, json.dumps(b["job"] + ([job] if job else [])), b["id"]))
+            if status == "stoppet":
+                c.execute(f"UPDATE bestilling SET status='stoppet', besked='Ikke startet, fordi oprydningen før den blev stoppet.' WHERE status IN {AABEN}")
         log.info("Bestilt oprydning %s: %s. %s", b["id"], status, besked)
 
     # ---------- arbejdet ----------
     def tik(self) -> None:
         """Kaldes hvert andet minut fra appen og tager næste skridt, når robotten er ledig."""
         b = self.seneste()
-        if b and b["status"] == "stoppet":
-            self._stop_job(b)  # stoppet med scriptet, som ikke kan nå robotten selv
+        for s in self.liste():
+            if s["status"] == "stoppet":
+                self._stop_job(s)  # stoppet med scriptet, som ikke kan nå robotten selv
         if not b or not b["aaben"] or self.oprydning.koerer or not self.klar():
             return
         try:
@@ -132,7 +155,7 @@ class Bestillinger:
     def _varer(self, b: dict, job: list[dict], undgaa: tuple) -> list[int]:
         """Det, der mangler. undgaa: varer, der har fået den status tidligere i bestillingen, tages ikke igen."""
         ude = {v["produkt_id"] for k in job for v in k["varer"] if v["status"] in undgaa}
-        return [v["id"] for v in self.produkter.til_oprydning(b["levnre"], b["krav"]) if v["id"] not in ude]
+        return [v["id"] for v in self._mulige(b["levnre"], b["krav"], b["produkter"]) if v["id"] not in ude]
 
     def _start(self, b: dict, ider: list[int]) -> int:
         levnr = b["levnre"][0] if len(b["levnre"]) == 1 else 0

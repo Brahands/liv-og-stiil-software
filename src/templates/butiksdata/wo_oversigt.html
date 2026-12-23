@@ -1,9 +1,9 @@
 {% extends "base.html" %}{% from "butiksdata/_wo.html" import igang, tilbage_knap, tilbage_dialog, jobvarer, spoerg_script %}{% block titel %}Oprydning i webshop · DDD Retail{% endblock %}
 {% block indhold %}
 {{ igang(aktiv, koerer) }}
-{% if bestilling %}<div class="kort"><h2>Bestilt oprydning</h2><p><b>{{ bestilling.levnavn }}</b><br>{{ bestilling.besked }}</p>
-<p class="lille">Bestilt {{ bestilling.oprettet|tid }} af {{ bestilling.af }}.{% if bestilling.krav == 'intet' %} Alle varer fra leverandørerne skal ud af webshoppen, også dem på lager.{% elif bestilling.krav == 'udsolgt' %} Her er 0 på lager nok, også hvis varen er handlet for nylig.{% endif %}</p>
-{% if bestilling.aaben %}<form method="post" action="/butiksdata/oprydning/webshop/bestilling/stop"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer">Stop oprydningen</button></form>{% endif %}</div>{% endif %}
+{% if bestillinger %}<div class="kort"><h2>Bestilt oprydning</h2>{% for b in bestillinger %}<p><b>{{ b.levnavn }}</b><br>{{ b.besked }}<br>
+<span class="lille">Bestilt {{ b.oprettet|tid }} af {{ b.af }}.{% if b.krav == 'intet' %} Alle varer fra leverandørerne skal ud af webshoppen, også dem på lager.{% elif b.krav == 'udsolgt' %} Her er 0 på lager nok, også hvis varen er handlet for nylig.{% endif %}</span></p>{% endfor %}
+{% if bestillinger[0].aaben %}<form method="post" action="/butiksdata/oprydning/webshop/bestilling/stop"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer">Stop oprydningen</button></form>{% endif %}</div>{% endif %}
 <div class="kort"><h1>Oprydning i webshop</h1>
 <p>Her fjerner du varer fra webshoppen ved at slette deres webshop-flueben i DDD. Selve varen bliver i DDD, og du kan lægge den tilbage igen.</p>
 <ol class="trin"><li>Sæt flueben ved en eller flere leverandører nedenfor, eller tryk på <b>Se varer</b> og vælg varerne enkeltvis.</li><li>Tryk på den røde knap <b>Ryd op</b>.</li>

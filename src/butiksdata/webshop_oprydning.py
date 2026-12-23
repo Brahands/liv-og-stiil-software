@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS koersel_vare (
     id INTEGER PRIMARY KEY, koersel_id INTEGER NOT NULL REFERENCES koersel(id), vgr INTEGER NOT NULL,
     varenr TEXT NOT NULL, dessin TEXT NOT NULL, produkt_id INTEGER NOT NULL, paa_lager INTEGER NOT NULL,
     varianter TEXT NOT NULL, kopi TEXT, kopi_tid TEXT, status TEXT NOT NULL DEFAULT 'valgt', aendret TEXT,
-    levnr INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '');
+    levnr INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '',
+    nr INTEGER NOT NULL DEFAULT 0, ens INTEGER NOT NULL DEFAULT 1);  -- se webshop_robot.KatalogVare
 CREATE INDEX IF NOT EXISTS ix_koersel_vare ON koersel_vare(koersel_id);
 CREATE TABLE IF NOT EXISTS webshop_tjek (  -- varerne, som de stod i SUMOshop før sletningen og ved hvert senere tjek
     id INTEGER PRIMARY KEY, koersel_id INTEGER NOT NULL REFERENCES koersel(id), tid TEXT NOT NULL,
@@ -118,6 +119,9 @@ class WebshopOprydning:
             if "levnr" not in kolonner:
                 c.execute("ALTER TABLE koersel_vare ADD COLUMN levnr INTEGER NOT NULL DEFAULT 0")
                 c.execute("UPDATE koersel_vare SET levnr=(SELECT levnr FROM koersel k WHERE k.id=koersel_id)")
+            if "ens" not in kolonner:
+                c.execute("ALTER TABLE koersel_vare ADD COLUMN nr INTEGER NOT NULL DEFAULT 0")
+                c.execute("ALTER TABLE koersel_vare ADD COLUMN ens INTEGER NOT NULL DEFAULT 1")
             if "krav" not in {r["name"] for r in c.execute("PRAGMA table_info(koersel)")}:
                 c.execute("ALTER TABLE koersel ADD COLUMN krav TEXT NOT NULL DEFAULT 'stille'")
             c.execute("UPDATE koersel SET status='stoppet', besked=? WHERE status IN ('koerer', 'fortryder')", (GENSTARTET,))
@@ -357,19 +361,20 @@ class WebshopOprydning:
         varer = [fundet[i] for i in ider]
         if len(varer) > self.loft():
             raise OprydningFejl(f"Du har valgt {len(varer)} varer. Den første gang kan du kun vælge 1.")
-        if (dobbelt := [p for p in varer if p["ens"] > 1]):
+        if krav != INTET and (dobbelt := [p for p in varer if p["ens"] > 1]):
             raise OprydningFejl(f"{dobbelt[0]['varenr']} {dobbelt[0]['dessin']} findes flere gange i DDD med samme navn. "
                                 "Robotten kan ikke kende dem fra hinanden, så dem skal du tage i hånden.")
+        plads = {p["id"]: self.produkter.plads(p["id"]) if p["ens"] > 1 else (0, 1) for p in varer}
         self._tag_laas()
         try:
             with self.db.transaktion() as c:
                 kid = c.execute("INSERT INTO koersel (levnr, levnavn, status, oprettet, oprettet_af, godkendt, godkendt_af, krav) "
                                 "VALUES (?,?,?,?,?,?,?,?)", (levnr, levnavn, "koerer" if godkendt else "laeser", nu_iso(), af, nu_iso() if godkendt else None,
                                                            af if godkendt else None, krav)).lastrowid
-                c.executemany("INSERT INTO koersel_vare (koersel_id, levnr, vgr, varenr, dessin, produkt_id, paa_lager, varianter) "
-                              "VALUES (?,?,?,?,?,?,?,?)",
+                c.executemany("INSERT INTO koersel_vare (koersel_id, levnr, vgr, varenr, dessin, produkt_id, paa_lager, varianter, nr, ens) "
+                              "VALUES (?,?,?,?,?,?,?,?,?,?)",
                               [(kid, p["levnr"], p["vgr"], p["varenr"], p["dessin"], p["id"], int(p["paa_lager"]),
-                                json.dumps([v["tekst"] for v in p["variantliste"]], ensure_ascii=False)) for p in varer])
+                                json.dumps([v["tekst"] for v in p["variantliste"]], ensure_ascii=False), *plads[p["id"]]) for p in varer])
         except Exception:
             self.arbejder.release()
             raise
@@ -425,7 +430,8 @@ class WebshopOprydning:
             self._tjek_stop()
             v, i_ddd = varer[vare], {"/".join(x for x in r[:2] if x).upper() for r in f.varianter}
             # DDD viser også størrelser, der aldrig har været handlet. De står ikke på varelisten.
-            if f.varianter and not {t.upper() for t in json.loads(v["varianter"])} <= i_ddd:
+            # Er der flere ens, kan de stå i en anden rækkefølge i DDD end i appen. De skal alle væk, så det er lige meget
+            if v["ens"] == 1 and f.varianter and not {t.upper() for t in json.loads(v["varianter"])} <= i_ddd:
                 self._spring_over(v["id"], f"{vare.navn}: farver og størrelser i DDD passer ikke med varelisten i appen. "
                                            "Indlæs en ny vareliste, og prøv igen.")
                 return
@@ -505,7 +511,7 @@ class WebshopOprydning:
     def _kopi_indhold(self, kid: int, hold: list[int] | None = None) -> dict:
         k = self.koersel(kid)
         return {"koersel": kid, "levnr": k["levnr"], "leverandoer": k["levnavn"],
-                "varer": [{"levnr": v["levnr"], "vgr": v["vgr"], "varenr": v["varenr"], "dessin": v["dessin"], "laest": v["kopi_tid"],
+                "varer": [{"levnr": v["levnr"], "vgr": v["vgr"], "varenr": v["varenr"], "dessin": v["dessin"], "nr": v["nr"], "ens": v["ens"], "laest": v["kopi_tid"],
                            "flueben": v["kopi"]} for v in k["varer"] if v["status"] not in ("valgt", "sprunget")
                           and (hold is None or v["id"] in hold)]}
 
@@ -531,7 +537,7 @@ class WebshopOprydning:
     # ---------- fjern og fortryd ----------
     @staticmethod
     def _som_vare(v: dict) -> KatalogVare:
-        return KatalogVare(v["levnr"], v["vgr"], v["varenr"], v["dessin"])
+        return KatalogVare(v["levnr"], v["vgr"], v["varenr"], v["dessin"], v["nr"], v["ens"])
 
     def godkend(self, kid: int, antal: int, af: str) -> None:
         """Ejerens ja til netop denne kørsel. antal er det tal, ejeren selv har skrevet."""

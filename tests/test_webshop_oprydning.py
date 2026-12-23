@@ -632,6 +632,20 @@ def test_robot_stopper_naar_ddd_ikke_passer(ddd):
         robot.laes_flueben([vare], lambda v, f: None)
 
 
+def test_robot_tager_ens_varer_efter_plads(ddd):
+    sider, robot = ddd
+    sider.varer.append({**sider.varer[1], "tekst": "den anden", "var": [["COGNAC", "36", True], ["COGNAC", "37", False]]})
+    original = json.loads(json.dumps(sider.varer))
+    ens = [KatalogVare(4, 219, "1001", "sko 1", n, 2) for n in (0, 1)]
+    kopi, fejl = {}, []
+    robot.laes_flueben([*ens, KatalogVare(4, 219, "1001", "sko 1", 2, 3)], kopi.__setitem__, lambda v, t: fejl.append(t))
+    assert [kopi[v].fritekst for v in ens] == ["", "den anden"] and len(fejl) == 1 and "2 varer" in fejl[0]
+    robot.saet_flueben([(ens[1], kopi[ens[1]], kopi[ens[1]].uden_webshop())], lambda v: None, lambda v: None)
+    assert sider.varer[1] == original[1] and not sider.varer[-1]["kat"]  # kun den ene er ændret
+    robot.saet_flueben([(ens[1], kopi[ens[1]].uden_webshop(), kopi[ens[1]])], lambda v: None, lambda v: None)
+    assert sider.varer == original
+
+
 def test_dobbelt_vare_kan_ikke_vaelges(w):
     w.produkter.indlaes(Vareliste(date(2026, 12, 22), [ListeVare(4, 219, "7", "sko 7", "ja", [ListeVariant(9, "HVID", 1, 1, 0)])]))
     vid = next(v["id"] for v in w.varer(4) if v["varenr"] == "7")
