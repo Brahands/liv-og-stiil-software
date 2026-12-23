@@ -26,6 +26,7 @@ class Shop:
         self.varer = [vare(100, True, "1", "2"), vare(101, False, "3"), vare(102, True, "9"), vare(103, True, "")]
         self.med_billede = {100}
         self.sider = []
+        self.fejler = set()
 
     def __call__(self, r):
         assert r.method == "GET"
@@ -36,6 +37,8 @@ class Shop:
             if "ids" in r.url.params:
                 return httpx.Response(200, json=[{**v, "cost": 5} for v in self.varer if str(v["id"]) == r.url.params["ids"]])
             o, l = int(r.url.params["offset"]), int(r.url.params["limit"])
+            if any(v["id"] in self.fejler for v in self.varer[o:o + l]):
+                return httpx.Response(500)
             return httpx.Response(200, json=self.varer[o:o + l])
         assert "authorization" not in r.headers  # nøglen sendes kun til API'et
         if r.url.path.startswith("/vare/"):
@@ -141,3 +144,27 @@ def test_en_vare_hentes_paa_id(b):
     v = b.sumo.vare(101)
     assert v["title"] == "vare 101" and v["enabled"] is False and "cost" not in v
     assert b.sumo.vare(999) is None
+
+
+@pytest.mark.parametrize("fejler, sprunget", [(100, (0, 101)), (102, (101, 103)), (103, (102, None))])
+def test_en_vare_som_sumoshop_altid_fejler_paa_springes_over(b, fejler, sprunget):
+    b.hent_varer()
+    with b.db.forbindelse() as c:
+        foer = [tuple(r) for r in c.execute("SELECT id, titel, aktiv FROM sumo_vare ORDER BY id")]
+    b.shop.fejler = {fejler}
+    assert b.hent_varer() == 3
+    assert b.sumo.sprunget == [sprunget]
+    with b.db.forbindelse() as c:  # varen beholder titel og aktiv
+        assert [tuple(r) for r in c.execute("SELECT id, titel, aktiv FROM sumo_vare ORDER BY id")] == foer
+    b.shop.fejler = set()
+    assert b.hent_varer() == 4 and b.sumo.sprunget == []
+
+
+def test_fejler_hele_webshoppen_beholdes_listen(b, monkeypatch):
+    b.hent_varer()
+    monkeypatch.setattr(sumoshop, "MAKS_SPRUNGET", 2)
+    b.shop.fejler = {100, 101, 102, 103}
+    with pytest.raises(SumoFejl, match="500"):
+        b.hent_varer()
+    with b.db.forbindelse() as c:
+        assert c.execute("SELECT SUM(aktiv) FROM sumo_vare").fetchone()[0] == 3
