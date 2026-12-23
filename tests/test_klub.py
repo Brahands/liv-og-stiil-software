@@ -521,7 +521,38 @@ def test_postnr_og_by_og_raekkefoelge_paa_min_side(ind, klub):
     app = lav_app(ind)
     with TestClient(app) as c:
         side = c.get(f"/k/{m['side_token']}").text
-        orden = [side.index(x) for x in ('id="kundeaftener"', 'id="hjemmeskaerm"', 'id="oplysninger"', 'id="samtykker"', 'id="dine-data"')]
+        orden = [side.index(x) for x in ('id="kundeaftener"', 'id="oplysninger"', 'id="samtykker"', 'id="dine-data"')]
         assert orden == sorted(orden)
         assert 'name="postnr"' in side and 'value="Randers C"' in side
         assert "8900 Randers C" in c.get(f"/k/{m['side_token']}/oplysninger").text
+
+
+def test_hjemmeskaerm_boks_oeverst_til_genvejen_er_lagt_ind(ind, klub):
+    from src.app import lav_app
+    app = lav_app(ind)
+    m = klub.hent(aktivt_medlem(app.state.klub))
+    with TestClient(app) as c:
+        side = c.get(f"/k/{m['side_token']}").text
+        assert side.index('id="hjemmeskaerm"') < side.index('id="kundeaftener"')
+        csrf = re.search(r'data-csrf="([^"]+)"', side).group(1)
+        assert c.post(f"/k/{m['side_token']}/hjemmeskaerm", data={"csrf": csrf}).status_code == 204
+        side = c.get(f"/k/{m['side_token']}").text
+        assert side.index('id="hjemmeskaerm"') > side.index('id="samtykker"') and 'data-bund="1"' in side
+
+
+def test_min_side_kundeaftener_kommende_og_tilmeldte(ind, klub):
+    from datetime import timedelta
+    from src.app import lav_app
+    from src.db import iso, nu
+    app = lav_app(ind)
+    m = klub.hent(aktivt_medlem(app.state.klub))
+    ka = app.state.kundeaftener
+    aid = ka.opret("Forårsnyheder", iso(nu() + timedelta(days=10))[:16], "Bobler", "2", "alle")
+    with TestClient(app) as c:
+        side = c.get(f"/k/{m['side_token']}").text
+        csrf = re.search(r'name="csrf" value="([^"]+)"', side).group(1)
+        assert f"/kundeaften/tilmeld/{aid}" in side and "Du er ikke tilmeldt" in side
+        c.post(f"/k/{m['side_token']}/kundeaften/tilmeld/{aid}", data={"csrf": csrf, "antal": "2"})
+        assert [t["antal"] for t in ka.for_mobil(m["mobil"])] == [2]
+        side = c.get(f"/k/{m['side_token']}").text
+        assert f"/kundeaften/tilmeld/{aid}" not in side and "&#10003; Forårsnyheder" in side

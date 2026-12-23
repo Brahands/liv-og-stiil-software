@@ -7,14 +7,29 @@
   var fraHjemmeskaerm = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
   // data-altid (Min konto): vises, selv om man har sagt "Nej tak" et andet sted
   var altid = boks.dataset.altid === "1";
-  if (fraHjemmeskaerm || (!altid && localStorage.getItem(NOEGLE))) return;
+  var flyt = boks.dataset.flyt ? document.getElementById(boks.dataset.flyt) : null;
+  function meld() {  // fortæl serveren, at genvejen er lagt ind (Min side flytter så boksen ned i bunden)
+    if (!boks.dataset.meld) return;
+    fetch(boks.dataset.meld, {method: "POST", credentials: "same-origin",
+      body: new URLSearchParams({csrf: boks.dataset.csrf || ""})}).catch(function () {});
+  }
+  function tilBund() {
+    flyt.appendChild(boks);
+    boks.querySelectorAll("[data-hs-luk]").forEach(function (k) { k.style.display = "none"; });
+  }
+  if (boks.dataset.bund === "1") boks.querySelectorAll("[data-hs-luk]").forEach(function (k) { k.style.display = "none"; });
+  if (fraHjemmeskaerm) { meld(); return; }
+  if (!altid && localStorage.getItem(NOEGLE)) { if (!flyt) return; tilBund(); }
   var ua = navigator.userAgent;
   var ipad = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
   var ios = ipad || /iPhone|iPod/.test(ua);
   var android = /Android/.test(ua);
   function vis(del) { boks.querySelector('[data-hs="' + del + '"]').hidden = false; boks.hidden = false; }
   boks.querySelectorAll("[data-hs-luk]").forEach(function (k) {
-    k.addEventListener("click", function () { if (!altid) localStorage.setItem(NOEGLE, "1"); boks.hidden = true; });
+    k.addEventListener("click", function () {
+      if (!altid) localStorage.setItem(NOEGLE, "1");
+      if (flyt) tilBund(); else boks.hidden = true;
+    });
   });
   if (ios) {
     vis("ios");
@@ -30,9 +45,10 @@
   document.getElementById("hs-installer").addEventListener("click", function () {
     if (!udsat) return;
     udsat.prompt();
-    udsat.userChoice.then(function (v) { if (v.outcome === "accepted") boks.hidden = true; udsat = null; });
+    udsat.userChoice.then(function (v) { if (v.outcome === "accepted") faerdig(); udsat = null; });
   });
-  window.addEventListener("appinstalled", function () { boks.hidden = true; });
+  function faerdig() { meld(); if (flyt) tilBund(); else boks.hidden = true; }
+  window.addEventListener("appinstalled", faerdig);
   // Android-browsere uden knap (fx Firefox): vis vejledningen, hvis knappen ikke er kommet efter 2 sekunder
   if (android) setTimeout(function () { if (!udsat) vis("android"); }, 2000);
 })();

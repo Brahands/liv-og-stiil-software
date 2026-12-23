@@ -11,14 +11,21 @@
 {% if i_apple_wallet and apple_klar %}<p class="lille">Kortet opdaterer sig selv. Har du fået ny telefon eller slettet kortet? <a class="knap sekundaer lille-knap" href="/k/{{ m.side_token }}/wallet/apple.pkpass">Hent kortet igen</a></p>{% endif %}
 <p class="lille">Så har du klippekortet på telefonen, og det opdaterer sig selv, når du får nye klip. Vil du også have nyheder og tilbud på kortet, så sæt flueben ved det under "Hvad vil du modtage?".</p>{% endif %}</div>
 {% if status.gavekort %}<div class="kort" style="border:2px solid var(--groen)"><h2>Dit gavekort</h2>{% for g in status.gavekort %}<p><a class="knap stor" href="/g/{{ g.token }}">Vis gavekort {{ g.kode }}</a></p>{% endfor %}</div>{% endif %}
-<div class="kort" id="kundeaftener"><h2>Dine kundeaftener</h2>
-{% if mine_aftener %}{% for t in mine_aftener %}<form method="post" action="/k/{{ m.side_token }}/kundeaften/{{ t.id }}/afmeld" class="valg" style="display:flex;justify-content:space-between;gap:1rem;align-items:center"><input type="hidden" name="csrf" value="{{ csrf }}">
-<span><b>{{ t.titel }}</b><br>{{ dato(t.start) }} · {{ t.antal }} pers.</span><button class="sekundaer">Afmeld</button></form>{% endfor %}
-{% else %}<p>Du er ikke tilmeldt nogen kundeaftener.</p>{% endif %}
-{% for a in medlemsaftener %}<p>Kun for medlemmer: <b>{{ a.titel }}</b>, {{ dato(a.start) }}. <a href="/k/kundeaften/aften/{{ a.link_token }}">Tilmeld dig</a></p>{% endfor %}
-<p><a class="knap sekundaer" href="/k/kundeaften">Se alle kundeaftener</a></p></div>
+{% if not m.hjemmeskaerm %}{% set hjemmeskaerm_ikon = "/app-ikon-180.png" %}{% set hjemmeskaerm_tekst = "Så har du dine klip ét tryk væk, og du er logget ind med det samme." %}{% set hjemmeskaerm_flyt = "hs-bund" %}{% set hjemmeskaerm_meld = "/k/" ~ m.side_token ~ "/hjemmeskaerm" %}{% include "_hjemmeskaerm.html" %}{% endif %}
+<div class="kort" id="kundeaftener"><h2>Kundeaftener</h2>
+<h3>Kommende kundeaftener</h3>
+{% for a in aabne_aftener %}{% set ledige = (a.max_pladser - a.tilmeldte) if a.max_pladser else none %}
+<div class="aften-linje"><div><b>{{ a.titel }}</b>{% if a.maalgruppe == 'medlemmer' %} <span class="maerke">kun for medlemmer</span>{% endif %}<br><span class="lille">{{ dato(a.start) }}{% if a.beskrivelse %} · {{ a.beskrivelse }}{% endif %}</span></div>
+{% if ledige is not none and ledige <= 0 %}<span class="maerke">Udsolgt</span>
+{% else %}<form method="post" action="/k/{{ m.side_token }}/kundeaften/tilmeld/{{ a.id }}" class="aften-tilmeld"><input type="hidden" name="csrf" value="{{ csrf }}">
+<select name="antal" aria-label="Antal personer">{% for i in range(1, ([max_antal, ledige or max_antal]|min) + 1) %}<option value="{{ i }}">{{ i }} {{ 'person' if i == 1 else 'personer' }}</option>{% endfor %}</select>
+<button>Tilmeld</button></form>{% endif %}</div>
+{% else %}<p class="lille">Der er ingen nye kundeaftener lige nu. Vi giver besked, når der kommer en.</p>{% endfor %}
+<h3>Du er tilmeldt</h3>
+{% for t in mine_aftener %}<form method="post" action="/k/{{ m.side_token }}/kundeaften/{{ t.id }}/afmeld" class="aften-linje tilmeldt"><input type="hidden" name="csrf" value="{{ csrf }}">
+<div><b>&#10003; {{ t.titel }}</b><br><span class="lille">{{ dato(t.start) }} · {{ t.antal }} {{ 'person' if t.antal == 1 else 'personer' }}</span></div><button class="sekundaer">Afmeld</button></form>
+{% else %}<p class="lille">Du er ikke tilmeldt nogen kundeaftener endnu.</p>{% endfor %}</div>
 {% if sociale_feed %}<div class="kort" id="foelg-os"><h2>Følg med hos Liv &amp; Stiil</h2>{{ sociale_feed }}</div>{% endif %}
-{% set hjemmeskaerm_ikon = "/app-ikon-180.png" %}{% set hjemmeskaerm_tekst = "Så har du dine klip ét tryk væk, og du er logget ind med det samme." %}{% include "_hjemmeskaerm.html" %}
 <div class="kort" id="oplysninger"><h2>Dine oplysninger</h2>
 <form method="post" action="/k/{{ m.side_token }}/profil"><input type="hidden" name="csrf" value="{{ csrf }}">
 <div class="gitter"><div><label>Fornavn</label><input name="fornavn" value="{{ m.fornavn or '' }}" autocomplete="given-name" required></div>
@@ -83,6 +90,7 @@
   laas(true);  // uden JavaScript er valgene åbne som før
 })();
 </script>
+<div id="hs-bund">{% if m.hjemmeskaerm %}{% set hjemmeskaerm_ikon = "/app-ikon-180.png" %}{% set hjemmeskaerm_tekst = "Så har du dine klip ét tryk væk, og du er logget ind med det samme." %}{% set hjemmeskaerm_bund = True %}{% set hjemmeskaerm_altid = True %}{% include "_hjemmeskaerm.html" %}{% endif %}</div>
 <div class="kort" id="dine-data"><p><a class="knap sekundaer" href="/k/{{ m.side_token }}/oplysninger">Se alt, vi har gemt om dig</a> <a class="knap sekundaer" href="/k/privatliv">Sådan passer vi på dine data</a></p>
 <details><summary>Slet mig fra kundeklubben</summary><form method="post" action="/k/{{ m.side_token }}/slet"><input type="hidden" name="csrf" value="{{ csrf }}">
 <p>Dine oplysninger, klip og ubrugte gavekort bliver slettet. Det kan ikke fortrydes.</p>

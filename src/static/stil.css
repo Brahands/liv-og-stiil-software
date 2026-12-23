@@ -414,3 +414,8 @@ dialog ul{max-height:12rem;overflow:auto;padding-left:1.2rem;margin:.6rem 0}
 .kodeord-prikker{letter-spacing:.2em;font-size:2rem;line-height:1;color:var(--moerk)}
 .fejltekst{color:var(--roed)}
 .gitter.postnr-by{grid-template-columns:minmax(6rem,1fr) 3fr}
+.aften-linje{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.7rem 0;border-bottom:1px solid var(--linje);flex-wrap:wrap}
+.aften-linje.tilmeldt b{color:var(--groen)}
+.aften-tilmeld{display:flex;gap:.5rem;align-items:center;margin:0}
+.aften-tilmeld select{width:auto}
+#kundeaftener h3{margin:1.2rem 0 .2rem}
