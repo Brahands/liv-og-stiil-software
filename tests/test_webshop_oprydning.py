@@ -456,6 +456,7 @@ class FalskDdd:
     """Efterligner Katalogvarer, Ret Katalogvare og de to webshop-vinduer. gem=False: DDD gemmer ikke."""
     def __init__(self):
         self.gem, self.slettet = True, False
+        self.maade, self.venter = "straks", []  # samlet: varianterne gemmes først med OK på katalogvaren. sent: efter 2 sek. spoerg: DDD spørger først
         self.varer = [{"vgr": 219, "varenr": str(1000 + n), "dessin": f"sko {n}", "kat": True, "ff": False, "tekst": "",
                        "var": [["COGNAC", "36", True], ["COGNAC", "37", n % 2 == 0]]} for n in range(20)]
         self.varer += [{"vgr": 219, "varenr": "2047", "dessin": d, "kat": True, "ff": True, "tekst": "Lækker & varm",
@@ -556,12 +557,20 @@ class FalskDdd:
             r = "".join(f"<tr><td>{f}</td>{f'<td>{s}</td>' if s else ''}<td><input type=checkbox name=v{n} {'checked' if t else ''}></td></tr>"
                         for n, (f, s, t) in enumerate(v["var"]))
             return (f"<form action=/gemvar><input type=hidden name=i value={i}><table><tr><td>Farve</td><td>Størrelse</td><td>Til webshop</td></tr>{r}"
-                    "<tr><td></td><td>Alle:</td><td><input type=checkbox name=alle checked></td></tr></table><input type=submit value=OK></form>")
-        if sti == "/gemkat" and self.gem:
+                    "<tr><td></td><td>Alle:</td><td><input type=checkbox name=alle checked></td></tr></table><input type=submit value=OK"
+                    + (" onclick=\"return confirm('Vil du gemme?')\"" if self.maade == "spoerg" else "") + "></form>")
+        def gemkat():
             v.update(kat=bool(g("kat")), ff=bool(g("ff")), tekst=g("t"))
-        if sti == "/gemvar" and self.gem:
+
+        def gemvar():
             for n, x in enumerate(v["var"]):
                 x[2] = bool(g(f"v{n}"))
+        if sti == "/gemkat" and self.gem:
+            for gem in [*self.venter, gemkat]:
+                threading.Timer(2, gem).start() if self.maade == "sent" else gem()
+            self.venter.clear()
+        if sti == "/gemvar" and self.gem:
+            self.venter.append(gemvar) if self.maade == "samlet" else threading.Timer(2, gemvar).start() if self.maade == "sent" else gemvar()
         return "<script>window.close()</script>gemt" if sti.startswith("/gem") else "tom"
 
 
@@ -615,7 +624,7 @@ def test_robot_fjerner_og_foerer_praecis_tilbage(ddd, tmp_path):
     assert sider.varer == original and not sider.slettet
 
 
-def test_robot_stopper_naar_ddd_ikke_passer(ddd):
+def test_robot_stopper_naar_ddd_ikke_passer(ddd, monkeypatch):
     sider, robot = ddd
     vare = KatalogVare(4, 219, "1001", "sko 1")
     kopi = Flueben(True, "", False, [["COGNAC", "36", True], ["COGNAC", "37", False]])
@@ -625,11 +634,35 @@ def test_robot_stopper_naar_ddd_ikke_passer(ddd):
     assert sider.varer[1]["kat"]
     sider.varer[1]["var"][1][2] = False
     sider.gem = False
-    with pytest.raises(RobotFejl, match="gemte ikke"):
+    monkeypatch.setattr("src.butiksdata.webshop_robot.KONTROL_PAUSER", (0, 0))
+    with pytest.raises(RobotFejl, match="gemte ikke fluebenene som ventet .katalogvaren har flueben, 1 af 2 varianter har flueben"):
         robot.saet_flueben([(vare, kopi, kopi.uden_webshop())], lambda v: None, lambda v: None)
     sider.varer.append(dict(sider.varer[1]))  # to ens varer: robotten kan ikke vide, hvilken det er
     with pytest.raises(RobotFejl, match="2 varer"):
         robot.laes_flueben([vare], lambda v, f: None)
+
+
+@pytest.mark.parametrize("maade", ["samlet", "sent"])
+def test_robot_venter_paa_at_ddd_gemmer(ddd, maade, monkeypatch, tmp_path):
+    monkeypatch.setattr("src.butiksdata.webshop_robot.KONTROL_PAUSER", (0, 1, 2))
+    sider, robot = ddd
+    robot.sidemappe = tmp_path / "sider"
+    sider.maade, original = maade, json.loads(json.dumps(sider.varer))
+    vare, kopi = KatalogVare(4, 219, "2047", "2047 støvle"), Flueben(True, "Lækker & varm", True, [["SORT", "38", True]])
+    robot.saet_flueben([(vare, kopi, kopi.uden_webshop())], lambda v: None, lambda v: None)
+    assert not sider.varer[21]["kat"] and not sider.varer[21]["var"][0][2]
+    robot.saet_flueben([(vare, kopi.uden_webshop(), kopi)], lambda v: None, lambda v: None)
+    assert sider.varer == original
+    assert len(list((tmp_path / "sider").iterdir())) == 2
+
+
+def test_robot_stopper_naar_ddd_spoerger(ddd):
+    sider, robot = ddd
+    sider.maade, original = "spoerg", json.loads(json.dumps(sider.varer))
+    kopi = Flueben(True, "Lækker & varm", True, [["SORT", "38", True]])
+    with pytest.raises(RobotFejl, match="DDD svarede: Vil du gemme"):
+        robot.saet_flueben([(KatalogVare(4, 219, "2047", "2047 støvle"), kopi, kopi.uden_webshop())], lambda v: None, lambda v: None)
+    assert sider.varer == original
 
 
 def test_robot_tager_ens_varer_efter_plads(ddd):
