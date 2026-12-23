@@ -13,9 +13,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 from markupsafe import Markup
 
+from ..db import nu_iso
 from ..web import besked, tjek_csrf, vis
 from .gavekort_pdf import lav_pdf
-from .kundeaften import dansk_dato_tid
+from .kundeaften import MAX_ANTAL, dansk_dato_tid
 from .klub import KLIP_TIL_GAVEKORT, SAMTYKKE_TYPER, KlubFejl, navne, navne_fra_form, normaliser_mobil, vis_mobil
 
 log = logging.getLogger(__name__)
@@ -232,14 +233,39 @@ def min_side(request: Request, token: str):
     ka = request.app.state.kundeaftener
     mine = ka.for_mobil(m["mobil"])
     mine_ids = {t["aften_id"] for t in mine}
-    medlemsaftener = [a for a in ka.kommende() if a["maalgruppe"] == "medlemmer" and a["id"] not in mine_ids]
+    aabne_aftener = [a for a in ka.kommende() if a["id"] not in mine_ids]
     return vis(request, "kunde/min_side.html", m=m, status=k.status(m["id"]), samtykker=k.samtykker(m["id"]),
                typer=SAMTYKKE_TYPER, klip_til_gavekort=KLIP_TIL_GAVEKORT, mobil=vis_mobil(m["mobil"]),
                gavekort=k.gavekort_for(m["id"]), apple_klar=request.app.state.wallet.ops.apple_klar,
                google_klar=request.app.state.wallet.ops.google_klar, mine_aftener=mine,
                i_apple_wallet=request.app.state.wallet.i_apple_wallet(m["id"]),
-               medlemsaftener=medlemsaftener, dato=dansk_dato_tid, koeb=k.koebsliste(m["id"])[:20],
+               aabne_aftener=aabne_aftener, max_antal=MAX_ANTAL, dato=dansk_dato_tid, koeb=k.koebsliste(m["id"])[:20],
                sociale_feed=sociale_feed(request))
+
+
+@router.post("/k/{token}/kundeaften/tilmeld/{aid}")
+async def kundeaften_tilmeld(request: Request, token: str, aid: int):
+    """Tilmelding direkte fra Min side: navn, mobil og e-mail kendes allerede."""
+    m = _aktivt_medlem(request, token)
+    f = await request.form()
+    ka = request.app.state.kundeaftener
+    try:
+        if aid not in {a["id"] for a in ka.kommende()}:
+            raise KlubFejl("Kundeaftenen er ikke åben for tilmelding længere.")
+        ka.tilmeld(m["navn"], m["mobil"], m["email"] or "", int(f.get("antal", 1) or 1), [aid])
+        besked(request, "Du er tilmeldt. Du har fået en bekræftelse.")
+    except (KlubFejl, ValueError) as e:
+        besked(request, str(e), "fejl")
+    return RedirectResponse(f"/k/{token}#kundeaftener", 303)
+
+
+@router.post("/k/{token}/hjemmeskaerm")
+def hjemmeskaerm(request: Request, token: str):
+    """Siden er åbnet fra genvejen på hjemmeskærmen: boksen "Læg på hjemmeskærmen" flyttes ned i bunden."""
+    m = medlem_via_token(request, token)
+    with klub(request).db.forbindelse() as c:
+        c.execute("UPDATE medlemmer SET hjemmeskaerm=? WHERE id=? AND hjemmeskaerm IS NULL", (nu_iso(), m["id"]))
+    return Response(status_code=204)
 
 
 @router.get("/k/{token}/manifest.webmanifest")

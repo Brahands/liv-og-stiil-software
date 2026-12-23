@@ -191,7 +191,7 @@ class Klub:
         self.afsender = Afsender(ind, self.db)
         with self.db.forbindelse() as c:
             kolonner = [r[1] for r in c.execute("PRAGMA table_info(medlemmer)")]
-            for kol in ("kodeord_hash", "adresse", "fornavn", "efternavn", "postnr", "bynavn"):
+            for kol in ("kodeord_hash", "adresse", "fornavn", "efternavn", "postnr", "bynavn", "hjemmeskaerm"):
                 if kol not in kolonner:
                     c.execute(f"ALTER TABLE medlemmer ADD COLUMN {kol} TEXT")
             # Kundeklubnummer: 8 cifre, fortløbende fra 10000001, bruges aldrig igen (heller ikke efter sletning)

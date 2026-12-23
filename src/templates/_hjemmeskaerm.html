@@ -1,5 +1,7 @@
-{# Boks: læg appen på hjemmeskærmen. Vises kun på telefon/iPad, når den ikke allerede er åbnet fra hjemmeskærmen, og til "Nej tak". #}
-<div class="kort hjemmeskaerm" id="hjemmeskaerm"{% if hjemmeskaerm_altid %} data-altid="1"{% endif %}{% if hjemmeskaerm_noegle %} data-noegle="{{ hjemmeskaerm_noegle }}"{% endif %} hidden>
+{# Boks: læg appen på hjemmeskærmen. Vises kun på telefon/iPad, når den ikke allerede er åbnet fra hjemmeskærmen, og til "Nej tak".
+   Valgfrit: hjemmeskaerm_flyt = id på et sted længere nede, hvor boksen flyttes hen efter "Nej tak" (i stedet for at forsvinde);
+   hjemmeskaerm_bund = boksen står allerede nederst (ingen "Nej tak"); hjemmeskaerm_meld = adresse, der får besked, når genvejen er lagt ind. #}
+<div class="kort hjemmeskaerm" id="hjemmeskaerm"{% if hjemmeskaerm_altid %} data-altid="1"{% endif %}{% if hjemmeskaerm_noegle %} data-noegle="{{ hjemmeskaerm_noegle }}"{% endif %}{% if hjemmeskaerm_flyt %} data-flyt="{{ hjemmeskaerm_flyt }}"{% endif %}{% if hjemmeskaerm_bund %} data-bund="1"{% endif %}{% if hjemmeskaerm_meld %} data-meld="{{ hjemmeskaerm_meld }}" data-csrf="{{ csrf }}"{% endif %} hidden>
 <img src="{{ hjemmeskaerm_ikon or '/app-ikon-portal-180.png' }}" alt="" class="hjemmeskaerm-ikon">
 <div><h3>{{ hjemmeskaerm_titel or "Læg Liv & Stiil på hjemmeskærmen" }}</h3>
 <p class="lille">{{ hjemmeskaerm_tekst }}</p>
@@ -12,4 +14,4 @@
 <div data-hs="android" hidden><ol class="hs-trin"><li>Tryk på menuen <b>⋮</b> øverst i browseren.</li><li>Vælg <b>Føj til startskærm</b> eller <b>Installer app</b>.</li></ol>
 <div class="knaprække"><button type="button" class="sekundaer" data-hs-luk>Nej tak</button></div></div>
 </div></div>
-<script src="/static/hjemmeskaerm.js?v=3" defer></script>
+<script src="/static/hjemmeskaerm.js?v=4" defer></script>
