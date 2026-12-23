@@ -456,7 +456,8 @@ class FalskDdd:
     """Efterligner Katalogvarer, Ret Katalogvare og de to webshop-vinduer. gem=False: DDD gemmer ikke."""
     def __init__(self):
         self.gem, self.slettet = True, False
-        self.maade, self.venter = "straks", []  # samlet: varianterne gemmes først med OK på katalogvaren. sent: efter 2 sek. spoerg: DDD spørger først
+        self.maade = "straks"  # sent: gemmes efter 2 sek. spoerg: DDD spørger først. pris: DDD ændrer også prisen
+        self.kort = {}  # det, DDD fik med, da varekortet sidst blev gemt
         self.varer = [{"vgr": 219, "varenr": str(1000 + n), "dessin": f"sko {n}", "kat": True, "ff": False, "tekst": "",
                        "var": [["COGNAC", "36", True], ["COGNAC", "37", n % 2 == 0]]} for n in range(20)]
         self.varer += [{"vgr": 219, "varenr": "2047", "dessin": d, "kat": True, "ff": True, "tekst": "Lækker & varm",
@@ -543,35 +544,54 @@ class FalskDdd:
             return "<table>" + "".join(f"<tr><td>{f}</td><td><input value=0></td><td>{s}</td><td><input type=checkbox></td><td>"
                                        f"<input name=EANNO_{n} value={5700000000000 + n}></td></tr>" for n, (f, s, _) in enumerate(v["var"])
                                        ) + "</table><input type=button value=OK onclick=\"location='/ok'\">"
+        # De tre sider gemmer som i DDD: OK i vinduerne lukker dem bare, og siden bagved henter valget. Kun OK på varekortet gemmer
+        popup = """<script>var popup_cus_win; function aabn(url, func) { popup_cus_win = window.open(url, url, 'width=500,height=500');
+            popup_cus_win.onbeforeunload = function () { func() } }</script>"""
+        skjult = lambda **felter: "".join(f'<input type=hidden name={n} value="{x}">' for n, x in felter.items())  # noqa: E731
+        c = lambda b: "checked" if b else ""  # noqa: E731
         if sti == "/ret":
-            return (f"<input name=KATPARAM1 value='{v['varenr']}'><input name=KATPARAM2 value='{html.escape(v['dessin'])}'>"
-                    f"<input name=KATPARAM3 value='{v.get('kamp', '')}'><input type=button value=Webshop onclick=\"window.open('/kat?i={i}','k','width=500,height=500')\">"
-                    f"<input type=button value=Slet onclick=\"location='/slet?i={i}'\"><input type=button value=OK onclick=\"location='/ok'\">")
+            spoerg = "if (!confirm('Vil du gemme?')) return;" if self.maade == "spoerg" else ""
+            return (popup + "<form name=katalog_opret_form action=/gem>"
+                    + skjult(i=i, LEVNR="   4", KATALOGNR=f" {i}", VAREGRUPPENR=f" {v['vgr']}", OPDATERVARS="FALSE", DELETEKAT="FALSE", WEBSHOP="FALSE",
+                             OPRET="FALSE", FRITEKST="", OUTTOWEB="", TEXTTOWEB="", WEBSHOPS="", WEBVAR="FALSE", WEBVARS="", WEBVARSCHANGED="")
+                    + f"<input name=KATPARAM1 value='{v['varenr']}'><input name=KATPARAM2 value='{html.escape(v['dessin'])}'>"
+                    f"<input name=KATPARAM3 value='{v.get('kamp', '')}'><input name=KATPARAM4 value=ja><input name=KOST1 value='884,00'>"
+                    f"<input name=FAKTOR value={v.get('faktor', 250)}><input name=SALG1 value='{v.get('pris', '2199,00')}'>"
+                    "<input type=checkbox name=CHECKVARIANT></form><script>document.forms[0].FAKTOR.value = 249;"
+                    f"function gem() {{ {spoerg} document.forms[0].submit() }}"
+                    """function fin() { const f = document.forms[0], p = popup_cus_win.document.forms[0]; f.WEBSHOP.value = 'TRUE';
+                        f.FRITEKST.value = p.FRITEKST.value; f.OUTTOWEB.value = p.OUTTOWEB.checked; f.TEXTTOWEB.value = p.TEXTTOWEB.checked; f.WEBSHOPS.value = '1';
+                        f.WEBVARS.value = p.WEBVARS.value; f.WEBVARSCHANGED.value = p.WEBVARSCHANGEDKAT.value;
+                        if (f.WEBVARS.value != '' || f.WEBVARSCHANGED.value == 'OK') f.WEBVAR.value = 'TRUE' }</script>"""
+                    f"<a href=# name=SAVE onclick=\"aabn('/kat?i={i}', fin)\">Webshop</a> <a href=# onclick=\"location='/slet?i={i}'\">Slet</a> "
+                    "<a href=# id=submitbutton name=SUBMIT_KNAP_RET_KATALOG onclick='gem()'>OK</a>")
         if sti == "/kat":
-            c = lambda b: "checked" if b else ""  # noqa: E731
-            return (f"<form action=/gemkat><input type=hidden name=i value={i}><textarea name=t>{html.escape(v['tekst'])}</textarea><table>"
-                    f"<tr><td>Overfør til Webshop</td><td><input type=checkbox name=kat {c(v['kat'])}></td></tr>"
-                    f"<tr><td>Overfør fritekst</td><td><input type=checkbox name=ff {c(v['ff'])}></td></tr></table><input type=submit value=OK>"
-                    f"<input type=button value=Varianter onclick=\"window.open('/var?i={i}','v','width=500,height=500')\"></form>")
+            return (popup + f"<form><textarea name=FRITEKST>{html.escape(v['tekst'])}</textarea>" + skjult(WEBVARS="", WEBVARSCHANGEDKAT="") + "<table>"
+                    f"<tr><td>Overfør til Webshop</td><td><input type=checkbox name=OUTTOWEB {c(v['kat'])}></td></tr>"
+                    f"<tr><td>Overfør fritekst</td><td><input type=checkbox name=TEXTTOWEB {c(v['ff'])}></td></tr></table></form>"
+                    """<script>function fin() { const f = document.forms[0], p = popup_cus_win.document.forms[0];
+                        f.WEBVARS.value = [...p.querySelectorAll('[name=WEBVARS_TOWEB]:checked')].map(e => e.value).join(','); f.WEBVARSCHANGEDKAT.value = 'OK' }</script>"""
+                    f"<a href=# onclick='self.close()'>OK</a> <a href=# onclick=\"aabn('/var?i={i}', fin)\">Varianter</a>")
         if sti == "/var":
-            r = "".join(f"<tr><td>{f}</td>{f'<td>{s}</td>' if s else ''}<td><input type=checkbox name=v{n} {'checked' if t else ''}></td></tr>"
+            r = "".join(f"<tr><td>{f}</td>{f'<td>{s}</td>' if s else ''}<td><input type=checkbox name=WEBVARS_TOWEB value={n} {c(t)}></td></tr>"
                         for n, (f, s, t) in enumerate(v["var"]))
-            return (f"<form action=/gemvar><input type=hidden name=i value={i}><table><tr><td>Farve</td><td>Størrelse</td><td>Til webshop</td></tr>{r}"
-                    "<tr><td></td><td>Alle:</td><td><input type=checkbox name=alle checked></td></tr></table><input type=submit value=OK"
-                    + (" onclick=\"return confirm('Vil du gemme?')\"" if self.maade == "spoerg" else "") + "></form>")
-        def gemkat():
-            v.update(kat=bool(g("kat")), ff=bool(g("ff")), tekst=g("t"))
+            return (f"<form><table><tr><td>Farve</td><td>Størrelse</td><td>Til webshop</td></tr>{r}"
+                    "<tr><td></td><td>Alle:</td><td><input type=checkbox name=alle checked></td></tr></table></form><a href=# onclick='self.close()'>OK</a>")
+        if sti == "/gem":
+            self.kort = {n: x[0] for n, x in q.items()}
 
-        def gemvar():
-            for n, x in enumerate(v["var"]):
-                x[2] = bool(g(f"v{n}"))
-        if sti == "/gemkat" and self.gem:
-            for gem in [*self.venter, gemkat]:
+            def gem():
+                if g("WEBSHOP") == "TRUE":
+                    v.update(kat=g("OUTTOWEB") == "true", ff=g("TEXTTOWEB") == "true", tekst=g("FRITEKST"))
+                if g("WEBVAR") == "TRUE":
+                    for n, x in enumerate(v["var"]):
+                        x[2] = str(n) in g("WEBVARS").split(",")
+                if self.maade == "pris":
+                    v["pris"] = "1,00"
+            if self.gem:
                 threading.Timer(2, gem).start() if self.maade == "sent" else gem()
-            self.venter.clear()
-        if sti == "/gemvar" and self.gem:
-            self.venter.append(gemvar) if self.maade == "samlet" else threading.Timer(2, gemvar).start() if self.maade == "sent" else gemvar()
-        return "<script>window.close()</script>gemt" if sti.startswith("/gem") else "tom"
+            return "Varen er rettet"
+        return "tom"
 
 
 @pytest.fixture
@@ -642,18 +662,39 @@ def test_robot_stopper_naar_ddd_ikke_passer(ddd, monkeypatch):
         robot.laes_flueben([vare], lambda v, f: None)
 
 
-@pytest.mark.parametrize("maade", ["samlet", "sent"])
-def test_robot_venter_paa_at_ddd_gemmer(ddd, maade, monkeypatch, tmp_path):
+def test_robot_venter_paa_at_ddd_gemmer(ddd, monkeypatch, tmp_path):
     monkeypatch.setattr("src.butiksdata.webshop_robot.KONTROL_PAUSER", (0, 1, 2))
     sider, robot = ddd
     robot.sidemappe = tmp_path / "sider"
-    sider.maade, original = maade, json.loads(json.dumps(sider.varer))
+    sider.maade, original = "sent", json.loads(json.dumps(sider.varer))
     vare, kopi = KatalogVare(4, 219, "2047", "2047 støvle"), Flueben(True, "Lækker & varm", True, [["SORT", "38", True]])
     robot.saet_flueben([(vare, kopi, kopi.uden_webshop())], lambda v: None, lambda v: None)
     assert not sider.varer[21]["kat"] and not sider.varer[21]["var"][0][2]
     robot.saet_flueben([(vare, kopi.uden_webshop(), kopi)], lambda v: None, lambda v: None)
     assert sider.varer == original
-    assert len(list((tmp_path / "sider").iterdir())) == 2
+    assert len(list((tmp_path / "sider").iterdir())) == 3
+    assert (sider.kort["FAKTOR"], sider.kort["SALG1"], sider.kort["DELETEKAT"]) == ("250", "2199,00", "FALSE")  # sendt tilbage, som DDD viste dem
+    assert "CHECKVARIANT" not in sider.kort
+
+
+def test_robot_stopper_naar_andet_end_webshop_aendres(ddd):
+    sider, robot = ddd
+    sider.maade = "pris"
+    kopi = Flueben(True, "Lækker & varm", True, [["SORT", "38", True]])
+    with pytest.raises(RobotFejl, match="noget andet end webshop er ændret på varen i DDD .SALG1 fra '2199,00' til '1,00'"):
+        robot.saet_flueben([(KatalogVare(4, 219, "2047", "2047 støvle"), kopi, kopi.uden_webshop())], lambda v: None, lambda v: None)
+
+
+def test_robot_gemmer_ikke_et_varekort_der_ikke_passer(ddd, monkeypatch):
+    """Står der Slet eller en anden vare i de skjulte felter, trykkes der ikke på OK."""
+    sider, robot = ddd
+    kopi, rigtig = Flueben(True, "Lækker & varm", True, [["SORT", "38", True]]), sider.side
+    for fra, til, felt in (('DELETEKAT value="FALSE"', 'DELETEKAT value="TRUE"', "DELETEKAT"), ('LEVNR value="   4"', 'LEVNR value="   5"', "LEVNR"),
+                           ("f.OUTTOWEB.value = p.OUTTOWEB.checked", "f.OUTTOWEB.value = true", "OUTTOWEB")):
+        monkeypatch.setattr(sider, "side", lambda sti, q: rigtig(sti, q).replace(fra, til))
+        with pytest.raises(RobotFejl, match=f"ikke klar til at blive gemt .{felt}.. Intet er gemt"):
+            robot.saet_flueben([(KatalogVare(4, 219, "2047", "2047 støvle"), kopi, kopi.uden_webshop())], lambda v: None, lambda v: None)
+    assert not sider.kort and not sider.slettet
 
 
 def test_robot_stopper_naar_ddd_spoerger(ddd):
