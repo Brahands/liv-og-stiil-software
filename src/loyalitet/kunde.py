@@ -280,7 +280,7 @@ async def profil(request: Request, token: str):
     f = await request.form()
     try:
         klub(request).opdater_kontakt(m["id"], email=str(f.get("email", "")), bruger="kunde", adresse=str(f.get("adresse", "")),
-                                      **navne_fra_form(f))
+                                      postnr=str(f.get("postnr", "")), bynavn=str(f.get("bynavn", "")), **navne_fra_form(f))
         besked(request, "Dine oplysninger er gemt.")
     except KlubFejl as e:
         besked(request, str(e), "fejl")

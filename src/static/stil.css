@@ -413,3 +413,4 @@ dialog ul{max-height:12rem;overflow:auto;padding-left:1.2rem;margin:.6rem 0}
 .kodeord-linje{display:flex;flex-direction:column;gap:.2rem;padding:.7rem 1rem;background:var(--offwhite);border:1px solid var(--linje);border-radius:8px;color:var(--daempet)}
 .kodeord-prikker{letter-spacing:.2em;font-size:2rem;line-height:1;color:var(--moerk)}
 .fejltekst{color:var(--roed)}
+.gitter.postnr-by{grid-template-columns:minmax(6rem,1fr) 3fr}
