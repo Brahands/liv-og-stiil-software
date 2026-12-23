@@ -232,7 +232,7 @@ def glemt_side(request: Request):
 @router.post("/k/glemt")
 async def glemt(request: Request):
     f = await request.form()
-    klub(request).send_nulstil(str(f.get("login", "")))
+    klub(request).send_nulstil(str(f.get("login", "")), str(f.get("kanal", "")) or None)
     return vis(request, "kunde/glemt.html", sendt=True)
 
 

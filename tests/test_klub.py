@@ -572,9 +572,12 @@ def test_glemt_kodeord_link_paa_mail_og_sms(ind):
         foer = len(k.udbakke())
         assert "Hvis det hører til et medlem" in c.post("/k/glemt", data={"csrf": csrf, "login": "ukendt@example.com"}).text
         assert len(k.udbakke()) == foer
-        for login in ("Helle@Example.com", "20 30 40 50"):
-            c.post("/k/glemt", data={"csrf": csrf, "login": login})
-        nyeste = k.udbakke()[:2]
+        for login, kanal in (("Helle@Example.com", "mail"), ("20 30 40 50", "sms")):
+            c.post("/k/glemt", data={"csrf": csrf, "login": login, "kanal": kanal})
+        # Mobilnummer skrevet, men mail valgt: linket går til kundens e-mail
+        c.post("/k/glemt", data={"csrf": csrf, "login": "20304050", "kanal": "mail"})
+        assert k.udbakke()[0]["kanal"] == "mail" and k.udbakke()[0]["modtager"] == "helle@example.com"
+        nyeste = k.udbakke()[:3]
         assert {b["kanal"] for b in nyeste} == {"mail", "sms"}
         link = re.search(r"/k/nulstil/([\w-]+)", nyeste[0]["tekst"]).group(1)
         assert "Lav et nyt kodeord" in c.get(f"/k/nulstil/{link}").text
