@@ -9,6 +9,7 @@ Regler (aftalt med Brian 2026-12-13):
   * Indløsning: tryk Indløs her OG modregn på kassen i DDD Retail (to manuelle trin).
 """
 import hashlib
+import logging
 import hmac
 import json
 import re
@@ -21,6 +22,7 @@ from ..db import Database, iso, nu, nu_iso, plus_maaneder
 from ..integrationer.beskeder import UDBAKKE_SKEMA, Afsender
 
 KLIP_GRAENSE_OERE = 35_000
+log = logging.getLogger(__name__)
 KLUBNR_START = 10000001
 KLIP_TIL_GAVEKORT = 10
 GAVEKORT_OERE = 35_000
@@ -378,7 +380,7 @@ class Klub:
     # Sms er lige så sikkert som mail her: mobilnummeret er bekræftet med en kode ved tilmeldingen.
     NULSTIL_TIMER = 1
 
-    def send_nulstil(self, indtastet: str) -> None:
+    def send_nulstil(self, indtastet: str, kanal: str | None = None) -> None:
         """Sender et nulstillingslink, hvis e-mailen/mobilnummeret hører til et aktivt medlem: på mail, hvis der
         blev skrevet en e-mail, ellers på sms. Siger intet om, hvorvidt det gør (så ingen kan finde ud af, hvem der er medlem)."""
         indtastet = (indtastet or "").strip().lower()
@@ -386,8 +388,11 @@ class Klub:
             m = self.hent_via_email(indtastet) if "@" in indtastet else self.hent_via_mobil(normaliser_mobil(indtastet))
         except KlubFejl:
             m = None
-        via_mail = "@" in indtastet
-        if not m or m["status"] != "aktiv" or (via_mail and not self.afsender.mail_klar):
+        # Kunden vælger selv mail eller sms; linket går til den e-mail/det mobilnummer, vi har på kunden
+        via_mail = (kanal == "mail") if kanal in ("mail", "sms") else ("@" in indtastet)
+        if not m or m["status"] != "aktiv" or (via_mail and (not m["email"] or not self.afsender.mail_klar)):
+            log.info("Glemt kodeord: intet sendt (%s)", "ukendt" if not m else f"medlem {m['id']} status={m['status']} "
+                     f"mail={'ja' if m['email'] else 'nej'} kanal={'mail' if via_mail else 'sms'}")
             return
         token = secrets.token_urlsafe(32)
         with self.db.transaktion() as c:
