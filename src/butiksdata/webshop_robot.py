@@ -22,7 +22,12 @@ Sider i DDD (set 21-12-2026 sammen med Brian):
   Pil Var. under Katalogvarer       Left viser varen, Right en række pr. farve/størrelse med feltet EAN nummer (EANNO_<n>).
                                     Her læses kun: robotten går altid væk via menuen og aldrig med OK
 
-Robotten trykker aldrig på OK i "Ret Katalogvare". "Slet" trykker den kun på i slet_varer(), som ejeren har sagt ja til vare
+Sådan gemmer DDD webshop-fluebenene (læst i sidernes egen kode 23-12-2026): OK i de to webshop-vinduer gemmer intet. Når et
+vindue lukker, skriver siden bagved valget i sine skjulte felter, og først OK i "Ret Katalogvare" sender det til DDD. Den OK
+sender hele varekortet, også kost og salgspris. Derfor trykker robotten kun på den i _gem_varekort(): alle andre felter skal
+stå, som DDD sendte dem, og _kontrol() læser kortet igen og stopper ved den mindste forskel.
+
+"Slet" trykker den kun på i slet_varer(), som ejeren har sagt ja til vare
 for vare. DDD spørger ikke først: den sletter straks ("Varen er nu slettet!") eller afviser ("Varen kan ikke slettes, da der
 findes transaktioner!!!"), hvis varen har haft et køb, et salg eller en lagerpostering. Robotten bruger heller ikke "Alle":
 hvert flueben sættes for sig, så varen kan føres præcis tilbage til det, den var.
@@ -197,6 +202,25 @@ OPSLAG_JS = """() => { const felter = {}, datoer = [], hoved = [];
     const tekst = document.body ? document.body.innerText : '';
     return {gammel: !!window.__gammel, felter, datoer, koeb_foerst: tekst.search(/(^|\\s)Køb\\s/) >= 0
         && tekst.search(/(^|\\s)Køb\\s/) < tekst.search(/(^|\\s)Salg\\s/)} }"""
+
+
+# Varekortet, som DDD sendte det. Siden regner selv FAKTOR om, så det er standardværdien, der læses, og ikke det, der står i feltet.
+# KATPARAM4 er teksten "Er vare i webshop", som DDD selv må rette, når fluebenene ændres
+KORT_JS = """() => [...document.querySelectorAll('input, select, textarea')].filter(e => e.name && e.name != 'KATPARAM4'
+        && (['LEVNR', 'KATALOGNR', 'VAREGRUPPENR'].includes(e.name) || !['hidden', 'button', 'submit', 'image', 'password'].includes(e.type)))
+    .map(e => [e.name, e.type == 'checkbox' || e.type == 'radio' ? String(e.defaultChecked)
+        : e.tagName == 'SELECT' ? [...e.options].filter(o => o.defaultSelected).map(o => o.value).join() : e.defaultValue.trim()])"""
+
+# Fører felterne tilbage til det, DDD sendte, og returnerer de skjulte felter, der afgør, hvad OK gør
+KLAR_JS = """() => { const f = document.forms['katalog_opret_form'];
+    if (!f) return null;
+    for (const e of f.elements) {
+        if (!e.name || e.disabled || ['hidden', 'button', 'submit', 'image'].includes(e.type)) continue;
+        if (e.type == 'checkbox' || e.type == 'radio') e.checked = e.defaultChecked;
+        else if (e.tagName != 'SELECT') e.value = e.defaultValue;
+        else if ([...e.options].some(o => o.selected != o.defaultSelected) && [...e.options].some(o => o.defaultSelected)) return null;
+    }
+    return Object.fromEntries([...f.elements].filter(e => e.type == 'hidden').map(e => [e.name, e.value])) }"""
 
 
 FELTER_JS = """navne => Object.fromEntries(navne.map(n => {
@@ -521,11 +545,28 @@ class WebshopRobot(VareRobot):
             except PlaywrightFejl:
                 pass
 
-    def _skriv(self, page, vare: KatalogVare, maal: Flueben) -> None:
-        """Sætter fluebenene, som de står i maal, som en person gør det: varianterne og OK, og derefter OK i vinduet med
-        katalogvarens flueben, mens det stadig er åbent. Prøven 23-12-2026, hvor vinduet blev lukket imellem, blev ikke gemt som ventet."""
+    @staticmethod
+    def _vent_paa_felter(ramme, ok: Callable[[dict], bool], sekunder: float = 10) -> dict | None:
+        """Venter på, at et lukket vindue har skrevet valget i de skjulte felter på siden bagved. None = det skete ikke."""
+        slut = time.time() + sekunder
+        while True:
+            felter = ramme.evaluate("""() => Object.fromEntries([...document.querySelectorAll('input[type=hidden]')]
+                .filter(e => e.name).map(e => [e.name, e.value]))""")
+            if ok(felter):
+                return felter
+            if time.time() > slut:
+                return None
+            ramme.page.wait_for_timeout(200)
+
+    def _skriv(self, page, vare: KatalogVare, maal: Flueben) -> list:
+        """Sætter fluebenene, som de står i maal: varianterne og OK, katalogvaren og OK, og til sidst OK på selve varekortet, for først
+        den gemmer. Returnerer varekortet, som det stod før, til _kontrol()."""
         r, _ = self._aabn_ret(page, vare)
+        kort = r.evaluate(KORT_JS)
         kat = var = None
+
+        def antal(felter, navn="WEBVARS"):
+            return len([x for x in felter.get(navn, "").split(",") if x.strip()])
         try:
             kat, f = self._vindue(page, r, "Webshop", "Overfør til Webshop")
             aendret = False
@@ -539,28 +580,80 @@ class WebshopRobot(VareRobot):
                         boks.set_checked(til)
                         aendret = True
                 if [b.is_checked() for _, _, b in bokse] != [v[2] for v in maal.varianter]:
-                    raise RobotFejl(f"{vare.navn}: DDD ændrede selv på fluebenene. Intet er gemt på varianterne.")
+                    raise RobotFejl(f"{vare.navn}: DDD ændrede selv på fluebenene. Intet er gemt på varen.")
                 if aendret:
                     self._gem_vindue(var, g, vare)
+                    if not self._vent_paa_felter(f, lambda x: x.get("WEBVARSCHANGEDKAT") == "OK" and antal(x) == maal.antal_til):
+                        raise RobotFejl(f"{vare.navn}: DDD tog ikke imod valget af varianter. Intet er gemt på varen.")
                 self._luk(var)
-            if kat.is_closed():
-                r, _ = self._aabn_ret(page, vare)
-                kat, f = self._vindue(page, r, "Webshop", "Overfør til Webshop")
-            elif aendret:
-                kat.wait_for_timeout(500)
-                f = next((x for x in kat.frames if "Overfør til Webshop" in x.evaluate("() => document.body ? document.body.innerText : ''")), f)
-            boks = self._boks(f, "Overfør til Webshop")
-            if aendret or boks.is_checked() != maal.kat:
-                boks.set_checked(maal.kat)
-                self._gem_vindue(kat, f, vare)
+            self._boks(f, "Overfør til Webshop").set_checked(maal.kat)
+            self._gem_vindue(kat, f, vare)
+            if not self._vent_paa_felter(r, lambda x: x.get("WEBSHOP") == "TRUE"):
+                raise RobotFejl(f"{vare.navn}: DDD tog ikke imod webshop-valget. Intet er gemt på varen.")
         finally:
             self._luk(var, kat)
+        self._gem_varekort(page, r, vare, maal, aendret, antal)
+        return kort
 
-    def _kontrol(self, page, vare: KatalogVare, maal: Flueben) -> None:
-        """Læser varen igen, til den står som i maal. DDD kan være et øjeblik om at gemme."""
+    def _gem_varekort(self, page, r, vare: KatalogVare, maal: Flueben, varianter_aendret: bool, antal: Callable[[dict], int]) -> None:
+        """Trykker OK i "Ret Katalogvare", men kun når de skjulte felter siger netop det, der skal gemmes, og intet andet."""
+        x = r.evaluate(KLAR_JS)
+        if x is None:
+            raise RobotFejl(f"{vare.navn}: varekortet i DDD ser anderledes ud, end det plejer. Intet er gemt på varen.")
+
+        def ens(a, b):
+            return a.replace("\r", "") == b.replace("\r", "")
+        krav = {"DELETEKAT": x.get("DELETEKAT") == "FALSE", "OPRET": x.get("OPRET") == "FALSE", "OPDATERVARS": x.get("OPDATERVARS") == "FALSE",
+                "LEVNR": x.get("LEVNR", "").strip() == str(vare.levnr), "VAREGRUPPENR": x.get("VAREGRUPPENR", "").strip() == str(vare.vgr),
+                "OUTTOWEB": x.get("OUTTOWEB", "").lower() == str(maal.kat).lower(),
+                "TEXTTOWEB": x.get("TEXTTOWEB", "").lower() == str(maal.overfoer_fritekst).lower(),
+                "FRITEKST": ens(x.get("FRITEKST", ""), maal.fritekst), "WEBSHOPS": bool(x.get("WEBSHOPS", "").strip(" ,")),
+                "WEBVARS": x.get("WEBVAR") == "TRUE" and x.get("WEBVARSCHANGED") == "OK" and antal(x) == maal.antal_til if varianter_aendret
+                else x.get("WEBVAR") == "FALSE" or antal(x) == maal.antal_til > 0}
+        if forkerte := [n for n, ok in krav.items() if not ok]:
+            raise RobotFejl(f"{vare.navn}: varekortet i DDD er ikke klar til at blive gemt ({', '.join(forkerte)}). Intet er gemt på varen.")
+        knapper = r.query_selector_all("[name='SUBMIT_KNAP_RET_KATALOG']")
+        if len(knapper) != 1:
+            raise RobotFejl(f"{vare.navn}: knappen OK findes ikke på varekortet i DDD. Intet er gemt på varen.")
+        beskeder = []
+
+        def dialog(d):
+            beskeder.append(_ord(d.message))
+            d.accept() if d.type == "alert" else d.dismiss()
+        page.on("dialog", dialog)
+        svar = None
+        try:
+            r.evaluate("() => { window.__gammel = true }")
+            knapper[0].click()
+            slut = time.time() + GEM_SEKUNDER
+            while time.time() < slut and not beskeder and svar is None:
+                page.wait_for_timeout(250)
+                try:
+                    svar = next((_ord(h.evaluate("() => document.body ? document.body.innerText : ''") or "") for h in page.frames if h.name == "Right"
+                                 and h.evaluate("() => !window.__gammel && document.readyState == 'complete'")), None)
+                except PlaywrightFejl:  # rammen skiftes ud lige nu
+                    pass
+        finally:
+            page.remove_listener("dialog", dialog)
+        if beskeder:
+            raise RobotFejl(f"{vare.navn}: DDD svarede: {beskeder[0]}")
+        if svar is None:
+            raise RobotFejl(f"{vare.navn}: DDD svarede ikke, da varekortet blev gemt. Se efter i DDD, hvordan varen står.")
+        if not getattr(self, "_svar_gemt", False):
+            self._svar_gemt = True
+            log.info("%s: DDD's svar efter OK på varekortet: %s", vare.navn, svar[:300])
+            self._gem_side(page, "webshop_svar")
+        self._aabn_katalog(page)
+
+    def _kontrol(self, page, vare: KatalogVare, maal: Flueben, kort: list) -> None:
+        """Læser varen igen, til fluebenene står som i maal, og kontrollerer, at resten af varekortet er, som det var."""
         for pause in KONTROL_PAUSER:
             page.wait_for_timeout(pause * 1000)
             nu = self._laes(page, vare)
+            r = self._vent(page, "Right", "input[name='KATPARAM1']")
+            if (kort_nu := r.evaluate(KORT_JS)) != kort:
+                aendret = [f"{a[0]} fra '{a[1]}' til '{b[1]}'" for a, b in zip(kort, kort_nu) if a != b] or ["andre felter end før"]
+                raise RobotFejl(f"{vare.navn}: noget andet end webshop er ændret på varen i DDD ({', '.join(aendret)}). Robotten er stoppet.")
             if nu == maal:
                 return
             log.warning("%s: efter OK i DDD: %s", vare.navn, forskel(maal, nu))
@@ -607,8 +700,8 @@ class WebshopRobot(VareRobot):
                 nu = self._laes(page, vare)
                 maal = Flueben(True, nu.fritekst, nu.overfoer_fritekst, [[f, s, True] for f, s, _ in nu.varianter])
                 if nu != maal:
-                    self._skriv(page, vare, maal)
-                    self._kontrol(page, vare, maal)
+                    kort = self._skriv(page, vare, maal)
+                    self._kontrol(page, vare, maal, kort)
                 efter(vare, maal)
 
         self.session([arbejde], lambda: True, 0)
@@ -671,8 +764,8 @@ class WebshopRobot(VareRobot):
                         raise RobotFejl(f"{vare.navn}: fluebenene i DDD er ændret, siden kopien blev gemt. "
                                         f"Robotten stopper og har ikke rørt varen.")
                     foer(vare)
-                    self._skriv(page, vare, maal)
-                    self._kontrol(page, vare, maal)
+                    kort = self._skriv(page, vare, maal)
+                    self._kontrol(page, vare, maal, kort)
                 efter(vare)
 
         self.session([arbejde], lambda: True, 0)
