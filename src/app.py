@@ -95,7 +95,7 @@ async def produktbilleder(app: FastAPI):
 
 
 async def leverandoerbilleder(app: FastAPI):
-    """Hvert minut: læs næste side af leverandørernes produktlister. Hver liste læses én gang i døgnet."""
+    """Hvert minut: læs næste side af leverandørernes produktlister. Hver liste læses én gang om ugen."""
     await asyncio.sleep(60)
     while True:
         try:

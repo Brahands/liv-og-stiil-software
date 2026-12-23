@@ -1,7 +1,7 @@
 """Finder selv billeder på leverandørens hjemmeside til de varer, der mangler et.
 
 Kører leverandørens side på Shopify, ligger hele produktlisten offentligt på /products.json: varenummer, farve og
-billeder i fuld størrelse. Appen læser listen én gang i døgnet, en side i minuttet, og matcher på varenummer og farve med
+billeder i fuld størrelse. Appen læser listen én gang om ugen, en side i minuttet, og matcher på varenummer og farve med
 almindelig kode. Billederne bliver kun vist som forslag. De hentes først og lægges på varen, når en person trykker.
 Kan stedet ikke læses sådan, står det på varen, og knappen til stedet virker som før.
 
@@ -25,7 +25,7 @@ from .egne_billeder import MAKS_BYTES, BilledFejl, EgneBilleder, _navn
 log = logging.getLogger(__name__)
 PR_SIDE, MAKS_SIDER = 250, 40
 PAUSE = timedelta(seconds=55)      # mellem to sider. Woden beder om ro ved 10 sekunder
-LAES_IGEN = timedelta(hours=24)
+LAES_IGEN = timedelta(days=7)       # siderne beder tit om ro, så en hel liste kan tage en nat
 FEJL_IGEN = timedelta(hours=1)     # når siden har bedt om ro
 CDN = "cdn.shopify.com"
 HOVEDER = {"User-Agent": "ButiksBilleder/1.0"}
