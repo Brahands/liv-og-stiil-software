@@ -99,11 +99,16 @@ class Produktbilleder:
             for i in v.get("items") or []:
                 if str(i.get("externalid") or "").isdigit():
                     varianter.append((int(i["externalid"]), int(v["id"])))
+        sprunget = [(fra, til or 2**62) for fra, til in self.sumo.sprunget]
+        for fra, til in self.sumo.sprunget:
+            log.warning("SUMOshop fejler på en vare mellem id %s og %s. Den er sprunget over.", fra, til or "slutningen")
         with self.db.transaktion() as c:
             foer = c.execute("SELECT COUNT(*) FROM sumo_variant").fetchone()[0]
             if len(varianter) < foer / 2:
                 raise SumoFejl(f"SUMOshop viser kun {len(varianter)} varianter mod {foer} sidst. Den gamle liste er beholdt.")
-            c.execute("UPDATE sumo_vare SET aktiv=0")
+            # En vare, SUMOshop ikke kunne vise, beholder det, appen vidste om den i forvejen
+            c.execute("UPDATE sumo_vare SET aktiv=0" + (" WHERE NOT (" + " OR ".join(["id>? AND id<?"] * len(sprunget)) + ")" if sprunget else ""),
+                      [x for s in sprunget for x in s])
             dag = nu().astimezone(DK).date().isoformat() if foer else None
             # Er der kommet et billede siden sidst, hentes det med det samme (tjekket nulstilles)
             c.executemany("INSERT INTO sumo_vare (id, titel, aktiv, oprettet, billedsti, set_foerst) VALUES (?,?,?,?,?,?) ON CONFLICT(id) "
