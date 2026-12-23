@@ -17,8 +17,10 @@ from datetime import date, datetime
 TAL = ["afsaetning", "netto", "netto_sa", "indx", "ba", "ba_sa", "ulag_ant", "ulag_ant_sa", "ulag_bel", "ulag_bel_sa"]
 SUM_TAL = [t for t in TAL if t != "indx"]
 
-LINJE = re.compile(r"^(\d+) (\d+) (.+?) ((?:-?\d+ ){9}-?\d+)$")
-I_ALT = re.compile(r"^I alt (\d\d/\d\d/\d{4}) - (\d\d/\d\d/\d{4}) ((?:-?\d+ ){9}-?\d+)$")
+# DDD skriver stjerner i Indx, når tallet er for stort til kolonnen. I de andre felter mangler der så et rigtigt tal
+_TAL = r"((?:-?\d+ ){3}(?:-?\d+|\*+) (?:-?\d+ ){5}-?\d+)$"
+LINJE = re.compile(r"^(\d+) (\d+) (.+?) " + _TAL)
+I_ALT = re.compile(r"^I alt (\d\d/\d\d/\d{4}) - (\d\d/\d\d/\d{4}) " + _TAL)
 
 
 class IkkeArtikelrapport(ValueError):
@@ -70,7 +72,7 @@ def laes_tekst(tekst: str) -> Artikelrapport:
         if webshop:
             felt = felt[:-1]
         r.artikler.append(Artikel(int(a.group(1)), int(a.group(2)), felt[0], " ".join(felt), webshop,
-                                  dict(zip(TAL, (int(x) for x in a.group(4).split())))))
+                                  dict(zip(TAL, (0 if x[0] == "*" else int(x) for x in a.group(4).split())))))
     if not r.i_alt:
         raise IkkeArtikelrapport("Rapporten mangler 'I alt'-linjen. Er den hentet helt?")
     # Antal skal passe præcist. Beløb er afrundet til hele kroner pr. linje, så summen må afvige op til ½ kr pr. linje.

@@ -373,3 +373,15 @@ def test_ddd_adresse_kan_skiftes(ind, mapper):
     assert h.robot.login == "https://dddbackoffice.com/" and h.status()["ddd_url"] == "https://dddbackoffice.com"
     h.bd.gem_indstilling("ddd_url", "https://no5.dddbackoffice.com")  # sættes af ddd_test.bat, når testen lykkes
     assert h.robot.portal == "https://no5.dddbackoffice.com/main_home.htm"
+
+
+def test_artikelrapport_med_stjerner_i_indeks():
+    """DDD skriver ***** i Indx, når tallet er for stort til kolonnen (december 2025). I andre felter mangler der et tal."""
+    from src.butiksdata.artikelrapport import IkkeArtikelrapport, laes_tekst
+    tekst = ("Liv & Stiil leverandør-report Katalogvarer vises\nPeriode 01/12/2025 - 31/12/2025\n"
+             "15 94 14581526 deko kugle a ja 1 70 0 {} 8 -96 0 {} 0 48\n15 94 14581533 deko kugle a ja 1 70 0 0 4 -52 1 2 52 104\n"
+             "I alt 01/12/2025 - 31/12/2025 2 140 0 ***** 12 -148 1 3 52 152\n")
+    r = laes_tekst(tekst.format("*****", 1))
+    assert len(r.artikler) == 2 and r.artikler[0].tal["indx"] == 0 and r.artikler[0].tal["ba_sa"] == -96 and r.artikler[0].webshop
+    with pytest.raises(IkkeArtikelrapport):
+        laes_tekst(tekst.format("0", "**"))

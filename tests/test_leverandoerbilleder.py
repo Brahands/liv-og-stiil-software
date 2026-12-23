@@ -87,7 +87,7 @@ def test_finder_paa_varenummer_og_farve(b):
         ("wl804", "511 BLANC DE BLANC"): [("Freja Runner - Blanc de Blanc", True)], ("wl804", "248 CHERRY"): [], ("ta100", "SORT"): [("Taske", True)]}
     taske = next(m for m in b.mangler(69, steder(b)) if m["farve"] == "SORT")
     assert [x["adr"] for x in taske["forslag"][0]["billeder"]] == ["https://cdn.shopify.com/sort.jpg"]
-    # Listen læses kun én gang i døgnet
+    # Listen læses kun én gang om ugen
     n = len(b.butik.kald)
     b.tik()
     assert len(b.butik.kald) == n == 1
