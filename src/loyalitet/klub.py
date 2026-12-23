@@ -212,6 +212,8 @@ class Klub:
             if "bon_nr" not in koeb_kol:
                 c.execute("ALTER TABLE koeb ADD COLUMN bon_nr TEXT")
             c.execute("CREATE TABLE IF NOT EXISTS login_forsoeg (medlem_id INTEGER NOT NULL, tidspunkt TEXT NOT NULL)")
+            c.execute("CREATE TABLE IF NOT EXISTS kodeord_nulstil (token_hash TEXT PRIMARY KEY, medlem_id INTEGER NOT NULL, "
+                      "udloeber TEXT NOT NULL, oprettet TEXT NOT NULL, brugt TEXT)")
         self.lyttere: list = []  # fx Wallet-kortene, der skal opdateres, når klip og gavekort ændrer sig
 
     def _aendret(self, medlem_id, slettet: bool = False) -> None:
@@ -371,6 +373,60 @@ class Klub:
         with self.db.transaktion() as c:
             c.execute("UPDATE medlemmer SET kodeord_hash=? WHERE id=?", (hash_kodeord(kodeord), medlem_id))
             self._haendelse(c, medlem_id, "Kodeord oprettet/skiftet", "kunde")
+
+    # Glemt kodeord: et link på e-mail eller sms (Brian 23-12-2026), gyldigt i 1 time og kun én gang.
+    # Sms er lige så sikkert som mail her: mobilnummeret er bekræftet med en kode ved tilmeldingen.
+    NULSTIL_TIMER = 1
+
+    def send_nulstil(self, indtastet: str) -> None:
+        """Sender et nulstillingslink, hvis e-mailen/mobilnummeret hører til et aktivt medlem: på mail, hvis der
+        blev skrevet en e-mail, ellers på sms. Siger intet om, hvorvidt det gør (så ingen kan finde ud af, hvem der er medlem)."""
+        indtastet = (indtastet or "").strip().lower()
+        try:
+            m = self.hent_via_email(indtastet) if "@" in indtastet else self.hent_via_mobil(normaliser_mobil(indtastet))
+        except KlubFejl:
+            m = None
+        via_mail = "@" in indtastet
+        if not m or m["status"] != "aktiv" or (via_mail and not self.afsender.mail_klar):
+            return
+        token = secrets.token_urlsafe(32)
+        with self.db.transaktion() as c:
+            c.execute("DELETE FROM kodeord_nulstil WHERE udloeber < ?", (iso(nu() - timedelta(days=1)),))
+            if c.execute("SELECT COUNT(*) FROM kodeord_nulstil WHERE medlem_id=? AND oprettet > ?",
+                         (m["id"], iso(nu() - timedelta(hours=1)))).fetchone()[0] >= 3:
+                return
+            c.execute("INSERT INTO kodeord_nulstil (token_hash, medlem_id, udloeber, oprettet) VALUES (?,?,?,?)",
+                      (hashlib.sha256(token.encode()).hexdigest(), m["id"], iso(nu() + timedelta(hours=self.NULSTIL_TIMER)), nu_iso()))
+            self._haendelse(c, m["id"], f"Link til nyt kodeord sendt på {'e-mail' if via_mail else 'sms'}", "kunde")
+        link = self._link(f"/k/nulstil/{token}")
+        if not via_mail:
+            self.afsender.sms(m["mobil"], f"Lav et nyt kodeord til Liv & Stiil kundeklub her (virker 1 time): {link}")
+            return
+        self.afsender.mail(m["email"], "Lav et nyt kodeord til Liv & Stiils kundeklub", (
+            f"<p>Hej {fornavn(m['navn'])}</p><p>Du har bedt om at lave et nyt kodeord til din side i Liv &amp; Stiils kundeklub.</p>"
+            f"<p><a href='{link}' style='display:inline-block;background:#1E1D1C;color:#F6F2EC;padding:12px 20px;"
+            "border-radius:8px;text-decoration:none'>Lav et nyt kodeord</a></p>"
+            "<p>Linket virker i 1 time og kun én gang.</p>"
+            "<p style='font-size:12px;color:#666'>Har du ikke bedt om det, kan du se bort fra mailen. Dit kodeord er ikke ændret.</p>"))
+
+    def nulstil_medlem(self, token: str):
+        """Medlemmet bag et gyldigt, ubrugt link, ellers None."""
+        with self.db.forbindelse() as c:
+            r = c.execute("SELECT medlem_id FROM kodeord_nulstil WHERE token_hash=? AND brugt IS NULL AND udloeber > ?",
+                          (hashlib.sha256((token or "").encode()).hexdigest(), nu_iso())).fetchone()
+        m = self.hent(r["medlem_id"]) if r else None
+        return m if m and m["status"] == "aktiv" else None
+
+    def nulstil_kodeord(self, token: str, kodeord: str):
+        m = self.nulstil_medlem(token)
+        if not m:
+            raise KlubFejl("Linket er udløbet eller allerede brugt. Bed om et nyt.")
+        self.saet_kodeord(m["id"], kodeord)
+        with self.db.forbindelse() as c:
+            # Alle links til kunden holder op med at virke, og spærringen efter forkerte forsøg ophæves
+            c.execute("UPDATE kodeord_nulstil SET brugt=? WHERE medlem_id=? AND brugt IS NULL", (nu_iso(), m["id"]))
+            c.execute("DELETE FROM login_forsoeg WHERE medlem_id=?", (m["id"],))
+        return m
 
     def fjern_kodeord(self, medlem_id: int) -> None:
         with self.db.forbindelse() as c:

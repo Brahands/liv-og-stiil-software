@@ -1,0 +1,8 @@
+{% extends "kunde_base.html" %}{% block titel %}Nyt kodeord - Liv & Stiil{% endblock %}
+{% block indhold %}<div class="kort"><h1>Lav et nyt kodeord</h1>
+{% if gyldig %}<form method="post" action="/k/nulstil/{{ noegle }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Nyt kodeord (mindst 8 tegn)</label><input name="kodeord" type="password" autocomplete="new-password" minlength="8" required>
+<label>Skriv det igen</label><input name="kodeord2" type="password" autocomplete="new-password" minlength="8" required>
+<div class="knaprække"><button>Gem nyt kodeord</button><a class="knap sekundaer" href="/k/login">Fortryd</a></div></form>
+{% else %}<p>Linket er udløbet eller allerede brugt.</p>
+<div class="knaprække"><a class="knap" href="/k/glemt">Bed om et nyt link</a><a class="knap sekundaer" href="/k/login">Til log ind</a></div>{% endif %}</div>{% endblock %}

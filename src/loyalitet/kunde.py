@@ -223,6 +223,38 @@ async def kode(request: Request):
     return RedirectResponse(f"/k/{m['side_token']}", 303)
 
 
+# ---------------------------------------------------------------- glemt kodeord (kun på e-mail)
+@router.get("/k/glemt")
+def glemt_side(request: Request):
+    return vis(request, "kunde/glemt.html", sendt=False)
+
+
+@router.post("/k/glemt")
+async def glemt(request: Request):
+    f = await request.form()
+    klub(request).send_nulstil(str(f.get("login", "")))
+    return vis(request, "kunde/glemt.html", sendt=True)
+
+
+@router.get("/k/nulstil/{noegle}")
+def nulstil_side(request: Request, noegle: str):
+    return vis(request, "kunde/nulstil.html", gyldig=bool(klub(request).nulstil_medlem(noegle)), noegle=noegle)
+
+
+@router.post("/k/nulstil/{noegle}")
+async def nulstil(request: Request, noegle: str):
+    f = await request.form()
+    try:
+        if str(f.get("kodeord", "")) != str(f.get("kodeord2", "")):
+            raise KlubFejl("De to kodeord er ikke ens.")
+        m = klub(request).nulstil_kodeord(noegle, str(f.get("kodeord", "")))
+    except KlubFejl as e:
+        besked(request, str(e), "fejl")
+        return RedirectResponse(f"/k/nulstil/{noegle}", 303)
+    besked(request, "Dit nye kodeord er gemt. Næste gang logger du ind med det.")
+    return RedirectResponse(f"/k/{m['side_token']}", 303)
+
+
 # ---------------------------------------------------------------- kundens side
 @router.get("/k/{token}")
 def min_side(request: Request, token: str):
