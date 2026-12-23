@@ -168,6 +168,35 @@ def test_stop_med_scriptet(b, tmp_path):
     assert b.seneste()["job"] == [] and all(f.i_webshop for f in b.oprydning.robot.ddd.values())
 
 
+def test_fast_liste_i_koe_bag_leverandoererne(b, tmp_path):
+    ider = [v["id"] for v in b.produkter.liste(4)]
+    kun = [i for i in ider if b.produkter.hent(i)["varenr"] in ("5", "6", "7")]
+    fil = tmp_path / "liste.csv"
+    fil.write_text("produkt_id;varenr\n" + "".join(f"{i};x\n" for i in kun), encoding="utf-8-sig")
+    assert script.laes_fil(str(fil)) == kun and b.antal_af(kun, STILLE) == 3
+    b.oprydning.robot.opslag[vare(6)] = handlet()  # reglen om 13 måneder gælder stadig for listen
+    b.bestil({}, STILLE, 3, "Brian", kun)
+    with pytest.raises(OprydningFejl, match="allerede"):
+        b.bestil({}, STILLE, 3, "Brian", kun)
+    b.bestil({4: "Bubetti"}, UDSOLGT, 60, "Brian")
+    assert [x["levnavn"] for x in b.vis()] == ["Liste med 3 varer", "Bubetti"]
+    tik(b, 4)
+    ude = [v.varenr for v, f in b.oprydning.robot.ddd.items() if not f.i_webshop]
+    assert sorted(ude) == ["5", "7"] and b.seneste()["levnavn"] == "Bubetti"
+    tik(b, 4)
+    assert not any(f.i_webshop for f in b.oprydning.robot.ddd.values()) and [x["status"] for x in b.liste()] == ["faerdig"] * 2
+
+
+def test_stop_stopper_ogsaa_dem_i_koe(b):
+    b.bestil({4: "Bubetti"}, UDSOLGT, 60, "Brian")
+    b.bestil({}, STILLE, 1, "Brian", [b.produkter.liste(4)[0]["id"]])
+    tik(b, 2)
+    b.oprydning.robot.fejl_ved = vare(30)
+    tik(b, 6)
+    assert [x["status"] for x in b.liste()] == ["stoppet"] * 2 and "Ikke startet" in b.liste()[0]["besked"]
+    assert len(b.liste()[1]["job"]) == 2 and not b.liste()[0]["job"]
+
+
 def test_antal_skal_passe_og_kun_en_ad_gangen(b):
     with pytest.raises(OprydningFejl, match="60 varer"):
         b.bestil({4: "Bubetti"}, UDSOLGT, 59, "Brian")
@@ -193,3 +222,23 @@ def test_scriptet(b, tmp_path, monkeypatch, capsys):
     assert script.main(["bestil", "4", "--krav", "udsolgt", "--antal", "60", "--af", "Brian"]) == 0
     assert b.seneste()["levnavn"] == "Bubetti" and b.seneste()["krav"] == UDSOLGT
     assert script.main(["status"]) == 0 and "venter: Bubetti" in capsys.readouterr().out
+
+
+def test_dobbelte_varer_tages_efter_plads_naar_alt_skal_vaek(b, tmp_path):
+    from src.butiksdata.vareliste import ListeVare, ListeVariant, Vareliste
+    b.produkter.indlaes(Vareliste(date(2026, 12, 23), [
+        ListeVare(4, 219, "7", "sko 7", "ja", [ListeVariant(9001, "HVID/36", 5000, 15000, 0)])]))
+    ens = [KatalogVare(4, 219, "7", "sko 7", n, 2) for n in (0, 1)]
+    b.oprydning.robot.ddd[ens[0]] = b.oprydning.robot.ddd.pop(vare(7))
+    b.oprydning.robot.ddd[ens[1]] = Flueben(True, "hvid", False, [["HVID", "36", True]])
+    foer = {v: f.som_dict() for v, f in b.oprydning.robot.ddd.items()}
+    n = b.antal([4], INTET)[4]
+    assert b.antal([4], UDSOLGT)[4] == n - 2
+    b.bestil({4: "Bubetti"}, INTET, n, "Brian")
+    tik(b, 4)
+    s = b.seneste()
+    assert s["status"] == "faerdig" and s["besked"] == f"{n} varer er fjernet fra webshoppen."
+    assert not any(f.i_webshop for f in b.oprydning.robot.ddd.values())
+    b.oprydning.fortryd(s["job"][-1], "Brian")  # og de kan lægges tilbage på hver sin plads
+    vent(b.oprydning)
+    assert {v: f.som_dict() for v, f in b.oprydning.robot.ddd.items()} == foer

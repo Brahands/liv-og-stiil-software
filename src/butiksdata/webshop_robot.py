@@ -46,16 +46,22 @@ log = logging.getLogger(__name__)
 MAKS_HITS = 15  # DDD viser højst 15 varer pr. søgning
 
 
+class VareFejl(RobotFejl):
+    """Netop denne vare kan ikke findes sikkert i DDD. Det siger intet om de andre, så det tæller ikke med som fejl i træk."""
+
+
 @dataclass(frozen=True)
 class KatalogVare:
     levnr: int
     vgr: int
     varenr: str
     dessin: str  # som på varelisten: dessin, og "/kampagne", hvis varen har en
+    nr: int = 0  # DDD kan have flere varer med samme navn og nummer. Kun når de alle skal behandles ens, tages de
+    ens: int = 1  # efter deres plads i søgningen: nr. 0, 1 ... af ens
 
     @property
     def navn(self) -> str:
-        return f"{self.varenr} {self.dessin}".strip()
+        return f"{self.varenr} {self.dessin}".strip() + (f" ({self.nr + 1} af {self.ens} ens)" if self.ens > 1 else "")
 
 
 @dataclass
@@ -299,7 +305,7 @@ class WebshopRobot(VareRobot):
 
     # ---------- vinduerne ----------
     def _aabn_vare(self, page, vare: KatalogVare, kolonne: int = 4) -> dict:
-        """Finder netop denne vare og trykker på pilen i kolonnen. Stopper, hvis der er to ens."""
+        """Finder netop denne vare og trykker på pilen i kolonnen. Stopper, hvis der er flere ens, end der skal være."""
         ens, afkortet = [], False
         for soeg in ({"varenr": vare.varenr}, {"varenr": vare.varenr, "dessin": vare.dessin.split("/")[0]}):
             raekker, afkortet = self._katalogsoeg(page, vare.levnr, vare.vgr, **soeg, pil=kolonne)
@@ -307,14 +313,14 @@ class WebshopRobot(VareRobot):
             if not afkortet:
                 break
         if afkortet:
-            raise RobotFejl(f"{vare.navn}: DDD viser ikke alle varer i søgningen, så robotten kan ikke være sikker på varen.")
-        if len(ens) != 1:
-            raise RobotFejl(f"{vare.navn}: DDD viser {len(ens)} varer med det navn og varenr. Robotten rører den ikke.")
+            raise VareFejl(f"{vare.navn}: DDD viser ikke alle varer i søgningen, så robotten kan ikke være sikker på varen.")
+        if not vare.nr < len(ens) <= vare.ens:
+            raise VareFejl(f"{vare.navn}: DDD viser {len(ens)} varer med det navn og varenr. Robotten rører den ikke.")
         r = self._ramme(page, "Right", "table", 10)
         r.evaluate_handle("""([i, k]) => [...document.querySelectorAll('tr')]
             .filter(tr => tr.cells.length >= 6 && tr.cells[k].querySelector('a, img, input'))[i]
-            .cells[k].querySelector('a, input, img')""", [ens[0]["raekke"], kolonne]).as_element().click()
-        return ens[0]
+            .cells[k].querySelector('a, input, img')""", [ens[vare.nr]["raekke"], kolonne]).as_element().click()
+        return ens[vare.nr]
 
     def _aabn_ret(self, page, vare: KatalogVare):
         """Åbner "Ret Katalogvare" på varen. Returnerer (rammen, om varen har varianter)."""
@@ -577,7 +583,7 @@ class WebshopRobot(VareRobot):
                     if fejl is None:
                         raise
                     fejl(v, _kort(e))
-                    i_traek += 1
+                    i_traek += not isinstance(e, VareFejl)
                     if i_traek >= 5:
                         raise
                     forfra(page)

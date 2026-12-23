@@ -56,7 +56,7 @@ def forside(request: Request):
                maaneder=STILLE_MAANEDER, har_varer=bool(antal or w.produkter.leverandoerer()), sek=(SEK_FJERN, SEK_LAES),
                aktiv=w.aktiv(), **loft_visning(w.loft()), status_tekst=STATUS_TEKST, vare_tekst=VARE_TEKST,
                billeder=w.produkter.foerste_billeder(),
-               nat=request.app.state.natkoersel.status(), bestilling=request.app.state.oprydning_bestilling.seneste())
+               nat=request.app.state.natkoersel.status(), bestillinger=request.app.state.oprydning_bestilling.vis())
 
 
 def _numre(vaerdier) -> list[int]:
