@@ -170,6 +170,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.state.webshop_oprydning = WebshopOprydning(ind.data_dir, WebshopRobot(
         ind.ddd_chrome_profil, ind.ddd_butik_id, bruger=ind.ddd_bruger, kode=ind.ddd_kode,
         tilladt=not ind.er_test or ind.ddd_i_test, url=url_kilde(ind)), app.state.produkter, app.state.produktbilleder.sumo)
+    app.state.webshop_oprydning.robot.sidemappe = ind.data_dir / "ddd-sider"
     app.state.varemodtagelse.webshop = app.state.webshop_oprydning.robot
     app.state.varesletning = VareSletning(ind.data_dir, app.state.webshop_oprydning, app.state.varemodtagelse.vm.varer_paa_vej)
     app.state.natkoersel = Natkoersel(app.state.produkter, app.state.webshop_oprydning, app.state.ddd)

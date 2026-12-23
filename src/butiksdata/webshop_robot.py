@@ -43,6 +43,8 @@ from .vare_robot import VareRobot
 
 log = logging.getLogger(__name__)
 
+GEM_SEKUNDER = 20  # så længe må DDD være om at gemme og lukke et vindue
+KONTROL_PAUSER = (0, 3, 6, 10)  # sekunder før hver læsning, når det kontrolleres, om DDD gemte
 MAKS_HITS = 15  # DDD viser højst 15 varer pr. søgning
 
 
@@ -155,6 +157,20 @@ def _tal_ok(t: dict | None, felter: dict) -> dict | None:
     if not t or not all(ok(t.get(n, {})) for n in ("Køb", "Salg")):
         return None
     return {"felter": {n: felter[n] for n in FELTER if n in felter}, "bevaegelser": t, "varianter": None}
+
+
+def forskel(maal: Flueben, nu: Flueben) -> str:
+    """Hvad der står anderledes i DDD, end det skulle."""
+    ud = []
+    if nu.kat != maal.kat:
+        ud.append(f"katalogvaren {'har' if nu.kat else 'mangler'} flueben")
+    if [v[:2] for v in nu.varianter] != [v[:2] for v in maal.varianter]:
+        ud.append(f"{len(nu.varianter)} varianter i stedet for {len(maal.varianter)}")
+    elif forkerte := sum(a[2] != b[2] for a, b in zip(nu.varianter, maal.varianter)):
+        ud.append(f"{forkerte} af {len(maal.varianter)} varianter {'har' if maal.antal_til < nu.antal_til else 'mangler'} flueben")
+    if (nu.fritekst, nu.overfoer_fritekst) != (maal.fritekst, maal.overfoer_fritekst):
+        ud.append("friteksten er ændret")
+    return ", ".join(ud) or "ingen forskel"
 
 
 def _kort(e: Exception) -> str:
@@ -453,6 +469,13 @@ class WebshopRobot(VareRobot):
             except Exception:  # noqa: BLE001
                 pass
 
+    def _gem_sider_en_gang(self, kat, var) -> None:
+        """Gemmer de to vinduer som HTML i data/ddd-sider, så det kan ses, hvordan DDD gemmer. Sker før noget ændres."""
+        if not getattr(self, "_vinduer_gemt", False):
+            self._vinduer_gemt = True
+            self._gem_side(kat, "webshop_kat")
+            self._gem_side(var, "webshop_var")
+
     def _laes(self, page, vare: KatalogVare) -> Flueben:
         r, har_varianter = self._aabn_ret(page, vare)
         kat = var = None
@@ -463,6 +486,7 @@ class WebshopRobot(VareRobot):
                          tekst.input_value() if tekst else "", self._boks(f, "Overfør fritekst").is_checked())
             if har_varianter:
                 var, g = self._vindue(kat, f, "Varianter", "Til webshop")
+                self._gem_sider_en_gang(kat, var)
                 ud.varianter = [[a, b, boks.is_checked()] for a, b, boks in self._variantbokse(g)]
                 if not ud.varianter:
                     log.warning("%s: rækker i varianternes webshop-vindue: %s", vare.navn, g.evaluate("""() => [...document.querySelectorAll('tr')]
@@ -473,27 +497,43 @@ class WebshopRobot(VareRobot):
         finally:
             self._luk(var, kat)
 
-    def _gem_vindue(self, vindue, ramme) -> None:
+    def _gem_vindue(self, vindue, ramme, vare: KatalogVare) -> None:
+        """Trykker OK og venter på, at DDD selv lukker vinduet. Spørger eller advarer DDD om noget, stopper robotten og viser teksten."""
+        beskeder = []
+
+        def dialog(d):
+            beskeder.append(_ord(d.message))
+            d.accept() if d.type == "alert" else d.dismiss()
+        vindue.on("dialog", dialog)
         self._knap(ramme, "OK")
-        slut = time.time() + 5
-        while time.time() < slut and not vindue.is_closed():
+        slut = time.time() + GEM_SEKUNDER
+        while time.time() < slut and not beskeder and not vindue.is_closed():
             try:
                 vindue.wait_for_timeout(250)
-            except Exception:  # noqa: BLE001  vinduet lukkede sig selv
+            except PlaywrightFejl:  # vinduet lukkede sig selv
                 break
+        if beskeder:
+            raise RobotFejl(f"{vare.navn}: DDD svarede: {beskeder[0]}")
+        if not vindue.is_closed():
+            try:
+                log.warning("%s: DDD lukkede ikke webshop-vinduet efter OK. Der står: %s", vare.navn,
+                            _ord(ramme.evaluate("() => document.body ? document.body.innerText : ''"))[:300])
+            except PlaywrightFejl:
+                pass
 
     def _skriv(self, page, vare: KatalogVare, maal: Flueben) -> None:
-        """Sætter fluebenene, som de står i maal. Varianterne først, derefter katalogvaren."""
-        if maal.varianter:
-            r, _ = self._aabn_ret(page, vare)
-            kat = var = None
-            try:
-                kat, f = self._vindue(page, r, "Webshop", "Overfør til Webshop")
+        """Sætter fluebenene, som de står i maal, som en person gør det: varianterne og OK, og derefter OK i vinduet med
+        katalogvarens flueben, mens det stadig er åbent. Prøven 23-12-2026, hvor vinduet blev lukket imellem, blev ikke gemt som ventet."""
+        r, _ = self._aabn_ret(page, vare)
+        kat = var = None
+        try:
+            kat, f = self._vindue(page, r, "Webshop", "Overfør til Webshop")
+            aendret = False
+            if maal.varianter:
                 var, g = self._vindue(kat, f, "Varianter", "Til webshop")
                 bokse = self._variantbokse(g)
                 if [[a, b] for a, b, _ in bokse] != [v[:2] for v in maal.varianter]:
                     raise RobotFejl(f"{vare.navn}: varianterne i DDD passer ikke med kopien. Intet er ændret på varen.")
-                aendret = False
                 for (_, _, boks), (_, _, til) in zip(bokse, maal.varianter):
                     if boks.is_checked() != til:
                         boks.set_checked(til)
@@ -501,19 +541,30 @@ class WebshopRobot(VareRobot):
                 if [b.is_checked() for _, _, b in bokse] != [v[2] for v in maal.varianter]:
                     raise RobotFejl(f"{vare.navn}: DDD ændrede selv på fluebenene. Intet er gemt på varianterne.")
                 if aendret:
-                    self._gem_vindue(var, g)
-            finally:
-                self._luk(var, kat)
-        r, _ = self._aabn_ret(page, vare)
-        kat = None
-        try:
-            kat, f = self._vindue(page, r, "Webshop", "Overfør til Webshop")
+                    self._gem_vindue(var, g, vare)
+                self._luk(var)
+            if kat.is_closed():
+                r, _ = self._aabn_ret(page, vare)
+                kat, f = self._vindue(page, r, "Webshop", "Overfør til Webshop")
+            elif aendret:
+                kat.wait_for_timeout(500)
+                f = next((x for x in kat.frames if "Overfør til Webshop" in x.evaluate("() => document.body ? document.body.innerText : ''")), f)
             boks = self._boks(f, "Overfør til Webshop")
-            if boks.is_checked() != maal.kat:
+            if aendret or boks.is_checked() != maal.kat:
                 boks.set_checked(maal.kat)
-                self._gem_vindue(kat, f)
+                self._gem_vindue(kat, f, vare)
         finally:
-            self._luk(kat)
+            self._luk(var, kat)
+
+    def _kontrol(self, page, vare: KatalogVare, maal: Flueben) -> None:
+        """Læser varen igen, til den står som i maal. DDD kan være et øjeblik om at gemme."""
+        for pause in KONTROL_PAUSER:
+            page.wait_for_timeout(pause * 1000)
+            nu = self._laes(page, vare)
+            if nu == maal:
+                return
+            log.warning("%s: efter OK i DDD: %s", vare.navn, forskel(maal, nu))
+        raise RobotFejl(f"{vare.navn}: DDD gemte ikke fluebenene som ventet ({forskel(maal, nu)}). Robotten er stoppet.")
 
     def _laes_ean(self, page, vare: KatalogVare) -> list[tuple[str, str, str]]:
         """(farve, størrelse, EAN) pr. variant i den rækkefølge, DDD viser dem på Katalogvarer -> Var. Ændrer intet."""
@@ -557,10 +608,8 @@ class WebshopRobot(VareRobot):
                 maal = Flueben(True, nu.fritekst, nu.overfoer_fritekst, [[f, s, True] for f, s, _ in nu.varianter])
                 if nu != maal:
                     self._skriv(page, vare, maal)
-                    nu = self._laes(page, vare)
-                    if nu != maal:
-                        raise RobotFejl(f"{vare.navn}: DDD gemte ikke webshop-fluebenene som ventet.")
-                efter(vare, nu)
+                    self._kontrol(page, vare, maal)
+                efter(vare, maal)
 
         self.session([arbejde], lambda: True, 0)
 
@@ -623,8 +672,7 @@ class WebshopRobot(VareRobot):
                                         f"Robotten stopper og har ikke rørt varen.")
                     foer(vare)
                     self._skriv(page, vare, maal)
-                    if self._laes(page, vare) != maal:
-                        raise RobotFejl(f"{vare.navn}: DDD gemte ikke fluebenene som ventet. Robotten er stoppet.")
+                    self._kontrol(page, vare, maal)
                 efter(vare)
 
         self.session([arbejde], lambda: True, 0)
