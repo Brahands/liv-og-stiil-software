@@ -139,13 +139,16 @@ def sorter(p: dict, efter: str = "stoerrelse") -> dict:
 PERIODER = ("Måned", "År til dato", "Varens levetid")
 
 
-def nylig_handel(b) -> str:
+def nylig_handel(b, kun_lager: bool = False) -> str:
     """Brians regel (22-12-2026): fluebenene må kun fjernes, når DDD viser 0 på lager, og varen slet ikke har været på lager eller
     handlet i 13 måneder. Er lageret 0, og er sidste køb og salg ældre end det, har varen ikke ligget på lager siden (Brian 23-12-2026).
     Viser DDD en lagerrettelse i år, lades varen være, for så kan den have været der alligevel.
+    kun_lager: hele leverandøren skal ud af webshoppen, så er 0 på lager nok (Brian 23-12-2026).
     b er DDD's opslag (webshop_robot.Bevaegelser). Returnerer grunden til at lade varen være, eller ''."""
     if b.lager != 0:
         return f"DDD viser {b.lager} på lager."
+    if kun_lager:
+        return ""
     graense = stille_graense()
     for d, hvad in ((b.salg_sidst, "solgt"), (b.koeb_sidst, "købt hjem")):
         if d and d.isoformat() >= graense:
@@ -462,15 +465,16 @@ class Produkter:
                 "AS paa_lager, SUM(web IN ('ja','delvis') AND NOT EXISTS (SELECT 1 FROM variant v WHERE v.produkt_id=p.id AND v.antal>0)) AS med_flueben, "
                 "SUM(web IN ('','fejl') AND NOT EXISTS (SELECT 1 FROM variant v WHERE v.produkt_id=p.id AND v.antal>0)) AS ulaest, MAX(sidst_set) AS sidst_set FROM produkt p GROUP BY levnr ORDER BY levnr")]
 
-    def til_oprydning(self, levnre=None) -> list[dict]:
+    def til_oprydning(self, levnre=None, kun_lager: bool = False) -> list[dict]:
         """Varer, hvis webshop-flueben kan fjernes: {id, levnr, kendt}. kendt=False: fluebenene er ikke læst i DDD endnu.
-        Kun udsolgte varer, og ikke dem, vi ved er købt eller solgt inden for 13 måneder. Dem med kendt flueben først, så dem med ja på varelisten, for de har næsten altid flueben. Dobbelte varer er ikke med."""
+        Kun udsolgte varer, og ikke dem, vi ved er købt eller solgt inden for 13 måneder, medmindre kun_lager er sat. Dem med kendt flueben først, så dem med ja på varelisten, for de har næsten altid flueben. Dobbelte varer er ikke med."""
         hvor, arg = "", []
         if levnre is not None:
             hvor, arg = " AND p.levnr IN (SELECT value FROM json_each(?))", [json.dumps(list(levnre))]
-        arg.append(stille_graense())
-        hvor += (" AND NOT EXISTS (SELECT 1 FROM variant v WHERE v.produkt_id=p.id AND v.antal>0) AND COALESCE(p.opslag_lager,0)=0 "
-                 "AND MAX(COALESCE(p.koeb_sidst,''), COALESCE(p.salg_sidst,''))<?")
+        hvor += " AND NOT EXISTS (SELECT 1 FROM variant v WHERE v.produkt_id=p.id AND v.antal>0) AND COALESCE(p.opslag_lager,0)=0"
+        if not kun_lager:
+            hvor += " AND MAX(COALESCE(p.koeb_sidst,''), COALESCE(p.salg_sidst,''))<?"
+            arg.append(stille_graense())
         with self.db.forbindelse() as c:
             return [{**dict(r), "kendt": bool(r["kendt"])} for r in c.execute(
                 "SELECT p.id, p.levnr, p.web IN ('ja','delvis') AS kendt FROM produkt p WHERE p.web<>'nej'" + hvor +

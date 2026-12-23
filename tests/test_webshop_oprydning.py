@@ -437,6 +437,15 @@ def test_siderne(tmp_path, monkeypatch):
         assert "60 varer er fjernet" in c.get(sti + "/koersel/2").text and "Du ser 50 af 60" in c.get(sti + "/koersel/2").text
         assert "ingen udsolgte varer med webshop-flueben tilbage" in c.get(sti).text
         assert c.get(sti + "/koersel/99").status_code == 404
+        # En oprydning, der er bestilt i tråden, kan ses og stoppes på siden. Testmiljøet udfører den ikke
+        assert "Bestilt oprydning" not in c.get(sti).text
+        katalog(app.state.produkter)
+        with app.state.produkter.db.forbindelse() as d:
+            d.execute("UPDATE produkt SET web='ja'")
+        app.state.oprydning_bestilling.bestil({4: "Bubetti"}, True, 60, "Brian")
+        r = c.get(sti)
+        assert "op til 60 varer" in r.text and "0 på lager nok" in r.text
+        assert "Oprydningen blev stoppet." in c.post(sti + "/bestilling/stop", data={"csrf": csrf(r)}).text
 
 
 # ---------- robotten i en rigtig browser mod efterlignede DDD-sider ----------
