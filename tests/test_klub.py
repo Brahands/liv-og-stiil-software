@@ -507,3 +507,21 @@ def test_hjemmeskaerm_ikon_og_manifest(ind):
         c.post("/indstillinger/billeder/app-ikon/nulstil", data={"csrf": csrf})
         assert not app.state.appikon.eget()
         assert 'id="hjemmeskaerm"' in c.get("/").text
+
+
+def test_postnr_og_by_og_raekkefoelge_paa_min_side(ind, klub):
+    mid = aktivt_medlem(klub)
+    klub.opdater_kontakt(mid, None, None, "test", adresse="Houmeden 6", postnr="8900", bynavn=" Randers  C ",
+                         fornavn="Helle", efternavn="Jensen")
+    m = klub.hent(mid)
+    assert (m["adresse"], m["postnr"], m["bynavn"]) == ("Houmeden 6", "8900", "Randers C")
+    with pytest.raises(KlubFejl, match="4 cifre"):
+        klub.opdater_kontakt(mid, None, None, "test", postnr="89", fornavn="Helle", efternavn="Jensen")
+    from src.app import lav_app
+    app = lav_app(ind)
+    with TestClient(app) as c:
+        side = c.get(f"/k/{m['side_token']}").text
+        orden = [side.index(x) for x in ('id="kundeaftener"', 'id="hjemmeskaerm"', 'id="oplysninger"', 'id="samtykker"', 'id="dine-data"')]
+        assert orden == sorted(orden)
+        assert 'name="postnr"' in side and 'value="Randers C"' in side
+        assert "8900 Randers C" in c.get(f"/k/{m['side_token']}/oplysninger").text

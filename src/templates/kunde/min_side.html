@@ -10,7 +10,6 @@
 {% if google_klar %}<a class="knap" href="/k/{{ m.side_token }}/wallet/google">Læg i Google Wallet</a>{% endif %}</div>
 {% if i_apple_wallet and apple_klar %}<p class="lille">Kortet opdaterer sig selv. Har du fået ny telefon eller slettet kortet? <a class="knap sekundaer lille-knap" href="/k/{{ m.side_token }}/wallet/apple.pkpass">Hent kortet igen</a></p>{% endif %}
 <p class="lille">Så har du klippekortet på telefonen, og det opdaterer sig selv, når du får nye klip. Vil du også have nyheder og tilbud på kortet, så sæt flueben ved det under "Hvad vil du modtage?".</p>{% endif %}</div>
-{% set hjemmeskaerm_ikon = "/app-ikon-180.png" %}{% set hjemmeskaerm_tekst = "Så har du dine klip ét tryk væk, og du er logget ind med det samme." %}{% include "_hjemmeskaerm.html" %}
 {% if status.gavekort %}<div class="kort" style="border:2px solid var(--groen)"><h2>Dit gavekort</h2>{% for g in status.gavekort %}<p><a class="knap stor" href="/g/{{ g.token }}">Vis gavekort {{ g.kode }}</a></p>{% endfor %}</div>{% endif %}
 <div class="kort" id="kundeaftener"><h2>Dine kundeaftener</h2>
 {% if mine_aftener %}{% for t in mine_aftener %}<form method="post" action="/k/{{ m.side_token }}/kundeaften/{{ t.id }}/afmeld" class="valg" style="display:flex;justify-content:space-between;gap:1rem;align-items:center"><input type="hidden" name="csrf" value="{{ csrf }}">
@@ -18,28 +17,16 @@
 {% else %}<p>Du er ikke tilmeldt nogen kundeaftener.</p>{% endif %}
 {% for a in medlemsaftener %}<p>Kun for medlemmer: <b>{{ a.titel }}</b>, {{ dato(a.start) }}. <a href="/k/kundeaften/aften/{{ a.link_token }}">Tilmeld dig</a></p>{% endfor %}
 <p><a class="knap sekundaer" href="/k/kundeaften">Se alle kundeaftener</a></p></div>
-<div class="kort" id="samtykker"><h2>Hvad vil du modtage?</h2><form method="post" action="/k/{{ m.side_token }}/samtykke" id="samtykke-form"><input type="hidden" name="csrf" value="{{ csrf }}">
-<fieldset class="samtykke-valg">{% for t, tekst in typer.items() if t != 'medlem' %}<label class="valg"><input type="checkbox" name="{{ t }}" value="ja" {% if samtykker[t] %}checked{% endif %}> <span>{{ tekst }}</span></label>{% endfor %}</fieldset>
-<p class="lille" data-laast hidden>Dine valg er låst, så du ikke kommer til at ændre dem, når du scroller.</p>
-<div class="knaprække"><button type="button" class="sekundaer" data-ret style="display:none">Ret mine valg</button><button data-gem>Gem mine valg</button><button type="button" class="sekundaer" data-annuller style="display:none">Fortryd</button></div></form></div>
-<script>
-(function () {
-  var f = document.getElementById("samtykke-form"), fs = f.querySelector("fieldset");
-  var ret = f.querySelector("[data-ret]"), gem = f.querySelector("[data-gem]"), ann = f.querySelector("[data-annuller]"), info = f.querySelector("[data-laast]");
-  var start = Array.prototype.map.call(fs.querySelectorAll("input"), function (i) { return i.checked; });
-  function vis(el, ja) { el.style.display = ja ? "" : "none"; }  // ikke 'hidden': knapperne har display i stil.css
-  function laas(l) { fs.disabled = l; vis(ret, l); info.hidden = !l; vis(gem, !l); vis(ann, !l); }
-  ret.addEventListener("click", function () { laas(false); });
-  ann.addEventListener("click", function () { fs.querySelectorAll("input").forEach(function (i, n) { i.checked = start[n]; }); laas(true); });
-  laas(true);  // uden JavaScript er valgene åbne som før
-})();
-</script>
+{% if sociale_feed %}<div class="kort" id="foelg-os"><h2>Følg med hos Liv &amp; Stiil</h2>{{ sociale_feed }}</div>{% endif %}
+{% set hjemmeskaerm_ikon = "/app-ikon-180.png" %}{% set hjemmeskaerm_tekst = "Så har du dine klip ét tryk væk, og du er logget ind med det samme." %}{% include "_hjemmeskaerm.html" %}
 <div class="kort" id="oplysninger"><h2>Dine oplysninger</h2>
 <form method="post" action="/k/{{ m.side_token }}/profil"><input type="hidden" name="csrf" value="{{ csrf }}">
 <div class="gitter"><div><label>Fornavn</label><input name="fornavn" value="{{ m.fornavn or '' }}" autocomplete="given-name" required></div>
 <div><label>Efternavn</label><input name="efternavn" value="{{ m.efternavn or '' }}" autocomplete="family-name" required></div></div>
 <label>E-mail</label><input name="email" type="email" value="{{ m.email or '' }}" autocomplete="email">
-<label>Adresse (valgfri)</label><input name="adresse" value="{{ m.adresse or '' }}" autocomplete="street-address" placeholder="Vej og nummer, postnr. og by">
+<label>Adresse (valgfri)</label><input name="adresse" value="{{ m.adresse or '' }}" autocomplete="address-line1" placeholder="Vej og husnummer">
+<div class="gitter postnr-by"><div><label>Postnummer</label><input name="postnr" value="{{ m.postnr or '' }}" autocomplete="postal-code" inputmode="numeric" maxlength="4" pattern="\d{4}" placeholder="8900"></div>
+<div><label>By</label><input name="bynavn" value="{{ m.bynavn or '' }}" autocomplete="address-level2" placeholder="Randers C"></div></div>
 <p><button class="sekundaer">Gem oplysninger</button></p></form>
 <form method="post" action="/k/{{ m.side_token }}/mobil"><input type="hidden" name="csrf" value="{{ csrf }}">
 <label>Mobilnummer: {{ mobil }}</label><div style="display:flex;gap:.6rem"><input name="mobil" inputmode="tel" placeholder="Nyt nummer" style="max-width:14rem"><button class="sekundaer">Skift nummer</button></div>
@@ -79,10 +66,25 @@
   var tilbage = f.querySelector("[data-tilbage]");
   if (tilbage) tilbage.addEventListener("click", function () { vis(1); });
 })();
-</script></div>
-<p><a class="knap sekundaer" href="/k/{{ m.side_token }}/oplysninger">Se alt, vi har gemt om dig</a> <a class="knap sekundaer" href="/k/privatliv">Sådan passer vi på dine data</a></p>
+</script></div></div>
+<div class="kort" id="samtykker"><h2>Hvad vil du modtage?</h2><form method="post" action="/k/{{ m.side_token }}/samtykke" id="samtykke-form"><input type="hidden" name="csrf" value="{{ csrf }}">
+<fieldset class="samtykke-valg">{% for t, tekst in typer.items() if t != 'medlem' %}<label class="valg"><input type="checkbox" name="{{ t }}" value="ja" {% if samtykker[t] %}checked{% endif %}> <span>{{ tekst }}</span></label>{% endfor %}</fieldset>
+<p class="lille" data-laast hidden>Dine valg er låst, så du ikke kommer til at ændre dem, når du scroller.</p>
+<div class="knaprække"><button type="button" class="sekundaer" data-ret style="display:none">Ret mine valg</button><button data-gem>Gem mine valg</button><button type="button" class="sekundaer" data-annuller style="display:none">Fortryd</button></div></form></div>
+<script>
+(function () {
+  var f = document.getElementById("samtykke-form"), fs = f.querySelector("fieldset");
+  var ret = f.querySelector("[data-ret]"), gem = f.querySelector("[data-gem]"), ann = f.querySelector("[data-annuller]"), info = f.querySelector("[data-laast]");
+  var start = Array.prototype.map.call(fs.querySelectorAll("input"), function (i) { return i.checked; });
+  function vis(el, ja) { el.style.display = ja ? "" : "none"; }  // ikke 'hidden': knapperne har display i stil.css
+  function laas(l) { fs.disabled = l; vis(ret, l); info.hidden = !l; vis(gem, !l); vis(ann, !l); }
+  ret.addEventListener("click", function () { laas(false); });
+  ann.addEventListener("click", function () { fs.querySelectorAll("input").forEach(function (i, n) { i.checked = start[n]; }); laas(true); });
+  laas(true);  // uden JavaScript er valgene åbne som før
+})();
+</script>
+<div class="kort" id="dine-data"><p><a class="knap sekundaer" href="/k/{{ m.side_token }}/oplysninger">Se alt, vi har gemt om dig</a> <a class="knap sekundaer" href="/k/privatliv">Sådan passer vi på dine data</a></p>
 <details><summary>Slet mig fra kundeklubben</summary><form method="post" action="/k/{{ m.side_token }}/slet"><input type="hidden" name="csrf" value="{{ csrf }}">
 <p>Dine oplysninger, klip og ubrugte gavekort bliver slettet. Det kan ikke fortrydes.</p>
 <label class="valg"><input type="checkbox" name="bekraeft" value="ja"> <span>Ja, slet mig</span></label><button class="fare">Slet mig</button></form></details>
-<p class="lille">Spørgsmål? Skriv til <a href="mailto:anette@livogstiil.dk">anette@livogstiil.dk</a></p></div>
-{% if sociale_feed %}<div class="kort" id="foelg-os"><h2>Følg med hos Liv &amp; Stiil</h2>{{ sociale_feed }}</div>{% endif %}{% endblock %}
+<p class="lille">Spørgsmål? Skriv til <a href="mailto:anette@livogstiil.dk">anette@livogstiil.dk</a></p></div>{% endblock %}

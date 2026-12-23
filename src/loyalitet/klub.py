@@ -191,7 +191,7 @@ class Klub:
         self.afsender = Afsender(ind, self.db)
         with self.db.forbindelse() as c:
             kolonner = [r[1] for r in c.execute("PRAGMA table_info(medlemmer)")]
-            for kol in ("kodeord_hash", "adresse", "fornavn", "efternavn"):
+            for kol in ("kodeord_hash", "adresse", "fornavn", "efternavn", "postnr", "bynavn"):
                 if kol not in kolonner:
                     c.execute(f"ALTER TABLE medlemmer ADD COLUMN {kol} TEXT")
             # Kundeklubnummer: 8 cifre, fortløbende fra 10000001, bruges aldrig igen (heller ikke efter sletning)
@@ -328,8 +328,13 @@ class Klub:
             return cur.lastrowid
 
     def opdater_kontakt(self, medlem_id: int, navn: str | None, email: str | None, bruger: str, adresse: str | None = None,
-                        fornavn: str | None = None, efternavn: str | None = None) -> None:
-        """adresse=None lader adressen være, som den er."""
+                        fornavn: str | None = None, efternavn: str | None = None,
+                        postnr: str | None = None, bynavn: str | None = None) -> None:
+        """adresse/postnr/bynavn=None lader dem være, som de er."""
+        if postnr is not None:
+            postnr = re.sub(r"\s", "", postnr)
+            if postnr and not re.fullmatch(r"\d{4}", postnr):
+                raise KlubFejl("Postnummeret skal være 4 cifre.")
         email = (email or "").strip().lower() or None
         if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
             raise KlubFejl("E-mailadressen ser forkert ud.")
@@ -340,6 +345,10 @@ class Klub:
                       (navn, fornavn_, efternavn_, email, medlem_id))
             if adresse is not None:
                 c.execute("UPDATE medlemmer SET adresse=? WHERE id=?", (adresse.strip()[:200] or None, medlem_id))
+            if postnr is not None:
+                c.execute("UPDATE medlemmer SET postnr=? WHERE id=?", (postnr or None, medlem_id))
+            if bynavn is not None:
+                c.execute("UPDATE medlemmer SET bynavn=? WHERE id=?", (" ".join(bynavn.split())[:80] or None, medlem_id))
             self._haendelse(c, medlem_id, "Kontaktoplysninger rettet", bruger)
         self._aendret(medlem_id)
 
@@ -730,7 +739,7 @@ class Klub:
         """Alle oplysninger om kunden (indsigtsret)."""
         with self.db.forbindelse() as c:
             data = {
-                "medlem": dict(c.execute("SELECT navn, mobil, email, adresse, kodeord_hash IS NOT NULL AS har_kodeord, status, oprettet, oprettet_af, bekraeftet, sidst_aktiv "
+                "medlem": dict(c.execute("SELECT klubnr, navn, mobil, email, adresse, postnr, bynavn, kodeord_hash IS NOT NULL AS har_kodeord, status, oprettet, oprettet_af, bekraeftet, sidst_aktiv "
                                          "FROM medlemmer WHERE id=?", (medlem_id,)).fetchone() or {}),
                 "samtykke": [dict(r) for r in c.execute("SELECT type, givet, kilde, vilkaar_version, tidspunkt FROM samtykke WHERE medlem_id=?", (medlem_id,))],
                 "koeb": [dict(r) for r in c.execute("SELECT beloeb_oere, retur_oere, tidspunkt, kilde, bon_nr FROM koeb WHERE medlem_id=?", (medlem_id,))],

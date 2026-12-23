@@ -6,7 +6,7 @@
 <tr><td>Navn</td><td>{{ d.medlem.navn }}</td></tr>
 <tr><td>Mobil</td><td>{{ mobil }}</td></tr>
 <tr><td>E-mail</td><td>{{ d.medlem.email or 'Ikke oplyst' }}</td></tr>
-<tr><td>Adresse</td><td>{{ d.medlem.adresse or 'Ikke oplyst' }}</td></tr>
+<tr><td>Adresse</td><td>{{ d.medlem.adresse or 'Ikke oplyst' }}{% if d.medlem.postnr or d.medlem.bynavn %}, {{ d.medlem.postnr or '' }} {{ d.medlem.bynavn or '' }}{% endif %}</td></tr>
 <tr><td>Kodeord</td><td>{{ 'Ja (gemt krypteret, så ingen kan læse det)' if d.medlem.har_kodeord else 'Nej, du logger ind med en kode' }}</td></tr>
 <tr><td>Medlem siden</td><td>{{ d.medlem.oprettet|dato }}</td></tr>
 <tr><td>Bekræftet</td><td>{{ d.medlem.bekraeftet|tid if d.medlem.bekraeftet else 'Ikke bekræftet endnu' }}</td></tr>
