@@ -4,7 +4,7 @@ Bestillingen lægges i databasen med scripts/oprydning.py, og appen udfører den
 Hvert skridt er et almindeligt job med kopi, kontrol i DDD og Læg tilbage:
   1. proeve:  fluebenene fjernes på én vare.
   2. tilbage: de sættes på igen og kontrolleres. Så er det vist, at en vare kan komme tilbage.
-  3. alt:     alle leverandørernes udsolgte varer.
+  3. alt:     resten af leverandørernes varer, de udsolgte først.
 Går noget anderledes end ventet, stopper bestillingen. Kun hvis appen blev genstartet under skridt 3, fortsætter den selv.
 """
 from __future__ import annotations
@@ -23,7 +23,7 @@ MAKS_IGEN = 3  # så mange gange prøves det store job igen, hvis det stoppede, 
 
 SKEMA = """
 CREATE TABLE IF NOT EXISTS bestilling (
-    id INTEGER PRIMARY KEY, levnre TEXT NOT NULL, levnavn TEXT NOT NULL, kun_lager INTEGER NOT NULL, af TEXT NOT NULL,
+    id INTEGER PRIMARY KEY, levnre TEXT NOT NULL, levnavn TEXT NOT NULL, krav TEXT NOT NULL, af TEXT NOT NULL,
     oprettet TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'venter', besked TEXT NOT NULL DEFAULT '', job TEXT NOT NULL DEFAULT '[]');
 """
 AABEN = ("venter", "proeve", "tilbage", "alt")
@@ -36,23 +36,23 @@ class Bestillinger:
         self.produkter, self.oprydning, self.klar = produkter, oprydning, klar
 
     # ---------- bestil, se og stop ----------
-    def antal(self, levnre: list[int], kun_lager: bool) -> dict[int, int]:
+    def antal(self, levnre: list[int], krav: str) -> dict[int, int]:
         """Hvor mange varer det højst drejer sig om pr. leverandør."""
         ud = dict.fromkeys(levnre, 0)
-        for v in self.produkter.til_oprydning(levnre, kun_lager):
+        for v in self.produkter.til_oprydning(levnre, krav):
             ud[v["levnr"]] += 1
         return ud
 
-    def bestil(self, navne: dict[int, str], kun_lager: bool, antal: int, af: str) -> int:
+    def bestil(self, navne: dict[int, str], krav: str, antal: int, af: str) -> int:
         """navne: {leverandørnummer: navn}. antal er det tal, der er vist på forhånd."""
-        findes = sum(self.antal(list(navne), kun_lager).values())
+        findes = sum(self.antal(list(navne), krav).values())
         if not findes or findes != antal:
             raise OprydningFejl(f"Der er {findes} varer hos leverandørerne, ikke {antal}. Intet er bestilt.")
         with self.db.transaktion() as c:
             if c.execute(f"SELECT 1 FROM bestilling WHERE status IN {AABEN}").fetchone():
                 raise OprydningFejl("Der er allerede en oprydning i gang.")
-            return c.execute("INSERT INTO bestilling (levnre, levnavn, kun_lager, af, oprettet, besked) VALUES (?,?,?,?,?,?)", (
-                json.dumps(list(navne)), ", ".join(navne.values()), int(kun_lager), af, nu_iso(),
+            return c.execute("INSERT INTO bestilling (levnre, levnavn, krav, af, oprettet, besked) VALUES (?,?,?,?,?,?)", (
+                json.dumps(list(navne)), ", ".join(navne.values()), krav, af, nu_iso(),
                 f"Venter på robotten. Det drejer sig om op til {antal} varer.")).lastrowid
 
     def seneste(self) -> dict | None:
@@ -132,11 +132,11 @@ class Bestillinger:
     def _varer(self, b: dict, job: list[dict], undgaa: tuple) -> list[int]:
         """Det, der mangler. undgaa: varer, der har fået den status tidligere i bestillingen, tages ikke igen."""
         ude = {v["produkt_id"] for k in job for v in k["varer"] if v["status"] in undgaa}
-        return [v["id"] for v in self.produkter.til_oprydning(b["levnre"], bool(b["kun_lager"])) if v["id"] not in ude]
+        return [v["id"] for v in self.produkter.til_oprydning(b["levnre"], b["krav"]) if v["id"] not in ude]
 
     def _start(self, b: dict, ider: list[int]) -> int:
         levnr = b["levnre"][0] if len(b["levnre"]) == 1 else 0
-        return self.oprydning.ryd_op(levnr, b["levnavn"], ider, len(ider), b["af"], kun_lager=bool(b["kun_lager"]))
+        return self.oprydning.ryd_op(levnr, b["levnavn"], ider, len(ider), b["af"], krav=b["krav"])
 
     def _proev_en(self, b: dict, job: list[dict]) -> None:
         ider = self._varer(b, job, ("uden", "sprunget"))

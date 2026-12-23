@@ -442,7 +442,7 @@ def test_siderne(tmp_path, monkeypatch):
         katalog(app.state.produkter)
         with app.state.produkter.db.forbindelse() as d:
             d.execute("UPDATE produkt SET web='ja'")
-        app.state.oprydning_bestilling.bestil({4: "Bubetti"}, True, 60, "Brian")
+        app.state.oprydning_bestilling.bestil({4: "Bubetti"}, "udsolgt", 60, "Brian")
         r = c.get(sti)
         assert "op til 60 varer" in r.text and "0 på lager nok" in r.text
         assert "Oprydningen blev stoppet." in c.post(sti + "/bestilling/stop", data={"csrf": csrf(r)}).text

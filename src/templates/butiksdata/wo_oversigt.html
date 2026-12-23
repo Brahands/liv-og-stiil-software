@@ -2,7 +2,7 @@
 {% block indhold %}
 {{ igang(aktiv, koerer) }}
 {% if bestilling %}<div class="kort"><h2>Bestilt oprydning</h2><p><b>{{ bestilling.levnavn }}</b><br>{{ bestilling.besked }}</p>
-<p class="lille">Bestilt {{ bestilling.oprettet|tid }} af {{ bestilling.af }}.{% if bestilling.kun_lager %} Her er 0 på lager nok, også hvis varen er handlet for nylig.{% endif %}</p>
+<p class="lille">Bestilt {{ bestilling.oprettet|tid }} af {{ bestilling.af }}.{% if bestilling.krav == 'intet' %} Alle varer fra leverandørerne skal ud af webshoppen, også dem på lager.{% elif bestilling.krav == 'udsolgt' %} Her er 0 på lager nok, også hvis varen er handlet for nylig.{% endif %}</p>
 {% if bestilling.aaben %}<form method="post" action="/butiksdata/oprydning/webshop/bestilling/stop"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sekundaer">Stop oprydningen</button></form>{% endif %}</div>{% endif %}
 <div class="kort"><h1>Oprydning i webshop</h1>
 <p>Her fjerner du varer fra webshoppen ved at slette deres webshop-flueben i DDD. Selve varen bliver i DDD, og du kan lægge den tilbage igen.</p>
