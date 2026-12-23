@@ -21,6 +21,7 @@ from .produkter import Produkter
 
 log = logging.getLogger(__name__)
 MAKS_PR_KOERSEL = 1500
+MAKS_SIDE = 1160  # som webshoppen selv viser dem
 TIDLIGST_KL = 5  # efter kl. 4, hvor SUMOshop får nattens ændringer fra DDD
 
 
@@ -94,7 +95,7 @@ class Produktbilleder:
         """Læser alle varer i SUMOshop. Koblingen skiftes først ud, når hele listen er læst."""
         varer, varianter = [], []
         for v in self.sumo.varer():
-            varer.append((int(v["id"]), v.get("title") or "", 1 if v.get("enabled") in (True, 1, "true", "1") else 0, _dato(v.get("created"))))
+            varer.append((int(v["id"]), v.get("title") or "", 1 if v.get("enabled") in (True, 1, "true", "1") else 0, _dato(v.get("created")), self.sumo.foerste_billede(v)))
             for i in v.get("items") or []:
                 if str(i.get("externalid") or "").isdigit():
                     varianter.append((int(i["externalid"]), int(v["id"])))
@@ -104,8 +105,11 @@ class Produktbilleder:
                 raise SumoFejl(f"SUMOshop viser kun {len(varianter)} varianter mod {foer} sidst. Den gamle liste er beholdt.")
             c.execute("UPDATE sumo_vare SET aktiv=0")
             dag = nu().astimezone(DK).date().isoformat() if foer else None
-            c.executemany("INSERT INTO sumo_vare (id, titel, aktiv, oprettet, set_foerst) VALUES (?,?,?,?,?) ON CONFLICT(id) "
-                          "DO UPDATE SET titel=excluded.titel, aktiv=excluded.aktiv, oprettet=excluded.oprettet", [(*v, dag) for v in varer])
+            # Er der kommet et billede siden sidst, hentes det med det samme (tjekket nulstilles)
+            c.executemany("INSERT INTO sumo_vare (id, titel, aktiv, oprettet, billedsti, set_foerst) VALUES (?,?,?,?,?,?) ON CONFLICT(id) "
+                          "DO UPDATE SET titel=excluded.titel, aktiv=excluded.aktiv, oprettet=excluded.oprettet, tjekket=CASE WHEN billede=0 AND "
+                          "excluded.billedsti NOT IN ('', COALESCE(billedsti,'')) THEN NULL ELSE tjekket END, billedsti=excluded.billedsti",
+                          [(*v, dag) for v in varer])
             # Koblinger slettes ikke: et billede skal kunne findes, selvom varen er væk fra webshoppen
             c.executemany("INSERT OR REPLACE INTO sumo_variant VALUES (?,?)", varianter)
         return len(varer)
@@ -136,11 +140,16 @@ class Produktbilleder:
             self._tjekket(sid, data)
         return nye, uden
 
-    def _hent_et(self, sid: int) -> bool:
-        data = self.sumo.billede(sid)
+    def _hent_et(self, sid: int, sti: str | None = None) -> bool:
+        if sti is None:
+            with self.db.forbindelse() as c:
+                r = c.execute("SELECT billedsti FROM sumo_vare WHERE id=?", (sid,)).fetchone()
+            sti = r[0] if r and r[0] else ""
+        data = self.sumo.billede(sid, sti)
         if data:
-            ud = io.BytesIO()
-            Image.open(io.BytesIO(data)).convert("RGB").save(ud, "JPEG", quality=88)
+            ud, im = io.BytesIO(), Image.open(io.BytesIO(data)).convert("RGB")
+            im.thumbnail((MAKS_SIDE, MAKS_SIDE))
+            im.save(ud, "JPEG", quality=88)
             self.mappe.mkdir(parents=True, exist_ok=True)
             self.fil(sid).write_bytes(ud.getvalue())
         return bool(data)
@@ -152,7 +161,7 @@ class Produktbilleder:
     def tjek(self, sid: int) -> bool:
         """Ser efter på varens side i webshoppen med det samme. True, hvis den har fået et billede."""
         try:
-            fundet = self._hent_et(sid)
+            fundet = self._hent_et(sid, self.sumo.foerste_billede(self.sumo.vare(sid) or {}))
         except (UnidentifiedImageError, OSError) as e:
             raise SumoFejl("Billedet i webshoppen kunne ikke læses.") from e
         self._tjekket(sid, fundet)

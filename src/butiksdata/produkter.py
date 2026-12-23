@@ -189,7 +189,7 @@ class Produkter:
                 if navn not in har:
                     c.execute(f"ALTER TABLE produkt ADD COLUMN {navn} {art}")
             har = {r["name"] for r in c.execute("PRAGMA table_info(sumo_vare)")}
-            for navn in ("oprettet", "set_foerst"):
+            for navn in ("oprettet", "set_foerst", "billedsti"):
                 if navn not in har:
                     c.execute(f"ALTER TABLE sumo_vare ADD COLUMN {navn} TEXT")
             if c.execute("SELECT 1 FROM sqlite_master WHERE name='billedside'").fetchone():  # før kunne der kun være én adresse
