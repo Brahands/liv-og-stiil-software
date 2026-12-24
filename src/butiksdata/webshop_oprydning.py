@@ -28,6 +28,7 @@ from ..db import Database, nu_iso
 from ..integrationer.sumoshop import ServerFejl, SumoFejl, SumoShop
 from .produkter import INTET, STILLE, Produkter, nylig_handel
 from .robot import LoginKraevet, RobotFejl
+from .vareliste import JA_NEJ
 from .webshop_robot import Flueben, KatalogVare, WebshopRobot
 
 log = logging.getLogger(__name__)
@@ -43,7 +44,7 @@ CREATE TABLE IF NOT EXISTS koersel_vare (
     varenr TEXT NOT NULL, dessin TEXT NOT NULL, produkt_id INTEGER NOT NULL, paa_lager INTEGER NOT NULL,
     varianter TEXT NOT NULL, kopi TEXT, kopi_tid TEXT, status TEXT NOT NULL DEFAULT 'valgt', aendret TEXT,
     levnr INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '',
-    nr INTEGER NOT NULL DEFAULT 0, ens INTEGER NOT NULL DEFAULT 1);  -- se webshop_robot.KatalogVare
+    nr INTEGER NOT NULL DEFAULT 0, ens INTEGER NOT NULL DEFAULT 1, web TEXT NOT NULL DEFAULT '');  -- se webshop_robot.KatalogVare
 CREATE INDEX IF NOT EXISTS ix_koersel_vare ON koersel_vare(koersel_id);
 CREATE TABLE IF NOT EXISTS webshop_tjek (  -- varerne, som de stod i SUMOshop før sletningen og ved hvert senere tjek
     id INTEGER PRIMARY KEY, koersel_id INTEGER NOT NULL REFERENCES koersel(id), tid TEXT NOT NULL,
@@ -78,6 +79,11 @@ class OprydningFejl(ValueError):
 
 def _varer(n: int) -> str:
     return "1 vare" if n == 1 else f"{n} varer"
+
+
+def _web(p: dict) -> str:
+    """Varelistens webshop-tekst, når den kan være en del af navnet. Se KatalogVare.web."""
+    return "" if p["webshop"] in JA_NEJ else p["webshop"]
 
 
 def _i_hold(ider: list[int]) -> list[list[int]]:
@@ -122,6 +128,8 @@ class WebshopOprydning:
             if "ens" not in kolonner:
                 c.execute("ALTER TABLE koersel_vare ADD COLUMN nr INTEGER NOT NULL DEFAULT 0")
                 c.execute("ALTER TABLE koersel_vare ADD COLUMN ens INTEGER NOT NULL DEFAULT 1")
+            if "web" not in kolonner:
+                c.execute("ALTER TABLE koersel_vare ADD COLUMN web TEXT NOT NULL DEFAULT ''")
             if "krav" not in {r["name"] for r in c.execute("PRAGMA table_info(koersel)")}:
                 c.execute("ALTER TABLE koersel ADD COLUMN krav TEXT NOT NULL DEFAULT 'stille'")
             c.execute("UPDATE koersel SET status='stoppet', besked=? WHERE status IN ('koerer', 'fortryder')", (GENSTARTET,))
@@ -276,7 +284,7 @@ class WebshopOprydning:
         self._i_baggrund(self._laesning, varer, tekst, laes, faerdig)
 
     def _laesning(self, varer: list[dict], tekst: str, laes, faerdig) -> None:
-        pid = {KatalogVare(v["levnr"], v["vgr"], v["varenr"], v["dessin"]): v["id"] for v in varer}
+        pid = {KatalogVare(v["levnr"], v["vgr"], v["varenr"], v["dessin"], web=_web(v)): v["id"] for v in varer}
         self.status_besked = f"Læser {len(pid)} varer i DDD."
         laest, fejlet, gik_galt = [], [], None
         marker = (lambda p: self.produkter.saet_web(p, "fejl")) if laes == self._laes_status else (
@@ -371,10 +379,10 @@ class WebshopOprydning:
                 kid = c.execute("INSERT INTO koersel (levnr, levnavn, status, oprettet, oprettet_af, godkendt, godkendt_af, krav) "
                                 "VALUES (?,?,?,?,?,?,?,?)", (levnr, levnavn, "koerer" if godkendt else "laeser", nu_iso(), af, nu_iso() if godkendt else None,
                                                            af if godkendt else None, krav)).lastrowid
-                c.executemany("INSERT INTO koersel_vare (koersel_id, levnr, vgr, varenr, dessin, produkt_id, paa_lager, varianter, nr, ens) "
-                              "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                c.executemany("INSERT INTO koersel_vare (koersel_id, levnr, vgr, varenr, dessin, produkt_id, paa_lager, varianter, nr, ens, web) "
+                              "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                               [(kid, p["levnr"], p["vgr"], p["varenr"], p["dessin"], p["id"], int(p["paa_lager"]),
-                                json.dumps([v["tekst"] for v in p["variantliste"]], ensure_ascii=False), *plads[p["id"]]) for p in varer])
+                                json.dumps([v["tekst"] for v in p["variantliste"]], ensure_ascii=False), *plads[p["id"]], _web(p)) for p in varer])
         except Exception:
             self.arbejder.release()
             raise
@@ -537,7 +545,7 @@ class WebshopOprydning:
     # ---------- fjern og fortryd ----------
     @staticmethod
     def _som_vare(v: dict) -> KatalogVare:
-        return KatalogVare(v["levnr"], v["vgr"], v["varenr"], v["dessin"], v["nr"], v["ens"])
+        return KatalogVare(v["levnr"], v["vgr"], v["varenr"], v["dessin"], v["nr"], v["ens"], v["web"])
 
     def godkend(self, kid: int, antal: int, af: str) -> None:
         """Ejerens ja til netop denne kørsel. antal er det tal, ejeren selv har skrevet."""
@@ -647,7 +655,12 @@ class WebshopOprydning:
                     opgaver = [o for o in opgaver if o[0] != vare]
             if not opgaver:
                 return
-        self._i_ddd(lambda: self.robot.saet_flueben(opgaver, foer, efter), True)
+
+        def sprunget(vare, besked):
+            self._spring_over(ids[vare]["id"], besked)
+            self.produkter.saet_web(ids[vare]["produkt_id"], "fejl")
+        # Kan en vare ikke lægges tilbage, skal jobbet stoppe, så det bliver set
+        self._i_ddd(lambda: self.robot.saet_flueben(opgaver, foer, efter, *([] if tilbage else [sprunget])), True)
 
     def _varestatus(self, vid: int, status: str) -> None:
         with self.db.forbindelse() as c:
