@@ -49,7 +49,7 @@ class FalskRobot:
         for v in varer:
             modtag(v, Flueben.fra_dict(self.ddd[v].som_dict()))
 
-    def saet_flueben(self, opgaver, foer, efter):
+    def saet_flueben(self, opgaver, foer, efter, sprunget=None):
         for v, forventet, maal in opgaver:
             if forventet is not None and self.ddd[v] not in (forventet, maal):
                 raise RobotFejl("ændret siden kopien")
@@ -181,13 +181,40 @@ def test_reglen_gaelder_ogsaa_ved_godkendelse_af_en_gammel_proeve(w):
     assert nylig_handel(Bevaegelser(0, *[None] * 4))
 
 
+def test_webshopteksten_foelger_med_til_robotten(w):
+    with w.produkter.db.forbindelse() as c:
+        c.execute("UPDATE produkt SET webshop='4 kanter' WHERE varenr='0'")
+    set_af_robot, laes = [], w.robot.laes_flueben
+    w.robot.laes_flueben = lambda varer, *a: (set_af_robot.extend(varer), laes(varer, *a))[1]
+    for nr in ("0", "1"):
+        w.proev(4, "Bubetti", [next(v["id"] for v in w.varer(4) if v["varenr"] == nr)], "Brian")
+        vent(w)
+    assert [v.web for v in set_af_robot] == ["4 kanter", ""]
+
+
+def test_vare_ddd_ikke_viser_standser_ikke_jobbet(w):
+    laas_op(w)
+    ids, skriv = [v["id"] for v in w.varer(4)][:12], w.robot.saet_flueben
+
+    def saet(opgaver, foer, efter, sprunget=None):
+        if sprunget and len(opgaver) > 2:
+            foer(opgaver[0][0])
+            sprunget(opgaver.pop(0)[0], "DDD viser 0 varer")
+        skriv(opgaver, foer, efter)
+    w.robot.saet_flueben = saet
+    kid = w.ryd_op(4, "Bubetti", ids, 12, "Brian")
+    vent(w)
+    k = w.koersel(kid)
+    assert k["status"] == "faerdig" and sorted(v["status"] for v in k["varer"]) == ["fjernet"] * 11 + ["sprunget"]
+
+
 def test_job_kan_stoppes_og_vare_paa_lager_igen_roeres_ikke(w):
     laas_op(w)
     ids = [v["id"] for v in w.varer(4)][:30]
     skriv = w.robot.saet_flueben
     kald = []
 
-    def saet(opgaver, foer, efter):
+    def saet(opgaver, foer, efter, sprunget=None):
         kald.append(1)
         if len(kald) == 1:  # en vare i næste hold kommer på lager
             with w.produkter.db.forbindelse() as c:
@@ -283,7 +310,7 @@ def test_hjaelperens_fejl(w, monkeypatch):
     # Men en afvigelse hos hjælperen standser begge
     hjaelper.laes_flueben = laes
 
-    def afvigelse(opgaver, foer, efter):
+    def afvigelse(opgaver, foer, efter, sprunget=None):
         foer(opgaver[0][0])
         raise RobotFejl("DDD gemte ikke")
     hjaelper.saet_flueben = afvigelse
@@ -457,6 +484,7 @@ class FalskDdd:
     def __init__(self):
         self.gem, self.slettet = True, False
         self.maade = "straks"  # sent: gemmes efter 2 sek. spoerg: DDD spørger først. pris: DDD ændrer også prisen
+        self.tom = lambda: False  # DDD svarer nogle gange 0 varer på en vare, der er der
         self.kort = {}  # det, DDD fik med, da varekortet sidst blev gemt
         self.varer = [{"vgr": 219, "varenr": str(1000 + n), "dessin": f"sko {n}", "kat": True, "ff": False, "tekst": "",
                        "var": [["COGNAC", "36", True], ["COGNAC", "37", n % 2 == 0]]} for n in range(20)]
@@ -519,7 +547,7 @@ class FalskDdd:
                     + f"</tr>{raekker}</table>")
         if sti == "/soeg":
             hits = [(i, v) for i, v in enumerate(self.varer) if v["vgr"] == int(g("VAREGRUPPENR")) and g("KATALOG1").lower()
-                    in v["varenr"] and g("KATALOG2").lower() in v["dessin"].lower()]
+                    in v["varenr"] and g("KATALOG2").lower() in v["dessin"].lower() and not self.tom()]
             r = "".join(f"<tr><td>{v['varenr']}</td><td>{html.escape(v['dessin'])}</td><td>{v.get('kamp', '')}</td><td>ja</td><td><a href=/ret?i={i}>k</a></td><td>"
                         + (f"<a href=/var2?i={i} onclick=\"parent.frames['Left'].location='/varhoved?i={i}'\">v</a>" if v["var"] else "") + "</td></tr>" for i, v in hits[:15])
             return ("<table><tr><td>Lev. varenr.</td><td>Dessin</td><td>Kampagne</td><td>Er vare i webshop</td><td>Kat.</td><td>Var.</td></tr>"
@@ -616,6 +644,7 @@ def ddd(tmp_path, monkeypatch):
     url = f"http://127.0.0.1:{s.server_port}/"
     robot = WebshopRobot(tmp_path / "chrome")
     robot.url = url
+    monkeypatch.setattr("src.butiksdata.webshop_robot.SOEG_PAUSE", 50)
     monkeypatch.setattr(robot, "_browser", lambda p: p.chromium.launch_persistent_context(
         str(tmp_path / "chrome"), executable_path=CHROMIUM, headless=True, args=["--no-sandbox"], proxy=None))
     yield sider, robot
@@ -704,6 +733,50 @@ def test_robot_stopper_naar_ddd_spoerger(ddd):
     with pytest.raises(RobotFejl, match="DDD svarede: Vil du gemme"):
         robot.saet_flueben([(KatalogVare(4, 219, "2047", "2047 støvle"), kopi, kopi.uden_webshop())], lambda v: None, lambda v: None)
     assert sider.varer == original
+
+
+def test_robot_soeger_igen_naar_ddd_ikke_viser_varen(ddd, monkeypatch):
+    """0 varer i ét forsøg betyder ikke noget. Kan varen slet ikke findes, springes den over før OK, men efter OK stopper robotten."""
+    monkeypatch.setattr("src.butiksdata.webshop_robot.KONTROL_PAUSER", (0, 0))
+    sider, robot = ddd
+    varer, kopi, soegt = [KatalogVare(4, 219, "1002", "sko 2"), KatalogVare(4, 219, "1004", "sko 4")], {}, []
+    robot.laes_flueben(varer, kopi.__setitem__)
+    original = json.loads(json.dumps(sider.varer))
+
+    def koer(vare, sprunget):
+        robot.saet_flueben([(vare, kopi[vare], kopi[vare].uden_webshop())], lambda v: None, lambda v: None, sprunget)
+    sider.tom = lambda: soegt.append(1) or len(soegt) == 1  # kun den første søgning er tom
+    koer(varer[0], None)
+    assert not sider.varer[2]["kat"]
+    sprunget = []
+    sider.tom = lambda: True
+    koer(varer[1], lambda v, t: sprunget.append(t))
+    assert "DDD viser 0 varer" in sprunget[0] and sider.varer[4] == original[4]
+    sider.kort = {}
+    sider.tom = lambda: bool(sider.kort)  # væk, fra det øjeblik der er trykket OK
+    with pytest.raises(RobotFejl, match="kunne ikke læses igen, efter at den blev gemt"):
+        koer(varer[1], lambda v, t: sprunget.append(t))
+    assert len(sprunget) == 1
+
+
+def test_robot_kender_navne_med_skraastreg(ddd):
+    """Er webshop-feltet tomt i DDD, står den sidste del af navnet som webshop-tekst på varelisten."""
+    sider, robot = ddd
+    for i, navn in ((2, "REX DUG 160x160 M/4 Kanter"), (4, "calle m/ skæg ben")):
+        sider.varer[i]["dessin"] = navn
+    original, kopi, fejl = json.loads(json.dumps(sider.varer)), {}, []
+    varer = [KatalogVare(4, 219, "1002", "REX DUG 160x160 M", web="4 kanter"), KatalogVare(4, 219, "1004", "calle m/skæg ben"),
+             KatalogVare(4, 219, "1006", "sko 6", web="udgået"), KatalogVare(4, 219, "1002", "REX DUG 160x160 M", nr=0, ens=1, web="6 kanter")]
+    ean = {}
+    robot.laes_flueben(varer[:3], kopi.__setitem__, lambda v, t: fejl.append(t), ean.__setitem__)
+    assert set(kopi) == set(ean) == set(varer[:3]) and not fejl
+    robot.laes_flueben(varer[3:], lambda v, f: None, lambda v, t: fejl.append(t))
+    assert "DDD viser 0 varer" in fejl[0]
+    datoer = {}
+    robot.slaa_op(varer[:3], datoer.__setitem__, lambda v, t: fejl.append(t))
+    assert set(datoer) == set(varer[:3])
+    robot.saet_flueben([(v, kopi[v], kopi[v].uden_webshop()) for v in varer[:2]], lambda v: None, lambda v: None)
+    assert [i for i, (a, b) in enumerate(zip(sider.varer, original)) if a != b] == [2, 4]
 
 
 def test_robot_tager_ens_varer_efter_plads(ddd):

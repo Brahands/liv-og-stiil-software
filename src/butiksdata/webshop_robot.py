@@ -50,6 +50,8 @@ log = logging.getLogger(__name__)
 
 GEM_SEKUNDER = 20  # så længe må DDD være om at gemme og lukke et vindue
 KONTROL_PAUSER = (0, 3, 6, 10)  # sekunder før hver læsning, når det kontrolleres, om DDD gemte
+SOEG_PAUSE = 3000  # millisekunder, før der søges igen
+SOEG_IGEN = 2  # så mange gange søges der igen, når DDD ikke viser varen. Den 24-12-2026 svarede DDD 0 varer på en vare, der var der to minutter før
 MAKS_HITS = 15  # DDD viser højst 15 varer pr. søgning
 
 
@@ -65,6 +67,8 @@ class KatalogVare:
     dessin: str  # som på varelisten: dessin, og "/kampagne", hvis varen har en
     nr: int = 0  # DDD kan have flere varer med samme navn og nummer. Kun når de alle skal behandles ens, tages de
     ens: int = 1  # efter deres plads i søgningen: nr. 0, 1 ... af ens
+    web: str = field(default="", compare=False)  # varelistens webshop-tekst, når den ikke er ja eller nej. Er feltet tomt i DDD, er det
+    #  i stedet den sidste del af et navn med skråstreg: "REX DUG 160x160 M/4 kanter" bliver til "REX DUG 160x160 M" og "4 kanter"
 
     @property
     def navn(self) -> str:
@@ -184,6 +188,11 @@ def _kort(e: Exception) -> str:
 
 def _ord(t: str) -> str:
     return " ".join(t.split())
+
+
+def _navn(t: str) -> str:
+    """Et navn til sammenligning. Varelisten gemmes uden mellemrum omkring skråstreger, men de kan stå i DDD."""
+    return re.sub(r" ?/ ?", "/", _ord(t))
 
 
 # Læser opslagssiden i alle rammer: feltnavne med værdi, og datoerne under Første/Seneste i den rækkefølge, de står
@@ -346,11 +355,11 @@ class WebshopRobot(VareRobot):
     # ---------- vinduerne ----------
     def _aabn_vare(self, page, vare: KatalogVare, kolonne: int = 4) -> dict:
         """Finder netop denne vare og trykker på pilen i kolonnen. Stopper, hvis der er flere ens, end der skal være."""
-        ens, afkortet = [], False
-        for soeg in ({"varenr": vare.varenr}, {"varenr": vare.varenr, "dessin": vare.dessin.split("/")[0]}):
-            raekker, afkortet = self._katalogsoeg(page, vare.levnr, vare.vgr, **soeg, pil=kolonne)
-            ens = [r for r in raekker if (_ord(r["varenr"]), _ord(r["dessin"])) == (_ord(vare.varenr), _ord(vare.dessin))]
-            if not afkortet:
+        for forsoeg in range(SOEG_IGEN + 1):
+            if forsoeg:
+                page.wait_for_timeout(SOEG_PAUSE)
+            ens, afkortet = self._find_ens(page, vare, kolonne)
+            if ens or afkortet:
                 break
         if afkortet:
             raise VareFejl(f"{vare.navn}: DDD viser ikke alle varer i søgningen, så robotten kan ikke være sikker på varen.")
@@ -362,13 +371,26 @@ class WebshopRobot(VareRobot):
             .cells[k].querySelector('a, input, img')""", [ens[vare.nr]["raekke"], kolonne]).as_element().click()
         return ens[vare.nr]
 
+    def _find_ens(self, page, vare: KatalogVare, kolonne: int) -> tuple[list[dict], bool]:
+        """Rækkerne med netop dette varenr. og navn, og om DDD viste færre varer, end den fandt."""
+        ens, afkortet = [], False
+        for soeg in ({"varenr": vare.varenr}, {"varenr": vare.varenr, "dessin": vare.dessin.split("/")[0]}):
+            raekker, afkortet = self._katalogsoeg(page, vare.levnr, vare.vgr, **soeg, pil=kolonne)
+            samme_nr = [r for r in raekker if _ord(r["varenr"]) == _ord(vare.varenr)]
+            ens = [r for r in samme_nr if _navn(r["dessin"]) == _navn(vare.dessin)]
+            if not ens and vare.web:
+                ens = [r for r in samme_nr if _navn(r["dessin"]).lower() == _navn(f"{vare.dessin}/{vare.web}").lower()]
+            if not afkortet:
+                break
+        return ens, afkortet
+
     def _aabn_ret(self, page, vare: KatalogVare):
         """Åbner "Ret Katalogvare" på varen. Returnerer (rammen, om varen har varianter)."""
         fundet = self._aabn_vare(page, vare)
         r = self._vent(page, "Right", "input[name='KATPARAM1']")
         nr, dessin, kampagne = (r.input_value(f"input[name='{n}']") or "" for n in ("KATPARAM1", "KATPARAM2", "KATPARAM3"))
         paa_siden = (_ord(nr), "/".join(x for x in (_ord(dessin), _ord(kampagne)) if x))
-        if paa_siden != (_ord(vare.varenr), _ord(vare.dessin)):
+        if paa_siden != (_ord(fundet["varenr"]), _ord(fundet["dessin"])):
             raise RobotFejl(f"{vare.navn}: DDD åbnede en anden vare ({' '.join(paa_siden)}). Robotten stopper.")
         return r, fundet["har_varianter"]
 
@@ -406,7 +428,7 @@ class WebshopRobot(VareRobot):
 
     def _slaa_op(self, page, vare: KatalogVare) -> Bevaegelser:
         self._aabn_soegning(page, "Vare staminformationer", "Opslag")
-        self._aabn_vare(page, vare, kolonne=5)
+        fundet = self._aabn_vare(page, vare, kolonne=5)
         slut = time.time() + 25
         while time.time() < slut:
             page.wait_for_timeout(300)
@@ -431,7 +453,7 @@ class WebshopRobot(VareRobot):
             raise RobotFejl(f"{vare.navn}: DDD's opslag kom ikke frem. Har DDD ændret siden?")
         paa_siden = (_ord(felter.get("Lev. varenr.", "")),
                      "/".join(x for x in (_ord(felter.get("Dessin", "")), _ord(felter.get("Kampagne", ""))) if x))
-        if paa_siden != (_ord(vare.varenr), _ord(vare.dessin)):
+        if paa_siden != (_ord(fundet["varenr"]), _ord(fundet["dessin"])):
             raise RobotFejl(f"{vare.navn}: DDD åbnede en anden vare ({' '.join(paa_siden)}).")
         if [n for n, _ in datoer] != ["Første", "Seneste"] * 2:
             raise RobotFejl(f"{vare.navn}: datoerne står ikke som ventet i DDD's opslag.")
@@ -624,6 +646,7 @@ class WebshopRobot(VareRobot):
         svar = None
         try:
             r.evaluate("() => { window.__gammel = true }")
+            log.info("%s: trykker OK på varekortet", vare.navn)
             knapper[0].click()
             slut = time.time() + GEM_SEKUNDER
             while time.time() < slut and not beskeder and svar is None:
@@ -647,9 +670,14 @@ class WebshopRobot(VareRobot):
 
     def _kontrol(self, page, vare: KatalogVare, maal: Flueben, kort: list) -> None:
         """Læser varen igen, til fluebenene står som i maal, og kontrollerer, at resten af varekortet er, som det var."""
+        nu = None
         for pause in KONTROL_PAUSER:
             page.wait_for_timeout(pause * 1000)
-            nu = self._laes(page, vare)
+            try:
+                nu = self._laes(page, vare)
+            except VareFejl as e:
+                log.warning("Efter OK i DDD: %s", e)
+                continue
             r = self._vent(page, "Right", "input[name='KATPARAM1']")
             if (kort_nu := r.evaluate(KORT_JS)) != kort:
                 aendret = [f"{a[0]} fra '{a[1]}' til '{b[1]}'" for a, b in zip(kort, kort_nu) if a != b] or ["andre felter end før"]
@@ -657,18 +685,20 @@ class WebshopRobot(VareRobot):
             if nu == maal:
                 return
             log.warning("%s: efter OK i DDD: %s", vare.navn, forskel(maal, nu))
+        if nu is None:  # der er trykket OK, så det er ikke nok at springe varen over
+            raise RobotFejl(f"{vare.navn}: varen kunne ikke læses igen, efter at den blev gemt i DDD. Se efter, hvordan den står.")
         raise RobotFejl(f"{vare.navn}: DDD gemte ikke fluebenene som ventet ({forskel(maal, nu)}). Robotten er stoppet.")
 
     def _laes_ean(self, page, vare: KatalogVare) -> list[tuple[str, str, str]]:
         """(farve, størrelse, EAN) pr. variant i den rækkefølge, DDD viser dem på Katalogvarer -> Var. Ændrer intet."""
         self._aabn_katalog(page)
-        self._aabn_vare(page, vare, kolonne=5)
+        fundet = self._aabn_vare(page, vare, kolonne=5)
         f = self._find_ramme_med(page, "input[name^='EANNO_']")
         v = self._vent(page, "Left", "table").evaluate("""() => Object.fromEntries([...document.querySelectorAll('tr')]
             .filter(tr => tr.cells.length == 2).map(tr => [...tr.cells].map(c => c.textContent.trim())))""")
         paa_siden = (_ord(v.get("Lev. varenr.", "")),
                      "/".join(x for x in (_ord(v.get("Dessin", "")), _ord(v.get("Kampagne", ""))) if x))
-        if paa_siden != (_ord(vare.varenr), _ord(vare.dessin)):
+        if paa_siden != (_ord(fundet["varenr"]), _ord(fundet["dessin"])):
             raise RobotFejl(f"{vare.navn}: DDD åbnede varianterne på en anden vare ({' '.join(paa_siden)}).")
         ud = [(r["farve"], r["stoerrelse"], r["ean"]) for r in self._ean_raekker(f)]
         self._aabn_katalog(page)
@@ -751,21 +781,34 @@ class WebshopRobot(VareRobot):
                      lambda: True, 0)
 
     def saet_flueben(self, opgaver: list[tuple[KatalogVare, Flueben | None, Flueben]],
-                     foer: Callable[[KatalogVare], None], efter: Callable[[KatalogVare], None]) -> None:
+                     foer: Callable[[KatalogVare], None], efter: Callable[[KatalogVare], None],
+                     sprunget: Callable[[KatalogVare, str], None] | None = None) -> None:
         """For hver (vare, forventet nu, mål): læs, sammenlign med forventet, skriv, læs igen, sammenlign med mål.
         Stopper ved den første afvigelse. forventet=None: varen må stå, som den vil (bruges kun til at føre en
-        afbrudt vare tilbage). foer() kaldes, lige før varen ændres."""
+        afbrudt vare tilbage). foer() kaldes, lige før varen ændres. Med sprunget() fortsætter den, når DDD ikke viser varen,
+        men stopper efter fem i træk. Det kan kun ske, før der er trykket OK, for _kontrol() rejser aldrig VareFejl."""
         def arbejde(_robot, page):
             self._aabn_katalog(page)
+            i_traek = 0
             for vare, forventet, maal in opgaver:
-                nu = self._laes(page, vare)
-                if nu != maal:
-                    if forventet is not None and nu != forventet:
-                        raise RobotFejl(f"{vare.navn}: fluebenene i DDD er ændret, siden kopien blev gemt. "
-                                        f"Robotten stopper og har ikke rørt varen.")
-                    foer(vare)
-                    kort = self._skriv(page, vare, maal)
-                    self._kontrol(page, vare, maal, kort)
+                try:
+                    nu = self._laes(page, vare)
+                    if nu != maal:
+                        if forventet is not None and nu != forventet:
+                            raise RobotFejl(f"{vare.navn}: fluebenene i DDD er ændret, siden kopien blev gemt. "
+                                            f"Robotten stopper og har ikke rørt varen.")
+                        foer(vare)
+                        kort = self._skriv(page, vare, maal)
+                        self._kontrol(page, vare, maal, kort)
+                except VareFejl as e:
+                    i_traek += 1
+                    if sprunget is None or i_traek >= 5:
+                        raise
+                    log.warning("Sprunget over: %s", e)
+                    sprunget(vare, str(e))
+                    self._aabn_katalog(page)
+                    continue
+                i_traek = 0
                 efter(vare)
 
         self.session([arbejde], lambda: True, 0)
