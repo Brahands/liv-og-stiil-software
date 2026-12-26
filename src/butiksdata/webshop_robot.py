@@ -44,7 +44,7 @@ from typing import Callable
 from playwright.sync_api import Error as PlaywrightFejl
 from playwright.sync_api import TimeoutError as PlaywrightTid
 
-from .robot import RobotFejl
+from .robot import LoginKraevet, RobotFejl, SideFejl
 from .vare_robot import VareRobot
 
 log = logging.getLogger(__name__)
@@ -61,8 +61,15 @@ class VareFejl(RobotFejl):
     """Netop denne vare kan ikke findes sikkert i DDD. Det siger intet om de andre, så det tæller ikke med som fejl i træk."""
 
 
-class VindueFejl(RobotFejl):
-    """DDD åbnede ikke et vindue i tide. Det sker enkelte gange. Er det før OK på varekortet, er intet ændret."""
+class VindueFejl(SideFejl):
+    """DDD åbnede ikke et vindue i tide. Er det før OK på varekortet, er intet ændret."""
+
+
+class IkkeLaestFejl(RobotFejl):
+    """Der er trykket OK på varekortet, men varen kunne ikke læses igen bagefter, så det er uvist, om DDD gemte."""
+
+
+FORBIGAAENDE = (SideFejl, IkkeLaestFejl, PlaywrightFejl)  # DDD drillede. Med et nyt login kan robotten fortsætte, hvor den slap
 
 
 @dataclass(frozen=True)
@@ -243,6 +250,10 @@ FELTER_JS = """navne => Object.fromEntries(navne.map(n => {
 
 
 class WebshopRobot(VareRobot):
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self._uafsluttet: dict[KatalogVare, tuple[list, Flueben]] = {}  # der er trykket OK, men DDD er ikke læst igen: (varekortet før, mål)
+
     # ---------- søgning ----------
     def _aabn_soegning(self, page, menu: str, gruppe: str) -> None:
         """Vælger menupunktet og venter på den nye søgeside. Den gamle har de samme felter og må ikke bruges."""
@@ -267,6 +278,18 @@ class WebshopRobot(VareRobot):
 
     def _aabn_katalog(self, page) -> None:
         self._aabn_soegning(page, "Katalogvarer", "Vedligeholdelse")
+
+    def _genopret(self, page) -> None:
+        """Gør søgesiden klar efter en fejl. Er portalen gået i stå, eller har DDD logget robotten af, åbnes den forfra."""
+        self._luk(*[p for p in page.context.pages if p != page])
+        try:
+            if not self._er_logget_af(page):
+                self._aabn_katalog(page)
+                return
+        except (SideFejl, PlaywrightFejl) as e:
+            log.warning("DDD: %s Robotten åbner portalen igen", _kort(e))
+        self._aabn_portal(page)
+        self._aabn_katalog(page)
 
     def _udfyld_soegning(self, page, levnr: int, vgr: int, felter: dict[str, str]):
         """Udfylder søgefelterne ét ad gangen og returnerer rammen, når de står rigtigt. DDD's side ændrer selv på
@@ -312,7 +335,7 @@ class WebshopRobot(VareRobot):
                     .filter(h => e.getAttribute(h)).map(h => h + '=' + e.getAttribute(h).slice(0, 80))].join(' ')).join(' | ')"""))
         except PlaywrightFejl:
             pass
-        raise RobotFejl("Søgefelterne i DDD kunne ikke udfyldes: " + ", ".join(mangler))
+        raise SideFejl("Søgefelterne i DDD kunne ikke udfyldes: " + ", ".join(mangler))
 
     @staticmethod
     def _staar_rigtigt(navn: str, v: str, staar: dict, valg: dict) -> bool:
@@ -342,7 +365,7 @@ class WebshopRobot(VareRobot):
             except Exception:  # noqa: BLE001  rammen skiftes ud lige nu
                 continue
         else:
-            raise RobotFejl("DDD svarede ikke på søgningen.")
+            raise SideFejl("DDD svarede ikke på søgningen.")
         page.wait_for_timeout(200)
         raekker = r.evaluate("""pil => [...document.querySelectorAll('tr')]
             .filter(tr => tr.cells.length >= 6 && tr.cells[pil].querySelector('a, img, input'))
@@ -637,10 +660,10 @@ class WebshopRobot(VareRobot):
                 raise RobotFejl(f"{vare.navn}: DDD tog ikke imod webshop-valget. Intet er gemt på varen.")
         finally:
             self._luk(var, kat)
-        self._gem_varekort(page, r, vare, maal, aendret, antal)
+        self._gem_varekort(page, r, vare, maal, aendret, antal, kort)
         return kort
 
-    def _gem_varekort(self, page, r, vare: KatalogVare, maal: Flueben, varianter_aendret: bool, antal: Callable[[dict], int]) -> None:
+    def _gem_varekort(self, page, r, vare: KatalogVare, maal: Flueben, varianter_aendret: bool, antal: Callable[[dict], int], kort: list) -> None:
         """Trykker OK i "Ret Katalogvare", men kun når de skjulte felter siger netop det, der skal gemmes, og intet andet."""
         x = r.evaluate(KLAR_JS)
         if x is None:
@@ -670,6 +693,7 @@ class WebshopRobot(VareRobot):
         try:
             r.evaluate("() => { window.__gammel = true }")
             log.info("%s: trykker OK på varekortet", vare.navn)
+            self._uafsluttet[vare] = (kort, maal)
             knapper[0].click()
             slut = time.time() + GEM_SEKUNDER
             while time.time() < slut and not beskeder and svar is None:
@@ -684,34 +708,36 @@ class WebshopRobot(VareRobot):
         if beskeder:
             raise RobotFejl(f"{vare.navn}: DDD svarede: {beskeder[0]}")
         if svar is None:
-            raise RobotFejl(f"{vare.navn}: DDD svarede ikke, da varekortet blev gemt. Se efter i DDD, hvordan varen står.")
+            raise IkkeLaestFejl(f"{vare.navn}: DDD svarede ikke, da varekortet blev gemt. Se efter i DDD, hvordan varen står.")
         if not getattr(self, "_svar_gemt", False):
             self._svar_gemt = True
             log.info("%s: DDD's svar efter OK på varekortet: %s", vare.navn, svar[:300])
             self._gem_side(page, "webshop_svar")
-        self._aabn_katalog(page)
 
     def _kontrol(self, page, vare: KatalogVare, maal: Flueben, kort: list) -> None:
         """Læser varen igen, til fluebenene står som i maal, og kontrollerer, at resten af varekortet er, som det var."""
-        nu = None
+        nu, klar = None, self._aabn_katalog
         for pause in KONTROL_PAUSER:
             page.wait_for_timeout(pause * 1000)
             try:
-                nu = self._laes(page, vare)
-            except (VareFejl, VindueFejl) as e:
-                log.warning("Efter OK i DDD: %s", e)
-                self._luk(*[p for p in page.context.pages if p != page])
-                self._aabn_katalog(page)
+                if klar:
+                    klar(page)
+                staar = self._laes(page, vare)
+                kort_nu = self._vent(page, "Right", "input[name='KATPARAM1']").evaluate(KORT_JS)
+            except (VareFejl, SideFejl, PlaywrightFejl) as e:
+                log.warning("%s: efter OK i DDD: %s", vare.navn, _kort(e))
+                klar = self._genopret
                 continue
-            r = self._vent(page, "Right", "input[name='KATPARAM1']")
-            if (kort_nu := r.evaluate(KORT_JS)) != kort:
+            nu, klar = staar, None
+            if kort_nu != kort:
                 aendret = [f"{a[0]} fra '{a[1]}' til '{b[1]}'" for a, b in zip(kort, kort_nu) if a != b] or ["andre felter end før"]
                 raise RobotFejl(f"{vare.navn}: noget andet end webshop er ændret på varen i DDD ({', '.join(aendret)}). Robotten er stoppet.")
             if nu == maal:
+                self._uafsluttet.pop(vare, None)
                 return
             log.warning("%s: efter OK i DDD: %s", vare.navn, forskel(maal, nu))
         if nu is None:  # der er trykket OK, så det er ikke nok at springe varen over
-            raise RobotFejl(f"{vare.navn}: varen kunne ikke læses igen, efter at den blev gemt i DDD. Se efter, hvordan den står.")
+            raise IkkeLaestFejl(f"{vare.navn}: varen kunne ikke læses igen, efter at den blev gemt i DDD. Se efter, hvordan den står.")
         raise RobotFejl(f"{vare.navn}: DDD gemte ikke fluebenene som ventet ({forskel(maal, nu)}). Robotten er stoppet.")
 
     def _laes_ean(self, page, vare: KatalogVare) -> list[tuple[str, str, str]]:
@@ -810,14 +836,19 @@ class WebshopRobot(VareRobot):
                      sprunget: Callable[[KatalogVare, str], None] | None = None) -> None:
         """For hver (vare, forventet nu, mål): læs, sammenlign med forventet, skriv, læs igen, sammenlign med mål.
         Stopper ved den første afvigelse. forventet=None: varen må stå, som den vil (bruges kun til at føre en
-        afbrudt vare tilbage). foer() kaldes, lige før varen ændres. Med sprunget() fortsætter den, når DDD ikke viser varen eller et vindue,
-        men stopper efter fem i træk. Det kan kun ske, før der er trykket OK, for _kontrol() rejser aldrig de to fejl."""
+        afbrudt vare tilbage). foer() kaldes, lige før varen ændres. Med sprunget() fortsætter den, når DDD ikke viser varen, siden eller et vindue,
+        men stopper efter fem i træk. Er der trykket OK, springes varen aldrig over: så stopper den med IkkeLaestFejl. Kaldes den igen med de
+        samme opgaver, læses den vare først, og resten fortsætter, for en vare, der allerede står som i mål, røres ikke."""
         def arbejde(_robot, page):
             self._aabn_katalog(page)
             i_traek = 0
             for vare, forventet, maal in opgaver:
                 try:
                     nu = self._laes(page, vare)
+                    kort, maal_foer = self._uafsluttet.pop(vare, (None, None))
+                    if nu == maal == maal_foer:  # DDD gemte. Resten af varekortet mangler stadig at blive kontrolleret
+                        self._uafsluttet[vare] = (kort, maal)
+                        self._kontrol(page, vare, maal, kort)
                     if nu != maal:
                         if forventet is not None and nu != forventet:
                             raise RobotFejl(f"{vare.navn}: fluebenene i DDD er ændret, siden kopien blev gemt. "
@@ -825,15 +856,21 @@ class WebshopRobot(VareRobot):
                         foer(vare)
                         kort = self._skriv(page, vare, maal)
                         self._kontrol(page, vare, maal, kort)
-                except (VareFejl, VindueFejl) as e:
-                    self._luk(*[p for p in page.context.pages if p != page])
+                except (VareFejl, SideFejl, PlaywrightFejl) as e:
+                    if vare in self._uafsluttet:
+                        raise IkkeLaestFejl(f"{vare.navn}: varen kunne ikke læses igen, efter at den blev gemt i DDD. {_kort(e)}") from e
                     i_traek += 1
                     if sprunget is None or i_traek >= 5:
                         raise
-                    log.warning("Sprunget over: %s", e)
-                    sprunget(vare, str(e))
-                    self._aabn_katalog(page)
+                    log.warning("Sprunget over: %s: %s", vare.navn, _kort(e))
+                    sprunget(vare, _kort(e))
+                    self._genopret(page)
                     continue
+                except (IkkeLaestFejl, LoginKraevet):
+                    raise
+                except RobotFejl:
+                    self._uafsluttet.pop(vare, None)  # en afvigelse skal ses af et menneske
+                    raise
                 i_traek = 0
                 efter(vare)
 

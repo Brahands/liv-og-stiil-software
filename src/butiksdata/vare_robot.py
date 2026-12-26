@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Callable
 
-from .robot import PROFIL_LAAS, DddRobot, RobotFejl
+from .robot import PROFIL_LAAS, DddRobot, RobotFejl, SideFejl
 from .varemodtagelse import Vare, farve_noegle, find_hit, fordel_antal, kr_tekst, parse_liste
 
 log = logging.getLogger(__name__)
@@ -51,7 +51,7 @@ class VareRobot(DddRobot):
     def _vent(self, page, navn: str, selector: str, sekunder: float = 25):
         f = self._ramme(page, navn, selector, sekunder)
         if f is None:
-            raise RobotFejl(f"DDD-siden kom ikke frem (ventede på {selector}). Har DDD ændret siden?")
+            raise SideFejl(f"DDD-siden kom ikke frem (ventede på {selector}). Har DDD ændret siden?")
         return f
 
     @staticmethod

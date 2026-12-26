@@ -61,6 +61,10 @@ class RobotFejl(RuntimeError):
     pass
 
 
+class SideFejl(RobotFejl):
+    """En side, et vindue eller en menu i DDD kom ikke frem i tide. Det sker enkelte gange og går som regel over af sig selv."""
+
+
 class LoginKraevet(RobotFejl):
     pass
 
@@ -219,9 +223,9 @@ class DddRobot:
             links = None
             page.wait_for_timeout(1000)
         if menu is None:
-            raise RobotFejl("DDD's menu kom ikke frem.")
+            raise SideFejl("DDD's menu kom ikke frem.")
         if links is None:
-            raise RobotFejl(f"Menupunktet '{tekst}' kom ikke frem i DDD-menuen inden for 20 sekunder. "
+            raise SideFejl(f"Menupunktet '{tekst}' kom ikke frem i DDD-menuen inden for 20 sekunder. "
                             f"Robotten prøver igen ved næste kørsel.")
         def menufanen():  # "MENU"-fanen; kun hvis panelet er lukket (ellers lukker klikket det)
             if self._foerste_synlige(menu.get_by_text(gruppe, exact=True)):
