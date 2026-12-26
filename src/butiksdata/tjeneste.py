@@ -52,8 +52,18 @@ class DddHentning:
     def saet_robot(self, til: bool) -> None:
         self.bd.gem_indstilling("robot_til", "1" if til else "0")
 
+    def salgspause(self, nu: datetime | None = None) -> datetime | None:
+        """Tidspunktet, salgstallene hentes igen, når de er sat på pause, fx mens butikken holder lukket. Ellers None."""
+        til = self.bd.indstilling("salgspause_til")
+        til = datetime.fromisoformat(til) if til else None
+        return til if til and (nu or datetime.now(DK)) < til else None
+
+    def saet_salgspause(self, til: datetime | None) -> None:
+        self.bd.gem_indstilling("salgspause_til", til.isoformat() if til else "")
+
     def status(self) -> dict:
         return {
+            "salgspause": self.salgspause(),
             "robot_til": self.robot_til,
             "hent_kl": self.ind.ddd_hent_kl,
             "saclient": self.ind.saclient_mappe,
@@ -262,10 +272,13 @@ class DddHentning:
         if (n := self.bd.udloeb_gamle(timer=3)):
             self.bd.log("robot", "fejl", f"{n} artikelrapport(er) kom ikke frem inden for 3 timer. De bestilles igen.")
         i_dag = nu.date()
-        if self._morgen(nu):
+        pause = self.salgspause(nu)  # dagene hentes, når pausen er slut
+        if not pause and self._morgen(nu):
             return
         if self.bd.ventende("artikel"):
             self.afhent()
+            return
+        if pause:
             return
         sidst = self.bd.indstilling("sidste_historik")
         if sidst and nu - datetime.fromisoformat(sidst) < HISTORIK_INTERVAL:

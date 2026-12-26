@@ -6,6 +6,8 @@
   python -m scripts.oprydning bestil --fil liste.csv --antal 1885 --af Brian     netop de varer (kolonnen produkt_id)
   python -m scripts.oprydning status
   python -m scripts.oprydning stop
+  python -m scripts.oprydning salgspause --til "28-12-2026 10:00"    butikken holder lukket: salgstallene hentes ikke, og begge
+                                                                     DDD-maskiner rydder op hele døgnet. --til nu ophæver pausen
 
 Bestil kun leverandører, Brian selv har nævnt. --krav:
   stille   0 på lager og ingen handel i 13 måneder (hvis intet er skrevet)
@@ -15,6 +17,7 @@ Bestil kun leverandører, Brian selv har nævnt. --krav:
 import argparse
 import csv
 import sys
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -23,7 +26,9 @@ from src.butiksdata.oprydning_bestilling import Bestillinger  # noqa: E402
 from src.butiksdata.produkter import INTET, STILLE, UDSOLGT, Produkter  # noqa: E402
 from src.butiksdata.varemodtagelse import Varemodtagelser  # noqa: E402
 from src.butiksdata.webshop_oprydning import OprydningFejl  # noqa: E402
+from src.butiksdata.tjeneste import DddHentning  # noqa: E402
 from src.config import hent_indstillinger  # noqa: E402
+from src.db import DK  # noqa: E402
 
 
 def laes_fil(sti: str) -> list[int]:
@@ -35,14 +40,27 @@ def laes_fil(sti: str) -> list[int]:
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="Bestil en webshop-oprydning hos hele leverandører.")
-    p.add_argument("handling", choices=("find", "vis", "bestil", "status", "stop"))
+    p.add_argument("handling", choices=("find", "vis", "bestil", "status", "stop", "salgspause"))
     p.add_argument("leverandoer", nargs="*")
     p.add_argument("--krav", choices=(STILLE, UDSOLGT, INTET), default=STILLE)
     p.add_argument("--fil", default="")
     p.add_argument("--antal", type=int, default=-1)
     p.add_argument("--af", default="")
+    p.add_argument("--til", default="")
     a = p.parse_args(argv)
-    mappe = hent_indstillinger().data_dir
+    ind = hent_indstillinger()
+    mappe = ind.data_dir
+    if a.handling == "salgspause":
+        ddd = DddHentning(ind)
+        if a.til:
+            try:
+                ddd.saet_salgspause(None if a.til == "nu" else datetime.strptime(a.til, "%d-%m-%Y %H:%M").replace(tzinfo=DK))
+            except ValueError:
+                print('Skriv tidspunktet som "28-12-2026 10:00".')
+                return 1
+        til = ddd.salgspause()
+        print(f"Salgstallene er på pause til {til:%d-%m-%Y kl. %H:%M}." if til else "Salgstallene er ikke på pause.")
+        return 0
     b = Bestillinger(mappe, Produkter(mappe))
     if a.handling == "stop":
         print("Oprydningen er stoppet. Et job, der er i gang, stopper inden for et par minutter." if b.stop() else "Der er ingen oprydning i gang.")

@@ -4,6 +4,7 @@
 <p>Robotten bestiller hver morgen kl. {{ status.hent_kl }} gårsdagens finansrapport og månedens artikelrapport i DDD-portalen. DDD's program SaClient henter PDF'en, og appen gemmer tallene og lægger PDF'en i din bilagsmappe i OneDrive. Rapporter, du selv bestiller i DDD, bliver også gemt.</p>
 {% if status.login_mangler and status.login_igen %}<p class="besked">DDD tog ikke imod robottens login. Den prøver selv igen {{ status.login_igen|tid }}. Du skal ikke gøre noget.</p>
 {% elif status.login_mangler %}<p class="besked advarsel"><b>DDD beder om login.</b> Dobbeltklik <code>ddd_opsaet.bat</code> på MSI'en, log ind, og luk Chrome-vinduet.</p>{% endif %}
+{% if status.salgspause %}<p class="besked">Salgstallene er på pause og hentes igen {{ status.salgspause.isoformat()|tid }}. Dagene imens bliver hentet bagefter.</p>{% endif %}
 {% if status.sidste_fejl %}<p class="besked advarsel">Sidste fejl ({{ status.sidste_fejl.split('|')[0]|tid }}): {{ status.sidste_fejl.split('|', 1)[1] }}</p>{% endif %}
 <div class="tabelboks"><table>
 <tr><td>Robot</td><td>{% if status.robot_til %}<span class="maerke aktiv">Til</span>{% else %}<span class="maerke afventer">Fra</span>{% endif %}

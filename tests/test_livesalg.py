@@ -141,6 +141,23 @@ def test_maskinen_er_ledig_naar_butikken_er_lukket(live, monkeypatch):  # noqa: 
     assert not live.ledig(NU.replace(hour=23))
 
 
+def test_paa_pause_hentes_intet_og_maskinen_hjaelper_hele_dagen(live, monkeypatch, capsys):  # noqa: F811
+    from scripts import oprydning
+    monkeypatch.setattr(oprydning, "hent_indstillinger", lambda: live.ddd.ind)
+    monkeypatch.setattr(live.ddd, "hent", lambda **k: pytest.fail("dagsrapporten hentes under pausen"))
+    slut = datetime.now(DK).replace(hour=10, minute=0, second=0, microsecond=0) + timedelta(days=2)
+    assert oprydning.main(["salgspause", "--til", "i morgen"]) == 1 and live.ddd.salgspause() is None
+    assert oprydning.main(["salgspause", "--til", f"{slut:%d-%m-%Y %H:%M}"]) == 0 and "på pause til" in capsys.readouterr().out
+    assert live.ddd.status()["salgspause"] == slut
+    dag = slut - timedelta(days=1)
+    assert not live.tik(dag.replace(hour=12)) and live.ledig(dag.replace(hour=12)) and live.robot.sessioner == 0
+    live.ddd.tik(dag.replace(hour=12))
+    assert [live.ledig(slut - timedelta(minutes=m)) for m in (16, 15, 0)] == [True, False, False]
+    assert not live.tik(slut - timedelta(minutes=1)) and live.tik(slut)
+    assert live.ddd.salgspause(slut) is None
+    assert oprydning.main(["salgspause", "--til", "nu"]) == 0 and live.ddd.status()["salgspause"] is None
+
+
 def test_en_forsinket_udskrift_hentes_i_stedet_for_en_ny(live, mapper):  # noqa: F811
     robot = live.robot
     robot.lever = False
