@@ -86,3 +86,46 @@ def test_siden(tmp_path, monkeypatch, rapport):
         assert "10-2026" in r.text  # oktober mangler
         r = c.get("/rapporter/leverandoer.csv?fra=2026-11-01&til=2026-11-30&niveau=artikel")
         assert r.headers["content-type"].startswith("text/csv") and r.text.count("\n") > 1900
+
+
+def test_krydsrapport(bd):
+    lev = lr.lav(bd.db, date(2026, 11, 1), date(2026, 11, 30), "lev")
+    vgr = lr.lav(bd.db, date(2026, 11, 1), date(2026, 11, 30), "vgr")
+    for niveau, flade in (("levvgr", lev), ("vgrlev", vgr)):
+        r = lr.lav(bd.db, date(2026, 11, 1), date(2026, 11, 30), niveau)
+        assert r.i_alt.tal["netto"] == flade.i_alt.tal["netto"]
+        # Overlinjerne er de samme som i den flade rapport, og underlinjerne summer til dem
+        assert sorted(o.tal["netto"] for o, _ in r.grupper) == sorted(li.tal["netto"] for li in flade.linjer)
+        for o, under in r.grupper:
+            assert sum(li.tal["netto"] for li in under) == o.tal["netto"]
+        assert [o.tal["netto"] for o, _ in r.grupper] == sorted((o.tal["netto"] for o, _ in r.grupper), reverse=True)
+    en_vgr = vgr.linjer[0].vgr
+    r = lr.lav(bd.db, date(2026, 11, 1), date(2026, 11, 30), "vgrlev", vgr=en_vgr)
+    assert len(r.grupper) == 1 and r.i_alt.tal["netto"] == vgr.linjer[0].tal["netto"]
+    assert {li.vgr for li in r.linjer} == {en_vgr} and len({li.lev for li in r.linjer}) == len(r.linjer)
+
+
+def test_tre_rapportsider(tmp_path, monkeypatch, rapport):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TESTTILSTAND", "1")
+    monkeypatch.setenv("BASE_URL", "http://test")
+    from src.app import lav_app
+    app = lav_app(hent_indstillinger())
+    app.state.ddd.bd.gem_artikelrapport(rapport)
+    app.state.brugere.opret("brian", "Brian", "ejer", "hemmeligt-kodeord")
+    with TestClient(app) as c:
+        r = c.get("/rapporter")
+        c.post("/login", data={"csrf": re.search(r'name="csrf" value="([^"]+)"', r.text).group(1),
+                               "brugernavn": "brian", "kodeord": "hemmeligt-kodeord", "videre": "/rapporter"})
+        r = c.get("/rapporter")
+        assert 'href="/rapporter/varegruppe"' in r.text and 'href="/rapporter/lev-vgr"' in r.text
+        r = c.get("/rapporter/varegruppe?fra=2026-11-01&til=2026-11-30")
+        assert "<h1>Varegrupperapport</h1>" in r.text and "varegrupper." in r.text
+        assert 'value="lev"' not in r.text.split('name="niveau"')[1].split("</select>")[0]
+        r = c.get("/rapporter/lev-vgr?fra=2026-11-01&til=2026-11-30")
+        assert "Leverandør-varegrupperapport" in r.text and 'class="gruppe"' in r.text and "kombinationer" in r.text
+        r = c.get("/rapporter/lev-vgr?fra=2026-11-01&til=2026-11-30&niveau=vgrlev&vgr=212")
+        assert r.text.count('class="gruppe"') == 1
+        r = c.get("/rapporter/lev-vgr.csv?fra=2026-11-01&til=2026-11-30")
+        assert r.text.startswith("\ufeffLeverandør;Varegruppe;") and "I alt" in r.text
+        assert c.get("/rapporter/varegruppe.csv?fra=2026-11-01&til=2026-11-30").status_code == 200

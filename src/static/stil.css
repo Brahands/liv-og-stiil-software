@@ -419,3 +419,5 @@ dialog ul{max-height:12rem;overflow:auto;padding-left:1.2rem;margin:.6rem 0}
 .aften-tilmeld{display:flex;gap:.5rem;align-items:center;margin:0}
 .aften-tilmeld select{width:auto}
 #kundeaftener h3{margin:1.2rem 0 .2rem}
+table.rapport tr.gruppe td{font-weight:500;background:var(--offwhite);border-top:2px solid var(--kalkgraa)}
+table.rapport tr.undergruppe td:first-child{padding-left:1.6rem}

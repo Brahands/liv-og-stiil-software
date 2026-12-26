@@ -1,11 +1,11 @@
-{% extends "base.html" %}{% block titel %}Leverandørrapport · Rapporter{% endblock %}{% block kropklasse %}bred{% endblock %}
+{% extends "base.html" %}{% block titel %}{{ titel }} · Rapporter{% endblock %}{% block kropklasse %}bred{% endblock %}
 {% block indhold %}
-<div class="kort"><h1>Leverandørrapport</h1>
+<div class="kort"><h1>{{ titel }}</h1>
 <form method="get" class="rapportfilter">
 <div class="filtergitter">
 <label>Fra dato<input type="date" name="fra" value="{{ valg.fra.isoformat() }}"></label>
 <label>Til dato<input type="date" name="til" value="{{ valg.til.isoformat() }}"></label>
-<label>Niveau<select name="niveau">{% for k, n in niveauer.items() %}<option value="{{ k }}" {{ 'selected' if k == valg.niveau }}>{{ n }}</option>{% endfor %}</select></label>
+<label>{{ 'Visning' if niveauer|length == 2 and 'levvgr' in niveauer else 'Niveau' }}<select name="niveau">{% for k, n in niveauer.items() %}<option value="{{ k }}" {{ 'selected' if k == valg.niveau }}>{{ n }}</option>{% endfor %}</select></label>
 <label>Leverandør<select name="lev"><option value="">Alle leverandører</option>
 {% for nr, navn in leverandoerer %}<option value="{{ nr }}" {{ 'selected' if nr == valg.lev }}>{{ navn }}</option>{% endfor %}</select></label>
 <label>Varegruppe<select name="vgr"><option value="">Alle varegrupper</option>
@@ -15,7 +15,7 @@
 <label class="valg"><input type="checkbox" name="webshop" value="1" {{ 'checked' if valg.webshop }}> Kun varer i webshoppen</label>
 <input type="hidden" name="sorter" value="{{ valg.sorter }}"><input type="hidden" name="ret" value="{{ 'ned' if valg.faldende else 'op' }}">
 <div class="knaprække"><button>Vis rapport</button>
-<a class="knap lys" href="{{ url('/rapporter/leverandoer.csv') }}">Hent som CSV (Excel)</a></div>
+<a class="knap lys" href="{{ url(sti ~ '.csv') }}">Hent som CSV (Excel)</a></div>
 <p class="lille">Hurtigvalg:
 {% for navn, a, b in genveje %}<a href="{{ url(fra=a.isoformat(), til=b.isoformat()) }}">{{ navn }}</a>{{ ' · ' if not loop.last }}{% endfor %}</p>
 </form>
@@ -24,7 +24,7 @@
 <p>Periode: <b>{{ r.maaneder[0][5:] }}-{{ r.maaneder[0][:4] }}{% if r.maaneder|length > 1 %} til {{ r.maaneder[-1][5:] }}-{{ r.maaneder[-1][:4] }}{% endif %}</b>
 {% if r.sidste_dato %}(tal til og med {{ r.sidste_dato|dkdato }}){% endif %}.
 Nettooms. <b>{{ "{:,}".format(r.i_alt.tal.netto).replace(",", ".") }} kr</b>{% if r.i_alt.tal.netto_sa %} mod {{ "{:,}".format(r.i_alt.tal.netto_sa).replace(",", ".") }} kr sidste år (indeks {{ r.i_alt.tal.indx }}){% endif %}.
-{{ r.linjer|length }} {{ {'lev': 'leverandører', 'vgr': 'varegrupper', 'artikel': 'artikler'}[r.niveau] }}.</p>
+{% if r.grupper %}{{ r.grupper|length }} {{ 'leverandører' if r.niveau == 'levvgr' else 'varegrupper' }}, {{ r.linjer|length }} kombinationer.{% else %}{{ r.linjer|length }} {{ {'lev': 'leverandører', 'vgr': 'varegrupper', 'artikel': 'artikler'}[r.niveau] }}.{% endif %}</p>
 {% endif %}
 {% if r.manglende %}<p class="besked advarsel">Appen har endnu ikke tal for {{ r.manglende|map('dkmaaned')|join(', ') }}. Robotten henter én måned hver anden time.</p>{% endif %}
 
@@ -33,7 +33,7 @@ Nettooms. <b>{{ "{:,}".format(r.i_alt.tal.netto).replace(",", ".") }} kr</b>{% i
 {% if r.niveau == 'artikel' %}<th>Varenr</th>{% endif %}
 {% for k, (navn, er_tal) in kolonner.items() %}
 {% set valgt = k == valg.sorter %}
-<th class="{{ 'tal' if er_tal }}"><a href="{{ url(sorter=k, ret=('op' if valg.faldende else 'ned') if valgt else ('op' if k == 'navn' else 'ned')) }}">{{ niveauer[r.niveau] if k == 'navn' else navn }}{% if valgt %} {{ '▼' if valg.faldende else '▲' }}{% endif %}</a></th>
+<th class="{{ 'tal' if er_tal }}"><a href="{{ url(sorter=k, ret=('op' if valg.faldende else 'ned') if valgt else ('op' if k == 'navn' else 'ned')) }}">{{ ('Leverandør / varegruppe' if r.niveau == 'levvgr' else 'Varegruppe / leverandør') if r.grupper and k == 'navn' else (niveauer[r.niveau] if k == 'navn' else navn) }}{% if valgt %} {{ '▼' if valg.faldende else '▲' }}{% endif %}</a></th>
 {% endfor %}</tr>
 {% macro celler(li) %}
 <td class="tal">{{ "{:,}".format(li.tal.afsaetning).replace(",", ".") }}</td>
@@ -47,14 +47,21 @@ Nettooms. <b>{{ "{:,}".format(r.i_alt.tal.netto).replace(",", ".") }} kr</b>{% i
 <td class="tal">{{ "{:,}".format(li.tal.ulag_ant).replace(",", ".") }}</td>
 <td class="tal">{{ "{:,}".format(li.tal.ulag_bel).replace(",", ".") }}</td>
 {% endmacro %}
+{% if r.grupper %}
+{% for o, under in r.grupper %}
+<tr class="gruppe"><td><a href="{{ url(**{('lev' if r.niveau == 'levvgr' else 'vgr'): o.noegle[0]}) }}" title="Vis kun denne">{{ o.navn }}</a></td>{{ celler(o) }}</tr>
+{% for li in under %}<tr class="undergruppe"><td><a href="{{ url('/rapporter/leverandoer', niveau='artikel', lev=li.lev, vgr=li.vgr) }}" title="Se artiklerne">{{ li.navn }}</a></td>{{ celler(li) }}</tr>{% endfor %}
+{% endfor %}
+{% else %}
 {% for li in r.linjer %}<tr>
 {% if r.niveau == 'artikel' %}<td>{{ li.varenr }}</td><td>{{ li.navn[li.varenr|length:]|trim or li.navn }}{% if li.webshop %} <span class="lille" title="I webshoppen">· web</span>{% endif %}</td>
 {% elif r.niveau == 'lev' %}<td><a href="{{ url(niveau='artikel', lev=li.lev) }}" title="Se artiklerne">{{ li.navn }}</a></td>
 {% else %}<td><a href="{{ url(niveau='artikel', vgr=li.vgr) }}" title="Se artiklerne">{{ li.navn }}</a></td>{% endif %}
 {{ celler(li) }}</tr>{% endfor %}
+{% endif %}
 <tr class="sum">{% if r.niveau == 'artikel' %}<td></td>{% endif %}<td>I alt</td>{{ celler(r.i_alt) }}</tr>
 </table></div>
-<p class="lille">Kilde: DDD "Liv & Stiil leverandør-report" på katalogvareniveau, hentet af robotten pr. måned. Perioden går fra fra-datoens måned til til-datoens måned (hele måneder; den igangværende måned til og med i går). Nettooms. er inkl. moms; bruttoavance og lagerværdi er ekskl. moms, og avance % er af omsætningen ekskl. moms. Lageret er ved periodens slutning. Rapporten tæller kun stregkodemærkede varer, så den kan være lidt højere end dagsomsætningen. Klik på en overskrift for at sortere, og på en leverandør for at se dens varer.</p>
+<p class="lille">Kilde: DDD "Liv & Stiil leverandør-report" på katalogvareniveau, hentet af robotten pr. måned. Perioden går fra fra-datoens måned til til-datoens måned (hele måneder; den igangværende måned til og med i går). Nettooms. er inkl. moms; bruttoavance og lagerværdi er ekskl. moms, og avance % er af omsætningen ekskl. moms. Lageret er ved periodens slutning. Rapporten tæller kun stregkodemærkede varer, så den kan være lidt højere end dagsomsætningen. Klik på en overskrift for at sortere{% if r.grupper %}, på en {{ 'leverandør' if r.niveau == 'levvgr' else 'varegruppe' }} for kun at se den, og på en linje for at se varerne{% else %}, og på en {{ 'leverandør' if r.niveau == 'lev' else 'varegruppe' }} for at se dens varer{% endif %}.</p>
 {% else %}
 <p class="lille">Ingen tal for det valgte{% if hentet[0] %}. Appen har leverandørtal fra {{ hentet[0]|dkdato }} til {{ hentet[1]|dkdato }}{% else %}. Robotten har ikke hentet nogen leverandørrapporter endnu (se DDD Retail → DDD-rapporter){% endif %}.</p>
 {% endif %}
