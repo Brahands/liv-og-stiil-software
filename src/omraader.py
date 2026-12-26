@@ -13,45 +13,21 @@ OMRAADER = [
     },
     {
         "noegle": "butiksdata", "navn": "DDD Retail",
-        "tekst": "Kassesystemet: daglige salgstal, rapporter og varemodtagelse.",
-        "start": "/butiksdata", "roller": ("ejer",), "stier": ("/butiksdata",),
-        "menu": [("Daglige salgstal", "/butiksdata/salg"), ("DDD-rapporter", "/butiksdata/rapporter"),
-                 ("Varemodtagelse", "/butiksdata/varemodtagelse"),
+        "tekst": "Kassesystemet: alle rapporter, varemodtagelse, produkter og oprydning.",
+        "start": "/butiksdata", "roller": ("ejer",), "stier": ("/butiksdata", "/rapporter"),
+        "menu": [("Rapporter", "/rapporter"), ("Varemodtagelse", "/butiksdata/varemodtagelse"),
                  ("Produkter", "/butiksdata/produkter"), ("Oprydning i DDD", "/butiksdata/oprydning")],
         "under": ("/butiksdata/oprydning/webshop", "/butiksdata/oprydning/produkter"),  # sider med egne undersider, til Tilbage
         # Knapperne på områdets forside. href None = kommer senere.
         "undersider": [
-            {"navn": "Daglige salgstal", "tekst": "Omsætning og bruttoavance dag for dag fra kassen.",
-             "href": "/butiksdata/salg"},
-            {"navn": "DDD-rapporter", "tekst": "Robotten, der henter rapporter fra DDD, og upload af PDF'er.",
-             "href": "/butiksdata/rapporter"},
+            {"navn": "Rapporter", "tekst": "Alle rapporter samlet: omsætning, salgstal, leverandører, varegrupper og opfyldning.",
+             "href": "/rapporter"},
             {"navn": "Varemodtagelse", "tekst": "Opret og modtag varer i DDD.",
              "href": "/butiksdata/varemodtagelse"},
             {"navn": "Produkter", "tekst": "Alle varer fra DDD's vareliste med farver, størrelser, priser og lager.",
              "href": "/butiksdata/produkter"},
             {"navn": "Oprydning i DDD", "tekst": "Fjern varer fra webshoppen, eller slet ubrugte produkter helt i DDD.",
              "href": "/butiksdata/oprydning"},
-        ],
-    },
-    {
-        "noegle": "rapporter", "navn": "Rapporter",
-        "tekst": "Omsætning mod sidste år, leverandører, avance og lager.",
-        "start": "/rapporter", "roller": ("ejer",), "stier": ("/rapporter",),
-        "menu": [("Omsætning", "/rapporter/omsaetning"), ("Leverandørrapport", "/rapporter/leverandoer"), ("Varegrupperapport", "/rapporter/varegruppe"),
-                 ("Leverandør-varegrupper", "/rapporter/lev-vgr"), ("Opfyldningsliste", "/rapporter/opfyldning")],
-        "undersider": [
-            {"navn": "Leverandørrapport", "tekst": "Salg, bruttoavance og lager pr. leverandør, varegruppe eller vare.",
-             "href": "/rapporter/leverandoer"},
-            {"navn": "Varegrupperapport", "tekst": "De samme tal pr. varegruppe, med varerne i hver gruppe.",
-             "href": "/rapporter/varegruppe"},
-            {"navn": "Leverandør-varegrupperapport",
-             "tekst": "Leverandørerne i en varegruppe, eller varegrupperne hos en leverandør.",
-             "href": "/rapporter/lev-vgr"},
-            {"navn": "Opfyldningsliste", "tekst": "Gårsdagens solgte varer med farve, størrelse og lager. Sæt flueben, når de er fyldt op.",
-             "href": "/rapporter/opfyldning"},
-            {"navn": "Omsætning", "tekst": "Dag, måned, kvartal, halvår og regnskabsår til dato mod sidste år.",
-             "href": "/rapporter/omsaetning"},
-            {"navn": "Udskrifter", "tekst": "Dagsrapport, månedsrapport og år mod år til print.", "href": None},
         ],
     },
     {
@@ -105,6 +81,39 @@ OMRAADER = [
     },
 ]
 
+# Alle rapporter ligger ét sted: siden /rapporter under DDD Retail (Brian 2026-12-26).
+RAPPORTER = {
+    "noegle": "butiksdata", "navn": "Rapporter",
+    "undersider": [
+        {"navn": "Omsætning", "tekst": "Dag, måned, kvartal, halvår og regnskabsår til dato mod sidste år.",
+         "href": "/rapporter/omsaetning"},
+        {"navn": "Daglige salgstal", "tekst": "Omsætning og bruttoavance dag for dag fra kassen.",
+         "href": "/butiksdata/salg"},
+        {"navn": "Leverandørrapport", "tekst": "Salg, bruttoavance og lager pr. leverandør, varegruppe eller vare.",
+         "href": "/rapporter/leverandoer"},
+        {"navn": "Varegrupperapport", "tekst": "De samme tal pr. varegruppe, med varerne i hver gruppe.",
+         "href": "/rapporter/varegruppe"},
+        {"navn": "Leverandør-varegrupperapport",
+         "tekst": "Leverandørerne i en varegruppe, eller varegrupperne hos en leverandør.",
+         "href": "/rapporter/lev-vgr"},
+        {"navn": "Opfyldningsliste", "tekst": "Gårsdagens solgte varer med farve, størrelse og lager. Sæt flueben, når de er fyldt op.",
+         "href": "/rapporter/opfyldning"},
+        {"navn": "Hent rapporter fra DDD", "tekst": "Robotten, der henter rapporterne fra DDD, og upload af PDF'er.",
+         "href": "/butiksdata/rapporter"},
+        {"navn": "Udskrifter", "tekst": "Dagsrapport, månedsrapport og år mod år til print.", "href": None},
+    ],
+}
+# Sider uden for /rapporter, der alligevel hører under menupunktet Rapporter
+UNDER_RAPPORTER = ("/butiksdata/salg", "/butiksdata/rapporter", "/butiksdata/hent", "/butiksdata/arkiv",
+                   "/butiksdata/upload", "/butiksdata/scan")
+
+
+def _alias(sti: str) -> str:
+    for s in UNDER_RAPPORTER:
+        if sti == s or sti.startswith(s + "/"):
+            return "/rapporter/_" + sti
+    return sti
+
 
 def synlige(bruger, punkter: frozenset = frozenset(), admin: bool = False) -> list[dict]:
     """Områderne til velkomstsiden. Et område, brugeren ikke har et eneste punkt i, vises ikke.
@@ -141,6 +150,11 @@ def tilbage(sti: str) -> str | None:
     o = aktuelt(sti)
     if not o:
         return "/"
+    for s in UNDER_RAPPORTER:
+        if sti == s:
+            return "/rapporter"
+        if sti.startswith(s + "/"):
+            return s
     menu = [h for h in (*(h for _, h in o["menu"]), *o.get("under", ())) if sti != h and sti.startswith(h + "/")]
     if menu:
         return max(menu, key=len)
@@ -149,5 +163,6 @@ def tilbage(sti: str) -> str | None:
 
 def menupunkt_valgt(sti: str, href: str, menu: list) -> bool:
     """Det længste menupunkt, der matcher stien, er det valgte."""
+    sti = _alias(sti)
     match = [h for _, h in menu if sti == h or sti.startswith(h + "/")]
     return bool(match) and max(match, key=len) == href

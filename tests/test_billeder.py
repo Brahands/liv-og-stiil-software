@@ -70,7 +70,9 @@ def test_ejer_skifter_og_nulstiller_billeder(tmp_path, monkeypatch):
 def test_tilbage_gaar_et_skridt_op():
     assert tilbage("/") is None
     assert tilbage("/butiksdata") == "/"
-    assert tilbage("/butiksdata/salg") == "/butiksdata"
+    assert tilbage("/butiksdata/salg") == "/rapporter"  # alle rapporter ligger under Rapporter i DDD Retail
+    assert tilbage("/butiksdata/salg/2026-12") == "/butiksdata/salg"
+    assert tilbage("/rapporter") == "/butiksdata" and tilbage("/rapporter/omsaetning") == "/rapporter"
     assert tilbage("/loyalitet") == "/"
     assert tilbage("/loyalitet/gavekort") == "/loyalitet"
     assert tilbage("/loyalitet/kunde/12") == "/loyalitet"
