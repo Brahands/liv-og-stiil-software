@@ -10,7 +10,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-NIVEAUER = {"lev": "Leverandør", "vgr": "Varegruppe", "artikel": "Artikel"}
+NIVEAUER = {"lev": "Leverandør", "vgr": "Varegruppe", "artikel": "Artikel",
+            "levvgr": "Leverandør med varegrupper", "vgrlev": "Varegruppe med leverandører"}
+# Krydsrapporterne: linjerne er (leverandør, varegruppe) samlet under en overlinje.
+KRYDS = {"levvgr": "lev", "vgrlev": "vgr"}
 
 KOLONNER = {  # nøgle: (overskrift, er tal)
     "navn": ("Navn", False),
@@ -57,6 +60,7 @@ class Rapport:
     i_alt: Linje
     manglende: list[str]          # måneder i perioden, som appen ikke har tal for endnu
     sidste_dato: str | None       # sidste dag med i tallene
+    grupper: list = field(default_factory=list)  # krydsrapporter: [(overlinje, [linjer])]
 
 
 def maaneder_i(fra: date, til: date) -> list[str]:
@@ -105,12 +109,16 @@ def lav(db, fra: date, til: date, niveau: str = "lev", lev: int | None = None, v
             k, navn = (r["lev"],), n["lev"].get(r["lev"], f"Leverandør {r['lev']}")
         elif niveau == "vgr":
             k, navn = (r["vgr"],), n["vgr"].get(r["vgr"], f"Varegruppe {r['vgr']}")
+        elif niveau in KRYDS:
+            k = (r["lev"], r["vgr"])
+            navn = (n["vgr"].get(r["vgr"], f"Varegruppe {r['vgr']}") if niveau == "levvgr"
+                    else n["lev"].get(r["lev"], f"Leverandør {r['lev']}"))
         else:
             k, navn = (r["lev"], r["vgr"], r["beskrivelse"].lower()), r["beskrivelse"]
         li = grupper.get(k)
         if not li:
             li = grupper[k] = Linje(k, navn, lev=r["lev"] if niveau != "vgr" else None,
-                                    vgr=r["vgr"] if niveau == "artikel" else (r["vgr"] if niveau == "vgr" else None),
+                                    vgr=r["vgr"] if niveau != "lev" else None,
                                     varenr=r["varenr"] if niveau == "artikel" else "")
         li.webshop = li.webshop or bool(r["webshop"])
         t = li.tal
@@ -133,18 +141,40 @@ def lav(db, fra: date, til: date, niveau: str = "lev", lev: int | None = None, v
     for li in linjer + [i_alt]:
         li.beregn(i_alt.tal["netto"])
 
-    if sorter == "navn":
-        linjer.sort(key=lambda li: li.navn.lower(), reverse=faldende)
-    elif sorter in KOLONNER:
-        # Tomme værdier (fx indeks uden salg sidste år) altid nederst
-        med = [li for li in linjer if li.tal.get(sorter) is not None]
-        uden = [li for li in linjer if li.tal.get(sorter) is None]
-        med.sort(key=lambda li: li.tal[sorter], reverse=faldende)
-        linjer = med + sorted(uden, key=lambda li: li.navn.lower())
+    linjer = _sorter(linjer, sorter, faldende)
+
+    over = []
+    if niveau in KRYDS:
+        felt = KRYDS[niveau]
+        hoved: dict[int, Linje] = {}
+        for li in linjer:
+            nr = getattr(li, felt)
+            o = hoved.get(nr)
+            if not o:
+                o = hoved[nr] = Linje((nr,), n[felt].get(nr, f"{'Leverandør' if felt == 'lev' else 'Varegruppe'} {nr}"),
+                                      **{felt: nr})
+            for f in SUM_FELTER + LAGER_FELTER:
+                o.tal[f] += li.tal[f]
+        for o in hoved.values():
+            o.beregn(i_alt.tal["netto"])
+        over = [(o, [li for li in linjer if getattr(li, felt) == o.noegle[0]])
+                for o in _sorter(list(hoved.values()), sorter, faldende)]
 
     return Rapport(fra, til, maaneder, niveau, linjer, i_alt,
                    manglende=[m for m in oenskede if m not in kendte],
-                   sidste_dato=kendte.get(sidste) if sidste else None)
+                   sidste_dato=kendte.get(sidste) if sidste else None, grupper=over)
+
+
+def _sorter(linjer: list[Linje], sorter: str, faldende: bool) -> list[Linje]:
+    if sorter == "navn":
+        return sorted(linjer, key=lambda li: li.navn.lower(), reverse=faldende)
+    if sorter not in KOLONNER:
+        return linjer
+    # Tomme værdier (fx indeks uden salg sidste år) altid nederst
+    med = [li for li in linjer if li.tal.get(sorter) is not None]
+    uden = [li for li in linjer if li.tal.get(sorter) is None]
+    med.sort(key=lambda li: li.tal[sorter], reverse=faldende)
+    return med + sorted(uden, key=lambda li: li.navn.lower())
 
 
 def leverandoerer(db) -> list[tuple[int, str]]:
