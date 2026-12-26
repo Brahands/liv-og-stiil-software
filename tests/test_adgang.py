@@ -116,7 +116,9 @@ def test_butikspersonale(app):
     assert c.get("/butiksdata/varemodtagelse").status_code == 200
     r = c.get("/butiksdata")
     assert r.status_code == 200 and 'href="/butiksdata/varemodtagelse"' in r.text and "/butiksdata/salg" not in r.text
-    for sti in ("/butiksdata/salg", "/rapporter", "/rapporter/leverandoer", "/loyalitet/opsaetning",
+    r = c.get("/rapporter")  # kun opfyldningslisten
+    assert r.status_code == 200 and 'href="/rapporter/opfyldning"' in r.text and 'href="/rapporter/leverandoer"' not in r.text
+    for sti in ("/butiksdata/salg", "/rapporter/leverandoer", "/rapporter/varegruppe", "/rapporter/lev-vgr", "/loyalitet/opsaetning",
                 "/loyalitet/opsaetning/udbakke", "/loyalitet/wallet-beskeder", "/brugere", "/finans/el", "/webshop",
                 "/dashboard"):
         assert c.get(sti, follow_redirects=False).status_code == 403, sti
@@ -138,7 +140,7 @@ def test_ekstra_punkt_til_en_bruger(app):
     assert c.get("/loyalitet/wallet-beskeder").status_code == 200
     # et punkt taget fra
     b.saet_adgang(hid, str(butik), ["butiksdata.varemodtagelse"])
-    assert json.loads(b.hent(hid)["fjernet"]) == ["loyalitet.kunder", "loyalitet.gavekort",
+    assert json.loads(b.hent(hid)["fjernet"]) == ["rapporter.opfyldning", "loyalitet.kunder", "loyalitet.gavekort",
                                                    "loyalitet.kundeaftener", "loyalitet.qr"]
     assert c.get("/loyalitet").status_code == 403
     # punkter, der kun er for administratorer, kan ikke gives

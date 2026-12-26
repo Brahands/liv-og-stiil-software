@@ -1,0 +1,60 @@
+{% extends "base.html" %}{% block titel %}Opfyldningsliste · Liv & Stiil{% endblock %}
+{% block indhold %}
+{% set linjer = [] %}{% for v in varer %}{% for x in v.varianter %}{% set _ = linjer.append(x) %}{% endfor %}{% endfor %}
+{% set fyldt = linjer|selectattr('fyldt')|list|length %}
+<div class="kort">
+<div class="dash-top">
+<div><h1>Opfyldningsliste</h1><p class="lille">Solgt {{ dag_tekst }}{% if valgt == i_gaar %} (i går){% endif %}</p></div>
+<form method="get" class="linje"><select name="dato" onchange="this.form.submit()" aria-label="Vælg dag">
+{% for d in dage %}<option value="{{ d.dato.isoformat() }}" {{ 'selected' if d.dato == valgt }}>{{ dansk_dag(d.dato)|capitalize }} · {% if d.fyldt >= d.linjer %}færdig{% else %}{{ d.fyldt }} af {{ d.linjer }} fyldt op{% endif %}</option>{% endfor %}
+</select><noscript><button>Vis</button></noscript></form>
+</div>
+{% if linjer %}
+<p class="opf-status" id="opf-status" data-i-alt="{{ linjer|length }}"><b id="opf-fyldt">{{ fyldt }}</b> af {{ linjer|length }} fyldt op</p>
+<div class="opf-bar"><span id="opf-bar" style="width:{{ (fyldt / linjer|length * 100)|round(1) }}%"></span></div>
+<ul class="opf-varer">
+{% for v in varer %}
+<li class="opf-vare{{ ' faerdig' if v.faerdig }}">
+{% if v.billede %}<img src="{{ v.billede }}" alt="" loading="lazy" class="varebillede">{% else %}<span class="varebillede varebillede-tom"></span>{% endif %}
+<div class="opf-indhold">
+<div class="opf-navn"><b>{{ v.navn }}</b><span class="lille">{{ [v.leverandoer, v.varenr]|select|join(" · ") }}</span></div>
+<ul class="opf-varianter">
+{% for x in v.varianter %}
+<li>
+<form method="post" action="/rapporter/opfyldning/flueben" class="opf-flueben">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="dato" value="{{ valgt.isoformat() }}">
+<input type="hidden" name="noegle" value="{{ x.noegle }}"><input type="hidden" name="til" value="{{ '0' if x.fyldt else '1' }}">
+<label class="opf-tjek"><input type="checkbox" {{ 'checked' if x.fyldt }} onchange="opfyld(this)" aria-label="Fyldt op">
+<span class="opf-variant">{{ x.variant or 'Ikke fundet i varelisten endnu' }}</span></label>
+<span class="tal opf-solgt">{{ x.antal }} solgt</span>
+<span class="tal opf-lager{{ ' udsolgt' if x.lager is not none and x.lager <= 0 }}">{% if x.lager is none %}lager ukendt{% elif x.lager <= 0 %}udsolgt{% else %}{{ x.lager }} på lager{% endif %}</span>
+<noscript><button class="lille-knap">{{ 'Fortryd' if x.fyldt else 'Fyldt op' }}</button></noscript>
+</form>
+</li>
+{% endfor %}
+</ul>
+</div>
+</li>
+{% endfor %}
+</ul>
+<p class="lille">Listen er dagens salg fra kassen, samlet pr. vare med farve og størrelse. Lageret er fra nattens vareliste fra DDD. Fluebenene bliver gemt med det samme, så du kan fortsætte senere eller tage en ældre dag i listen øverst.</p>
+{% else %}<p class="lille">Der er ingen solgte varer for {{ dag_tekst }}. Salget kommer fra kassen hen over dagen.</p>{% endif %}
+</div>
+<script>
+async function opfyld(boks) {
+  const form = boks.closest("form"), til = boks.checked;
+  form.til.value = til ? "1" : "0";
+  try {
+    const r = await fetch(form.action, {method: "POST", body: new FormData(form), headers: {"X-Requested-With": "fetch"}, credentials: "same-origin"});
+    if (!r.ok) throw new Error(r.status);
+  } catch (e) { boks.checked = !til; alert("Fluebenet blev ikke gemt. Prøv igen."); return; }
+  form.til.value = til ? "0" : "1";
+  const alle = document.querySelectorAll(".opf-varianter input[type=checkbox]");
+  const n = [...alle].filter(b => b.checked).length;
+  document.getElementById("opf-fyldt").textContent = n;
+  document.getElementById("opf-bar").style.width = (n / alle.length * 100) + "%";
+  const vare = boks.closest(".opf-vare");
+  vare.classList.toggle("faerdig", [...vare.querySelectorAll("input[type=checkbox]")].every(b => b.checked));
+}
+</script>
+{% endblock %}

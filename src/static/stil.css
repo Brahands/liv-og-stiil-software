@@ -421,3 +421,22 @@ dialog ul{max-height:12rem;overflow:auto;padding-left:1.2rem;margin:.6rem 0}
 #kundeaftener h3{margin:1.2rem 0 .2rem}
 table.rapport tr.gruppe td{font-weight:500;background:var(--offwhite);border-top:2px solid var(--kalkgraa)}
 table.rapport tr.undergruppe td:first-child{padding-left:1.6rem}
+/* Opfyldningsliste */
+.opf-status{margin:.4rem 0}
+.opf-bar{height:6px;background:var(--sandbeige);border-radius:3px;overflow:hidden;margin-bottom:1rem}
+.opf-bar span{display:block;height:100%;background:var(--sort);transition:width .2s}
+.opf-varer,.opf-varianter{list-style:none;margin:0;padding:0}
+.opf-vare{display:flex;gap:1rem;padding:.8rem 0;border-bottom:1px solid var(--linje)}
+.opf-vare .varebillede{width:64px;height:80px;flex:none;object-fit:cover;border-radius:8px;background:var(--offwhite)}
+.opf-indhold{flex:1;min-width:0}
+.opf-navn{display:flex;flex-direction:column;margin-bottom:.3rem}
+.opf-flueben{display:grid;grid-template-columns:1fr auto auto;gap:.8rem;align-items:center;padding:.35rem 0}
+.opf-tjek{display:flex;align-items:center;gap:.7rem;cursor:pointer}
+.opf-tjek input{width:1.5rem;height:1.5rem;flex:none;accent-color:var(--sort);margin:0}
+.opf-tjek input:checked+.opf-variant{text-decoration:line-through;color:var(--daempet)}
+.opf-solgt,.opf-lager{font-size:.88rem}
+.opf-lager{color:var(--daempet);min-width:6.5rem}
+.opf-lager.udsolgt{color:#b3261e}
+.opf-vare.faerdig{opacity:.55}
+@media (max-width:600px){.opf-flueben{grid-template-columns:1fr auto}.opf-lager{grid-column:1/-1;padding-left:2.2rem;text-align:left}}
+.dash-top form.linje select{max-width:100%}

@@ -28,7 +28,7 @@ from .butiksdata.webshop_oprydning import WebshopOprydning
 from .butiksdata.robot import live_robot, url_kilde
 from .butiksdata.webshop_robot import WebshopRobot
 from .integrationer.sumoshop import SumoShop
-from .rapporter import dashboard_web
+from .rapporter import dashboard_web, opfyldning_web
 from .rapporter import web as rapporter_web
 from .rapporter.live import LiveSalg
 from .finans import web as finans_web
@@ -226,6 +226,7 @@ def lav_app(ind: Indstillinger | None = None) -> FastAPI:
     app.include_router(butiksdata_web.router)
     app.include_router(rapporter_web.router)
     app.include_router(dashboard_web.router)
+    app.include_router(opfyldning_web.router)
     return app
 
 
