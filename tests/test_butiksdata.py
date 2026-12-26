@@ -296,7 +296,8 @@ def test_siden(ind, mapper):
         r = c.get("/butiksdata")
         r = c.post("/login", data={"csrf": csrf(r.text), "brugernavn": "brian", "kodeord": "hemmeligt-kodeord",
                                    "videre": "/butiksdata"})
-        assert "DDD Retail" in r.text and 'href="/butiksdata/salg"' in r.text and "Varemodtagelse" in r.text
+        assert "DDD Retail" in r.text and 'href="/rapporter"' in r.text and "Varemodtagelse" in r.text
+        assert 'href="/butiksdata/salg"' in c.get("/rapporter").text
         r = c.get("/butiksdata/rapporter")
         assert "DDD-rapporter" in r.text
         r = c.post("/butiksdata/upload", data={"csrf": csrf(r.text)},

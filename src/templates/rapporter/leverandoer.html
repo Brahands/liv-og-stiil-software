@@ -63,7 +63,7 @@ Nettooms. <b>{{ "{:,}".format(r.i_alt.tal.netto).replace(",", ".") }} kr</b>{% i
 </table></div>
 <p class="lille">Kilde: DDD "Liv & Stiil leverandør-report" på katalogvareniveau, hentet af robotten pr. måned. Perioden går fra fra-datoens måned til til-datoens måned (hele måneder; den igangværende måned til og med i går). Nettooms. er inkl. moms; bruttoavance og lagerværdi er ekskl. moms, og avance % er af omsætningen ekskl. moms. Lageret er ved periodens slutning. Rapporten tæller kun stregkodemærkede varer, så den kan være lidt højere end dagsomsætningen. Klik på en overskrift for at sortere{% if r.grupper %}, på en {{ 'leverandør' if r.niveau == 'levvgr' else 'varegruppe' }} for kun at se den, og på en linje for at se varerne{% else %}, og på en {{ 'leverandør' if r.niveau == 'lev' else 'varegruppe' }} for at se dens varer{% endif %}.</p>
 {% else %}
-<p class="lille">Ingen tal for det valgte{% if hentet[0] %}. Appen har leverandørtal fra {{ hentet[0]|dkdato }} til {{ hentet[1]|dkdato }}{% else %}. Robotten har ikke hentet nogen leverandørrapporter endnu (se DDD Retail → DDD-rapporter){% endif %}.</p>
+<p class="lille">Ingen tal for det valgte{% if hentet[0] %}. Appen har leverandørtal fra {{ hentet[0]|dkdato }} til {{ hentet[1]|dkdato }}{% else %}. Robotten har ikke hentet nogen leverandørrapporter endnu (se DDD Retail → Rapporter → Hent rapporter fra DDD){% endif %}.</p>
 {% endif %}
 </div>
 {% endblock %}

@@ -75,8 +75,8 @@ def _rapport(request: Request, q: dict, navn: str = "leverandoer"):
 
 @router.get("")
 def forside(request: Request):
-    from ..omraader import OMRAADER
-    return vis(request, "omraade_forside.html", omraade=next(o for o in OMRAADER if o["noegle"] == "rapporter"))
+    from ..omraader import RAPPORTER
+    return vis(request, "omraade_forside.html", omraade=RAPPORTER)
 
 
 def _side(request: Request, navn: str):

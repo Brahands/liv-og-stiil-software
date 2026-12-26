@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block titel %}DDD-rapporter · DDD Retail{% endblock %}
 {% block indhold %}
-<div class="kort"><h1>DDD-rapporter</h1>
+<div class="kort"><h1>Hent rapporter fra DDD</h1>
 <p>Robotten bestiller hver morgen kl. {{ status.hent_kl }} gårsdagens finansrapport og månedens artikelrapport i DDD-portalen. DDD's program SaClient henter PDF'en, og appen gemmer tallene og lægger PDF'en i din bilagsmappe i OneDrive. Rapporter, du selv bestiller i DDD, bliver også gemt.</p>
 {% if status.login_mangler and status.login_igen %}<p class="besked">DDD tog ikke imod robottens login. Den prøver selv igen {{ status.login_igen|tid }}. Du skal ikke gøre noget.</p>
 {% elif status.login_mangler %}<p class="besked advarsel"><b>DDD beder om login.</b> Dobbeltklik <code>ddd_opsaet.bat</code> på MSI'en, log ind, og luk Chrome-vinduet.</p>{% endif %}

@@ -27,18 +27,18 @@ class Punkt:
 PUNKTER = [
     Punkt("dashboard.alt", "dashboard", "Dashboard", tekst="Dagens omsætning og avance."),
     Punkt("butiksdata.salg", "butiksdata", "Daglige salgstal", tekst="Omsætning og bruttoavance dag for dag."),
-    Punkt("butiksdata.rapporter", "butiksdata", "DDD-rapporter", tekst="Se og uploade rapporter fra DDD."),
+    Punkt("butiksdata.rapporter", "butiksdata", "Hent rapporter fra DDD", tekst="Robotten og upload af PDF'er fra DDD."),
     Punkt("butiksdata.varemodtagelse", "butiksdata", "Varemodtagelse", tekst="Opret og modtag varer, fakturaindbakke."),
     Punkt("butiksdata.produkter", "butiksdata", "Produkter og produktbilleder"),
     Punkt("butiksdata.oprydning", "butiksdata", "Oprydning i DDD", kun_admin=True),
     Punkt("butiksdata.opsaetning", "butiksdata", "Robot og indbakke-opsætning", kun_admin=True),
-    Punkt("rapporter.leverandoer", "rapporter", "Leverandørrapport"),
-    Punkt("rapporter.varegruppe", "rapporter", "Varegrupperapport"),
-    Punkt("rapporter.lev_vgr", "rapporter", "Leverandør-varegrupperapport"),
-    Punkt("rapporter.opfyldning", "rapporter", "Opfyldningsliste",
+    Punkt("rapporter.leverandoer", "butiksdata", "Leverandørrapport"),
+    Punkt("rapporter.varegruppe", "butiksdata", "Varegrupperapport"),
+    Punkt("rapporter.lev_vgr", "butiksdata", "Leverandør-varegrupperapport"),
+    Punkt("rapporter.opfyldning", "butiksdata", "Opfyldningsliste",
           tekst="Gårsdagens solgte varer med lager og flueben, når de er fyldt op."),
-    Punkt("rapporter.omsaetning", "rapporter", "Omsætning", tekst="Dag, måned, kvartal og regnskabsår til dato mod sidste år."),
-    Punkt("rapporter.udskrifter", "rapporter", "Udskrifter", tekst="Kommer senere."),
+    Punkt("rapporter.omsaetning", "butiksdata", "Omsætning", tekst="Dag, måned, kvartal og regnskabsår til dato mod sidste år."),
+    Punkt("rapporter.udskrifter", "butiksdata", "Udskrifter", tekst="Kommer senere."),
     Punkt("loyalitet.kunder", "loyalitet", "Kunder og stempler", tekst="Find og opret kunder, giv klip."),
     Punkt("loyalitet.gavekort", "loyalitet", "Gavekort", tekst="Se og indløs gavekort."),
     Punkt("loyalitet.gavekort_annuller", "loyalitet", "Annullér gavekort"),
@@ -66,7 +66,7 @@ EFTER_NOEGLE = {p.noegle: p for p in PUNKTER}
 KAN_TILDELES = [p for p in PUNKTER if not p.kun_admin]
 
 # Områdernes forsider: åbne for alle med mindst ét punkt i området
-FORSIDER = {"/butiksdata": "butiksdata", "/rapporter": "rapporter", "/webshop": "webshop",
+FORSIDER = {"/butiksdata": "butiksdata", "/rapporter": "butiksdata", "/webshop": "webshop",
             "/finans": "finans", "/sociale-medier": "sociale-medier", "/liv-og-stiil": "liv-og-stiil"}
 
 # (mønster, punkt). Prøves oppefra; det mest specifikke skal stå først.
