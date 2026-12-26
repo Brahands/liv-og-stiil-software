@@ -4,7 +4,7 @@ Bestillingen lægges i databasen med scripts/oprydning.py, og appen udfører den
 Hvert skridt er et almindeligt job med kopi, kontrol i DDD og Læg tilbage:
   1. proeve:  fluebenene fjernes på én vare.
   2. tilbage: de sættes på igen og kontrolleres. Så er det vist, at en vare kan komme tilbage.
-  3. alt:     resten af leverandørernes varer, de udsolgte først.
+  3. alt:     resten af leverandørernes varer, dem kunderne kan se først.
 En bestilling er hele leverandører eller en fast liste af varer, som Brian har set igennem. Er der flere, tages de én ad gangen.
 Går noget anderledes end ventet, stopper bestillingen og dem, der venter bag den. Kun hvis appen blev genstartet under skridt 3, fortsætter den selv.
 """

@@ -472,11 +472,12 @@ class Produkter:
 
     def til_oprydning(self, levnre=None, krav: str = STILLE) -> list[dict]:
         """Varer, hvis webshop-flueben kan fjernes: {id, levnr, kendt}. kendt=False: fluebenene er ikke læst i DDD endnu.
-        Kun udsolgte varer, og ikke dem, vi ved er købt eller solgt inden for 13 måneder, medmindre krav siger noget andet. Udsolgte før dem på lager, og ellers dem med kendt flueben først, så dem med ja på varelisten, for de har næsten altid flueben. Dobbelte varer er kun med ved INTET, for så skal de alle væk."""
+        Kun udsolgte varer, og ikke dem, vi ved er købt eller solgt inden for 13 måneder, medmindre krav siger noget andet. Dem, kunderne kan se i webshoppen, først, så dem på lager, og ellers dem med kendt flueben først, så dem med ja på varelisten, for de har næsten altid flueben. Dobbelte varer er kun med ved INTET, for så skal de alle væk."""
         hvor, arg = "", []
         if levnre is not None:
             hvor, arg = " AND p.levnr IN (SELECT value FROM json_each(?))", [json.dumps(list(levnre))]
         lager = "(EXISTS (SELECT 1 FROM variant v WHERE v.produkt_id=p.id AND v.antal>0) OR COALESCE(p.opslag_lager,0)<>0)"
+        aktiv = "EXISTS (SELECT 1 FROM variant v JOIN sumo_variant s ON s.edbnr=v.edbnr JOIN sumo_vare w ON w.id=s.sumo_id WHERE v.produkt_id=p.id AND w.aktiv=1)"
         ens = "(SELECT COUNT(*) FROM produkt d WHERE d.levnr=p.levnr AND d.vgr=p.vgr AND d.varenr=p.varenr AND d.dessin=p.dessin)"
         if krav != INTET:
             hvor += f" AND NOT {lager} AND {ens}=1"
@@ -486,7 +487,7 @@ class Produkter:
         with self.db.forbindelse() as c:
             return [{**dict(r), "kendt": bool(r["kendt"])} for r in c.execute(
                 "SELECT p.id, p.levnr, p.web IN ('ja','delvis') AS kendt FROM produkt p WHERE p.web<>'nej'" + hvor +
-                f" ORDER BY {lager}, {ens}>1, kendt DESC, p.webshop='ja' DESC, p.levnr, p.varenr, p.id", arg)]
+                f" ORDER BY {aktiv} DESC, {lager} DESC, {ens}>1, kendt DESC, p.webshop='ja' DESC, p.levnr, p.varenr, p.id", arg)]
 
     def plads(self, pid: int) -> tuple[int, int]:
         """(nr, ens): varens plads blandt dem med samme leverandør, varegruppe, varenr og navn, og hvor mange der er."""

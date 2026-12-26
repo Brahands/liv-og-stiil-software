@@ -484,6 +484,7 @@ class FalskDdd:
     def __init__(self):
         self.gem, self.slettet = True, False
         self.maade = "straks"  # sent: gemmes efter 2 sek. spoerg: DDD spørger først. pris: DDD ændrer også prisen
+        self.dovne = 0  # så mange gange åbner vinduet Webshop tomt
         self.tom = lambda: False  # DDD svarer nogle gange 0 varer på en vare, der er der
         self.kort = {}  # det, DDD fik med, da varekortet sidst blev gemt
         self.varer = [{"vgr": 219, "varenr": str(1000 + n), "dessin": f"sko {n}", "kat": True, "ff": False, "tekst": "",
@@ -593,6 +594,9 @@ class FalskDdd:
                         if (f.WEBVARS.value != '' || f.WEBVARSCHANGED.value == 'OK') f.WEBVAR.value = 'TRUE' }</script>"""
                     f"<a href=# name=SAVE onclick=\"aabn('/kat?i={i}', fin)\">Webshop</a> <a href=# onclick=\"location='/slet?i={i}'\">Slet</a> "
                     "<a href=# id=submitbutton name=SUBMIT_KNAP_RET_KATALOG onclick='gem()'>OK</a>")
+        if sti == "/kat" and self.dovne:
+            self.dovne -= 1
+            return "DDD arbejder"
         if sti == "/kat":
             return (popup + f"<form><textarea name=FRITEKST>{html.escape(v['tekst'])}</textarea>" + skjult(WEBVARS="", WEBVARSCHANGEDKAT="") + "<table>"
                     f"<tr><td>Overfør til Webshop</td><td><input type=checkbox name=OUTTOWEB {c(v['kat'])}></td></tr>"
@@ -757,6 +761,30 @@ def test_robot_soeger_igen_naar_ddd_ikke_viser_varen(ddd, monkeypatch):
     with pytest.raises(RobotFejl, match="kunne ikke læses igen, efter at den blev gemt"):
         koer(varer[1], lambda v, t: sprunget.append(t))
     assert len(sprunget) == 1
+
+
+def test_robot_proever_igen_naar_et_vindue_ikke_kommer(ddd, monkeypatch):
+    for navn, v in (("VINDUE_SEKUNDER", 1), ("KONTROL_PAUSER", (0, 0))):
+        monkeypatch.setattr(f"src.butiksdata.webshop_robot.{navn}", v)
+    sider, robot = ddd
+    varer, kopi, sprunget = [KatalogVare(4, 219, str(n), f"sko {n - 1000}") for n in (1002, 1004, 1006)], {}, []
+    robot.laes_flueben(varer, kopi.__setitem__)
+    original = json.loads(json.dumps(sider.varer))
+
+    def koer(*v):
+        robot.saet_flueben([(x, kopi[x], kopi[x].uden_webshop()) for x in v], lambda x: None, lambda x: None, lambda x, t: sprunget.append((x, t)))
+    sider.dovne = 1  # et enkelt langsomt svar mærkes ikke
+    koer(varer[0])
+    assert not sider.varer[2]["kat"] and not sprunget
+    sider.dovne = 2  # kommer vinduet slet ikke, springes varen over, og den næste tages
+    koer(*varer[1:])
+    assert [x for x, _ in sprunget] == [varer[1]] and "kom ikke frem" in sprunget[0][1]
+    assert sider.varer[4] == original[4] and not sider.varer[6]["kat"]
+    # Efter OK læses der igen, også når vinduet driller to gange
+    rigtig = robot._gem_varekort
+    monkeypatch.setattr(robot, "_gem_varekort", lambda *a: (rigtig(*a), setattr(sider, "dovne", 2)))
+    koer(varer[1])
+    assert not sider.varer[4]["kat"] and len(sprunget) == 1
 
 
 def test_robot_kender_navne_med_skraastreg(ddd):
