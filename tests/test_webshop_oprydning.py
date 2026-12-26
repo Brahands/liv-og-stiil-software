@@ -16,10 +16,10 @@ import pytest
 
 
 from src.butiksdata.produkter import Produkter, bevaegelser, nylig_handel
-from src.butiksdata.robot import RobotFejl
+from src.butiksdata.robot import RobotFejl, SideFejl
 from src.butiksdata.vareliste import ListeVare, ListeVariant, Vareliste
 from src.butiksdata.webshop_oprydning import ALLE, OprydningFejl, WebshopOprydning
-from src.butiksdata.webshop_robot import Bevaegelser, Flueben, KatalogVare, WebshopRobot
+from src.butiksdata.webshop_robot import Bevaegelser, Flueben, IkkeLaestFejl, KatalogVare, WebshopRobot
 from src.config import hent_indstillinger
 from src.db import nu
 
@@ -785,6 +785,63 @@ def test_robot_proever_igen_naar_et_vindue_ikke_kommer(ddd, monkeypatch):
     monkeypatch.setattr(robot, "_gem_varekort", lambda *a: (rigtig(*a), setattr(sider, "dovne", 2)))
     koer(varer[1])
     assert not sider.varer[4]["kat"] and len(sprunget) == 1
+
+
+def test_robot_fortsaetter_naar_en_side_ikke_kommer(ddd, monkeypatch):
+    """Den 26-12-2026 kom søgesiden ikke frem, efter at varen var gemt, og hele køen stoppede."""
+    monkeypatch.setattr("src.butiksdata.webshop_robot.KONTROL_PAUSER", (0, 0))
+    sider, robot = ddd
+    vent_paa, rigtig, tomme = robot._vent, sider.side, [0]
+    monkeypatch.setattr(robot, "_vent", lambda page, navn, s, sekunder=2: vent_paa(page, navn, s, sekunder))
+
+    def side(sti, q):
+        if sti == "/katalog" and tomme[0] and not q:
+            tomme[0] -= 1
+            return "DDD arbejder"
+        return rigtig(sti, q)
+    monkeypatch.setattr(sider, "side", side)
+    varer, kopi, log, sprunget = [KatalogVare(4, 219, str(n), f"sko {n - 1000}") for n in (1002, 1004, 1006)], {}, [], []
+    robot.laes_flueben(varer, kopi.__setitem__)
+    gem = robot._gem_varekort
+
+    def koer(*v, gaar_i_staa=0):
+        monkeypatch.setattr(robot, "_gem_varekort", lambda *a: (gem(*a), tomme.__setitem__(0, gaar_i_staa)))
+        robot.saet_flueben([(x, kopi[x], kopi[x].uden_webshop()) for x in v], lambda x: log.append(("foer", x)), lambda x: log.append(("efter", x)),
+                           lambda x, t: sprunget.append(t))
+    koer(varer[0], gaar_i_staa=2)  # efter OK åbnes portalen igen, og varen læses
+    assert log == [("foer", varer[0]), ("efter", varer[0])] and not sider.varer[2]["kat"]
+    with pytest.raises(IkkeLaestFejl):  # kommer siden slet ikke, springes varen ikke over
+        koer(*varer[1:], gaar_i_staa=99)
+    assert not sprunget and log[-1] == ("foer", varer[1]) and varer[1] in robot._uafsluttet
+    tomme[0], n = 0, len(log)
+    koer(*varer[1:])  # samme opgaver igen: den gemte vare læses kun, og resten fortsætter
+    assert log[n:] == [("efter", varer[1]), ("foer", varer[2]), ("efter", varer[2])] and not robot._uafsluttet
+    # Har DDD ændret andet end webshop på den vare, stopper den stadig
+    sider.varer[8]["pris"], vare = "2199,00", KatalogVare(4, 219, "1008", "sko 8")
+    robot.laes_flueben([vare], kopi.__setitem__)
+    with pytest.raises(IkkeLaestFejl):
+        koer(vare, gaar_i_staa=99)
+    tomme[0], sider.varer[8]["pris"] = 0, "1,00"
+    with pytest.raises(RobotFejl, match="noget andet end webshop er ændret"):
+        koer(vare)
+
+
+def test_job_fortsaetter_med_nyt_login_naar_ddd_driller(w, monkeypatch):
+    laas_op(w)
+    monkeypatch.setattr("src.butiksdata.webshop_oprydning.FORBI_PAUSER", (0, 0))
+    rigtig, fejl = w.robot.saet_flueben, [SideFejl("kom ikke frem"), IkkeLaestFejl("ikke læst")]
+
+    def saet(opgaver, foer, *a):
+        if fejl and len(opgaver) > 1:
+            foer(opgaver[0][0])
+            raise fejl.pop()
+        rigtig(opgaver, foer, *a)
+    monkeypatch.setattr(w.robot, "saet_flueben", saet)
+    kid = koer(w, 5)
+    assert w.koersel(kid)["status"] == "faerdig" and {v["status"] for v in w.koersel(kid)["varer"]} == {"fjernet"}
+    fejl += [SideFejl("kom ikke frem")] * 3  # bliver det ved, stopper jobbet
+    kid = koer(w, 5)
+    assert w.koersel(kid)["status"] == "stoppet" and not fejl
 
 
 def test_robot_kender_navne_med_skraastreg(ddd):

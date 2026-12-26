@@ -29,7 +29,7 @@ from ..integrationer.sumoshop import ServerFejl, SumoFejl, SumoShop
 from .produkter import INTET, STILLE, Produkter, nylig_handel
 from .robot import LoginKraevet, RobotFejl
 from .vareliste import JA_NEJ
-from .webshop_robot import Flueben, KatalogVare, WebshopRobot
+from .webshop_robot import FORBIGAAENDE, Flueben, KatalogVare, WebshopRobot
 
 log = logging.getLogger(__name__)
 
@@ -60,6 +60,7 @@ VARE_TEKST = {"valgt": "Ikke læst", "kopieret": "Kopi gemt, ikke slettet", "i_g
 GENSTARTET = "Appen blev genstartet, mens robotten arbejdede."
 PAUSE = 1.5  # sekunder mellem to hold
 LOGIN_FORSOEG, LOGIN_PAUSE = 4, 20 * 60
+FORBI_PAUSER = (30, 600, 1800)  # sekunder, før der logges ind igen og fortsættes, når DDD ikke viste en side i tide
 HJAELP_KIG = 30  # sekunder mellem at se efter, om den anden maskine er blevet ledig
 HOLD = 10  # så mange varer læses og fjernes ad gangen
 SEK_LAES, SEK_FJERN = 12, 60  # omtrentlig tid pr. vare uden og med flueben
@@ -495,13 +496,19 @@ class WebshopOprydning:
     def _i_ddd(self, fn, igen: bool = False) -> None:
         """igen: jobbet er godt i gang, så et afvist login prøves igen, når DDD har sluppet brugeren."""
         igen = igen and not self._er_hjaelper()  # hjælperen giver holdet videre i stedet
-        for forsoeg in range(LOGIN_FORSOEG if igen else 1):
+        forsoeg, pauser = 0, list(FORBI_PAUSER)
+        while True:
             try:
                 fn()
             except Exception as e:
                 self._meld(e)
+                if isinstance(e, FORBIGAAENDE) and pauser:  # fn kan altid tages forfra: det, der er gjort, bliver kun læst igen
+                    log.warning("Oprydning: %s Robotten logger ind igen om %s sekunder og fortsætter", str(e).splitlines()[0], pauser[0])
+                    self._vent(pauser.pop(0))
+                    continue
                 if not isinstance(e, LoginKraevet) or not igen or forsoeg == LOGIN_FORSOEG - 1:
                     raise
+                forsoeg += 1
                 self._vent(LOGIN_PAUSE)
                 continue
             self._meld(None)
