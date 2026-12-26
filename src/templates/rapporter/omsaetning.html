@@ -1,0 +1,46 @@
+{% extends "base.html" %}{% block titel %}Omsætning · Rapporter{% endblock %}{% block kropklasse %}bred{% endblock %}
+{% block indhold %}
+{% macro kr(oere) %}{{ "{:,.0f}".format(oere / 100).replace(",", ".") }} kr{% endmacro %}
+{% macro pct(v, fortegn=false) %}{% if v is not none %}{{ (("%+.1f" if fortegn else "%.1f")|format(v)).replace(".", ",") }} %{% endif %}{% endmacro %}
+<div class="dash-top">
+<div><h1>Omsætning</h1><p class="lille">Til og med {{ dag_tekst }} mod samme periode sidste år · regnskabsår {{ fy.year }}/{{ (fy.year + 1) % 100 }} (1/7 til 30/6)</p></div>
+<form method="get" class="linje">
+<input type="date" name="dato" value="{{ d.isoformat() }}" onchange="this.form.submit()" aria-label="Til og med dato">
+<select name="maal" onchange="this.form.submit()" aria-label="Omsætning">
+<option value="netto2" {{ 'selected' if maal == 'netto2' }}>Netto 2 (med gavekort)</option>
+<option value="netto1" {{ 'selected' if maal == 'netto1' }}>Netto 1 (uden gavekort)</option></select>
+<noscript><button>Vis</button></noscript></form>
+</div>
+
+<div class="oms-gitter">
+{% for p in perioder %}
+<div class="dash-kort oms-kort">
+<h2>{{ p.navn }}</h2><p class="lille">{{ p.under }}</p>
+<p class="dash-tal">{{ kr(p.tal) }}</p>
+<p class="oms-sa">Sidste år {{ kr(p.sa) }}{% if p.indeks is not none %} · <b class="{{ 'plus' if p.forskel >= 0 else 'minus' }}">{{ pct((p.tal / p.sa - 1) * 100, true) }}</b>{% endif %}</p>
+<p class="lille">{% if p.forskel >= 0 %}+{% endif %}{{ kr(p.forskel) }} i forhold til sidste år</p>
+{% if p.navn != 'Dagen' and p.andel_af_hele is not none %}
+<div class="oms-bar" title="Andel af sidste års hele periode"><span style="width:{{ [p.andel_af_hele, 100]|min }}%"></span></div>
+<p class="lille">{{ pct(p.andel_af_hele) }} af sidste års hele {{ p.navn.split(' ')[0]|lower }} ({{ kr(p.sa_hele) }})</p>
+{% endif %}
+<p class="lille">Bruttoavance {{ kr(p.ba) }}{% if p.ba_pct is not none %} ({{ pct(p.ba_pct) }}{% if p.ba_pct_sa is not none %} mod {{ pct(p.ba_pct_sa) }}{% endif %}){% endif %}</p>
+{% if p.mangler > 0 and p.navn != 'Dagen' %}<p class="lille advarsel-tekst">{{ p.mangler }} dag(e) uden rapport i perioden</p>{% endif %}
+</div>
+{% endfor %}
+</div>
+
+<div class="kort">
+<h2>Regnskabsåret måned for måned</h2>
+<div class="tabelboks"><table class="rapport"><tr><th>Måned</th><th class="tal">I år</th><th class="tal">Sidste år, samme dage</th><th class="tal">Indeks</th><th class="tal">Sidste år, hele måneden</th><th class="tal">Akkumuleret i år</th><th class="tal">Akkumuleret sidste år</th></tr>
+{% for m in maaneder %}<tr{% if m.igang %} class="gruppe"{% endif %}>
+<td>{{ m.maaned }}{% if m.igang %} <span class="lille">til dato</span>{% endif %}</td>
+<td class="tal">{{ kr(m.i_aar) if m.i_aar is not none else '' }}</td>
+<td class="tal">{{ kr(m.sa_samme) if m.i_aar is not none else '' }}</td>
+<td class="tal">{{ m.indeks if m.indeks is not none else '' }}</td>
+<td class="tal">{{ kr(m.sa) }}</td>
+<td class="tal">{{ kr(m.akk) if m.akk is not none else '' }}</td>
+<td class="tal">{{ kr(m.akk_sa) if m.akk_sa is not none else '' }}</td></tr>{% endfor %}
+</table></div>
+<p class="lille">Kilde: de daglige finansrapporter fra DDD. Netto 1 er omsætning uden gavekort, og netto 2 er med gavekort og tilgodesedler. Begge er inkl. moms. Bruttoavance er ekskl. moms, og avance % er regnet af netto 1 ekskl. moms. Perioder, der ikke er slut, tæller kun til og med den valgte dag, og sidste år tæller de samme datoer. Dagen sammenlignes med samme ugedag sidste år. Dagens tal i realtid står på Dashboard.</p>
+</div>
+{% endblock %}

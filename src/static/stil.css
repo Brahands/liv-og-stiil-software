@@ -440,3 +440,13 @@ table.rapport tr.undergruppe td:first-child{padding-left:1.6rem}
 .opf-vare.faerdig{opacity:.55}
 @media (max-width:600px){.opf-flueben{grid-template-columns:1fr auto}.opf-lager{grid-column:1/-1;padding-left:2.2rem;text-align:left}}
 .dash-top form.linje select{max-width:100%}
+/* Omsætning */
+.oms-gitter{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:1rem;margin-bottom:1rem}
+.oms-kort .dash-tal{margin:.5rem 0 .2rem}
+.oms-sa{margin:.2rem 0}
+.oms-sa .plus{color:#2f6b3a;font-weight:500}
+.oms-sa .minus{color:#b3261e;font-weight:500}
+.oms-bar{height:6px;background:var(--sandbeige);border-radius:3px;overflow:hidden;margin:.6rem 0 .2rem}
+.oms-bar span{display:block;height:100%;background:var(--sort)}
+.advarsel-tekst{color:#9a6b00}
+.oms-sa b{white-space:nowrap}
