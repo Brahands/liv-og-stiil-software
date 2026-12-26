@@ -164,3 +164,19 @@ def lev_vgr(request: Request):
 @router.get("/lev-vgr.csv")
 def lev_vgr_csv(request: Request):
     return _csv(request, "lev-vgr")
+
+
+@router.get("/omsaetning")
+def omsaetning(request: Request, dato: str = "", maal: str = "netto2"):
+    from . import omsaetning as om
+    from .dashboard_web import dansk_dag
+    db = _db(request)
+    i_dag = datetime.now(DK).date()
+    seneste = om.seneste_dato(db, i_dag)
+    d = _dato(dato, seneste or i_dag - timedelta(days=1))
+    if d >= i_dag:
+        d = seneste or i_dag - timedelta(days=1)
+    maal = maal if maal in om.FELTER else "netto2"
+    return vis(request, "rapporter/omsaetning.html", perioder=om.beregn(db, d, maal),
+               maaneder=om.maaned_for_maaned(db, d, maal), d=d, dag_tekst=dansk_dag(d), maal=maal,
+               seneste=seneste, fy=om.fy_start(d))
