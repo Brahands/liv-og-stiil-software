@@ -38,7 +38,7 @@ OMRAADER = [
         "tekst": "Omsætning mod sidste år, leverandører, avance og lager.",
         "start": "/rapporter", "roller": ("ejer",), "stier": ("/rapporter",),
         "menu": [("Leverandørrapport", "/rapporter/leverandoer"), ("Varegrupperapport", "/rapporter/varegruppe"),
-                 ("Leverandør-varegrupper", "/rapporter/lev-vgr")],
+                 ("Leverandør-varegrupper", "/rapporter/lev-vgr"), ("Opfyldningsliste", "/rapporter/opfyldning")],
         "undersider": [
             {"navn": "Leverandørrapport", "tekst": "Salg, bruttoavance og lager pr. leverandør, varegruppe eller vare.",
              "href": "/rapporter/leverandoer"},
@@ -47,6 +47,8 @@ OMRAADER = [
             {"navn": "Leverandør-varegrupperapport",
              "tekst": "Leverandørerne i en varegruppe, eller varegrupperne hos en leverandør.",
              "href": "/rapporter/lev-vgr"},
+            {"navn": "Opfyldningsliste", "tekst": "Gårsdagens solgte varer med farve, størrelse og lager. Sæt flueben, når de er fyldt op.",
+             "href": "/rapporter/opfyldning"},
             {"navn": "Omsætning", "tekst": "Måned, kvartal og regnskabsår til dato mod sidste år.", "href": None},
             {"navn": "Udskrifter", "tekst": "Dagsrapport, månedsrapport og år mod år til print.", "href": None},
         ],

@@ -35,6 +35,8 @@ PUNKTER = [
     Punkt("rapporter.leverandoer", "rapporter", "Leverandørrapport"),
     Punkt("rapporter.varegruppe", "rapporter", "Varegrupperapport"),
     Punkt("rapporter.lev_vgr", "rapporter", "Leverandør-varegrupperapport"),
+    Punkt("rapporter.opfyldning", "rapporter", "Opfyldningsliste",
+          tekst="Gårsdagens solgte varer med lager og flueben, når de er fyldt op."),
     Punkt("rapporter.omsaetning", "rapporter", "Omsætning", tekst="Kommer senere."),
     Punkt("rapporter.udskrifter", "rapporter", "Udskrifter", tekst="Kommer senere."),
     Punkt("loyalitet.kunder", "loyalitet", "Kunder og stempler", tekst="Find og opret kunder, giv klip."),
@@ -79,6 +81,7 @@ REGLER = [(re.compile(m), p) for m, p in [
     (r"^/rapporter/leverandoer", "rapporter.leverandoer"),
     (r"^/rapporter/varegruppe", "rapporter.varegruppe"),
     (r"^/rapporter/lev-vgr", "rapporter.lev_vgr"),
+    (r"^/rapporter/opfyldning", "rapporter.opfyldning"),
     (r"^/loyalitet/kunde/[^/]+/slet", "loyalitet.slet_kunde"),
     (r"^/loyalitet/gavekort/[^/]+/annuller", "loyalitet.gavekort_annuller"),
     (r"^/loyalitet/(kunde|soeg|scan|koeb)(/|$)", "loyalitet.kunder"),
@@ -109,7 +112,7 @@ ADMIN = "admin"  # særlig profilværdi: administrator, må alt
 
 STANDARDPROFILER = {
     "Ejer": [p.noegle for p in KAN_TILDELES],
-    "Butikspersonale": ["butiksdata.varemodtagelse", "loyalitet.kunder", "loyalitet.gavekort",
+    "Butikspersonale": ["butiksdata.varemodtagelse", "rapporter.opfyldning", "loyalitet.kunder", "loyalitet.gavekort",
                         "loyalitet.kundeaftener", "loyalitet.qr"],
     "Sociale medier": ["sociale-medier.alt"],
     "Webshop": ["webshop.vedligehold", "webshop.uden_billeder", "webshop.klar", "webshop.tekster", "webshop.nye",
