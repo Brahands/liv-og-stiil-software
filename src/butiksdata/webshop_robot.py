@@ -42,12 +42,14 @@ from datetime import date, datetime
 from typing import Callable
 
 from playwright.sync_api import Error as PlaywrightFejl
+from playwright.sync_api import TimeoutError as PlaywrightTid
 
 from .robot import RobotFejl
 from .vare_robot import VareRobot
 
 log = logging.getLogger(__name__)
 
+VINDUE_SEKUNDER = 20  # så længe ventes der på et nyt vindue, før der prøves igen
 GEM_SEKUNDER = 20  # så længe må DDD være om at gemme og lukke et vindue
 KONTROL_PAUSER = (0, 3, 6, 10)  # sekunder før hver læsning, når det kontrolleres, om DDD gemte
 SOEG_PAUSE = 3000  # millisekunder, før der søges igen
@@ -57,6 +59,10 @@ MAKS_HITS = 15  # DDD viser højst 15 varer pr. søgning
 
 class VareFejl(RobotFejl):
     """Netop denne vare kan ikke findes sikkert i DDD. Det siger intet om de andre, så det tæller ikke med som fejl i træk."""
+
+
+class VindueFejl(RobotFejl):
+    """DDD åbnede ikke et vindue i tide. Det sker enkelte gange. Er det før OK på varekortet, er intet ændret."""
 
 
 @dataclass(frozen=True)
@@ -466,11 +472,23 @@ class WebshopRobot(VareRobot):
             raise RobotFejl(f"{vare.navn}: DDD's opslag har en værdi, der ikke kan læses ({e}).") from e
 
     def _vindue(self, fra, ramme, knap: str, tekst: str):
-        """Trykker på en knap, der åbner et nyt vindue, og venter på, at teksten står i det."""
-        with fra.expect_popup(timeout=20_000) as p:
-            self._knap(ramme, knap)
+        """Trykker på en knap, der åbner et nyt vindue, og venter på, at teksten står i det. Kommer det ikke, prøves der én gang til."""
+        for sidste in (False, True):
+            try:
+                return self._vindue_en_gang(fra, ramme, knap, tekst)
+            except VindueFejl:
+                if sidste:
+                    raise
+                log.warning("DDD's vindue '%s' kom ikke frem. Robotten prøver igen", knap)
+
+    def _vindue_en_gang(self, fra, ramme, knap: str, tekst: str):
+        try:
+            with fra.expect_popup(timeout=VINDUE_SEKUNDER * 1000) as p:
+                self._knap(ramme, knap)
+        except PlaywrightTid as e:
+            raise VindueFejl(f"DDD's vindue '{knap}' kom ikke frem.") from e
         vindue = p.value
-        slut = time.time() + 20
+        slut = time.time() + VINDUE_SEKUNDER
         while time.time() < slut:
             for f in vindue.frames:
                 try:
@@ -479,7 +497,8 @@ class WebshopRobot(VareRobot):
                 except Exception:  # noqa: BLE001
                     pass
             vindue.wait_for_timeout(250)
-        raise RobotFejl(f"DDD's vindue '{knap}' kom ikke frem. Har DDD ændret siden?")
+        self._luk(vindue)
+        raise VindueFejl(f"DDD's vindue '{knap}' kom ikke frem. Har DDD ændret siden?")
 
     @staticmethod
     def _boks(f, tekst: str):
@@ -551,7 +570,11 @@ class WebshopRobot(VareRobot):
             beskeder.append(_ord(d.message))
             d.accept() if d.type == "alert" else d.dismiss()
         vindue.on("dialog", dialog)
-        self._knap(ramme, "OK")
+        try:
+            self._knap(ramme, "OK")
+        except PlaywrightFejl:  # vinduet kan nå at lukke, før klikket er meldt færdigt. Felterne på siden bagved viser, om valget kom med
+            if not vindue.is_closed():
+                raise
         slut = time.time() + GEM_SEKUNDER
         while time.time() < slut and not beskeder and not vindue.is_closed():
             try:
@@ -675,8 +698,10 @@ class WebshopRobot(VareRobot):
             page.wait_for_timeout(pause * 1000)
             try:
                 nu = self._laes(page, vare)
-            except VareFejl as e:
+            except (VareFejl, VindueFejl) as e:
                 log.warning("Efter OK i DDD: %s", e)
+                self._luk(*[p for p in page.context.pages if p != page])
+                self._aabn_katalog(page)
                 continue
             r = self._vent(page, "Right", "input[name='KATPARAM1']")
             if (kort_nu := r.evaluate(KORT_JS)) != kort:
@@ -785,8 +810,8 @@ class WebshopRobot(VareRobot):
                      sprunget: Callable[[KatalogVare, str], None] | None = None) -> None:
         """For hver (vare, forventet nu, mål): læs, sammenlign med forventet, skriv, læs igen, sammenlign med mål.
         Stopper ved den første afvigelse. forventet=None: varen må stå, som den vil (bruges kun til at føre en
-        afbrudt vare tilbage). foer() kaldes, lige før varen ændres. Med sprunget() fortsætter den, når DDD ikke viser varen,
-        men stopper efter fem i træk. Det kan kun ske, før der er trykket OK, for _kontrol() rejser aldrig VareFejl."""
+        afbrudt vare tilbage). foer() kaldes, lige før varen ændres. Med sprunget() fortsætter den, når DDD ikke viser varen eller et vindue,
+        men stopper efter fem i træk. Det kan kun ske, før der er trykket OK, for _kontrol() rejser aldrig de to fejl."""
         def arbejde(_robot, page):
             self._aabn_katalog(page)
             i_traek = 0
@@ -800,7 +825,8 @@ class WebshopRobot(VareRobot):
                         foer(vare)
                         kort = self._skriv(page, vare, maal)
                         self._kontrol(page, vare, maal, kort)
-                except VareFejl as e:
+                except (VareFejl, VindueFejl) as e:
+                    self._luk(*[p for p in page.context.pages if p != page])
                     i_traek += 1
                     if sprunget is None or i_traek >= 5:
                         raise

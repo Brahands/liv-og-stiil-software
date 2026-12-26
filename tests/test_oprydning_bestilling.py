@@ -72,7 +72,7 @@ def test_hele_leverandoeren_ud_ogsaa_det_paa_lager_og_kun_den(b, monkeypatch):
     tik(b, 4)
     assert b.seneste()["status"] == "faerdig"
     valgt = {v["varenr"] for v in b.oprydning.koersel(b.seneste()["job"][-1])["varer"]}
-    assert b.oprydning.koersel(b.seneste()["job"][-1])["varer"][-1]["varenr"] == "5" and len(valgt) == n  # på lager til sidst
+    assert b.oprydning.koersel(b.seneste()["job"][-1])["varer"][0]["varenr"] == "5" and len(valgt) == n  # på lager først
     assert not b.oprydning.robot.ddd[vare(5)].i_webshop and b.oprydning.robot.ddd[andre].i_webshop
 
 
@@ -242,3 +242,12 @@ def test_dobbelte_varer_tages_efter_plads_naar_alt_skal_vaek(b, tmp_path):
     b.oprydning.fortryd(s["job"][-1], "Brian")  # og de kan lægges tilbage på hver sin plads
     vent(b.oprydning)
     assert {v: f.som_dict() for v, f in b.oprydning.robot.ddd.items()} == foer
+
+
+def test_det_kunderne_kan_se_tages_foerst(b):
+    ider = {p["varenr"]: p["id"] for p in b.produkter.liste(4)}
+    with b.produkter.db.forbindelse() as c:
+        edb = c.execute("SELECT edbnr FROM variant WHERE produkt_id=?", (ider["7"],)).fetchone()[0]
+        c.execute("INSERT INTO sumo_vare (id, titel, aktiv, billede) VALUES (77, 'Sko', 1, 1)")
+        c.execute("INSERT INTO sumo_variant VALUES (?, 77)", (edb,))
+    assert b.produkter.til_oprydning([4], INTET)[0]["id"] == ider["7"]
